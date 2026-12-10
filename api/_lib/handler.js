@@ -19,6 +19,8 @@ const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
 const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f5f5', '#ff6ec7'];
 const BOT_LANES = [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8];
 const RACE_SIZE = 8;
+const SOLO_BOTS = 5; // solo = player + 5 bots; multiplayer = connected humans only, never bots
+const TRACK_IDS = ['coast', 'canyon', 'forest'];
 const SOLO_FILL_MS = 6000;
 const startedAt = Date.now();
 
@@ -69,8 +71,9 @@ function buildField(playersArr) {
     playerId: player.playerId, displayName: player.displayName,
     color: player.color || '#ff8c1a', skill: 0, lane: i % 2 === 0 ? -2.8 : 2.8, isBot: false,
   }));
+  if (list.length >= 2) return racers; // multiplayer: only connected humans, never bots
   const used = new Set(racers.map(r => r.color.toLowerCase()));
-  for (let i = 0; i < RACE_SIZE - list.length; i++) {
+  for (let i = 0; i < SOLO_BOTS; i++) {
     let color = BOT_COLORS[i % BOT_COLORS.length];
     if (used.has(color.toLowerCase())) color = BOT_COLORS.find(c => !used.has(c.toLowerCase())) || ('#' + hex(3));
     used.add(color.toLowerCase());
@@ -86,16 +89,31 @@ async function makeMatch(s, group) {
   const lobbyId = 'lobby_' + hex(4);
   const raceId = 'race_' + hex(6);
   const laps = Math.max(1, Math.min(5, parseInt(group[0].laps, 10) || 3));
+  const trackId = TRACK_IDS.includes(group[0].trackId) ? group[0].trackId : 'coast';
   const playersArr = [];
   for (const t of group) playersArr.push(await s.getPlayer(t.playerId));
   const racers = buildField(playersArr.filter(Boolean));
-  await s.saveLobby({ lobbyId, raceId, mode: group[0].mode, region: group[0].region, laps, createdAt: new Date().toISOString(), racers });
+  await s.saveLobby({ lobbyId, raceId, mode: group[0].mode, region: group[0].region, laps, trackId, createdAt: new Date().toISOString(), racers });
   for (const t of group) {
-    t.status = 'matched'; t.lobbyId = lobbyId; t.raceId = raceId; t.laps = laps;
+    t.status = 'matched'; t.lobbyId = lobbyId; t.raceId = raceId; t.laps = laps; t.trackId = trackId;
     t.server = { host: 'wss://' + (t.host || 'localhost') + '/race', region: t.region, tickRate: 30, protocol: 'websocket (external race server)' };
     await s.saveTicket(t);
     await s.queueRemove(t.ticketId);
   }
+}
+
+/** On-demand group formation (no timers on serverless): 3+ humans match now;
+ *  2 humans match once the oldest ticket is 2.5 s old; a solo ticket fills
+ *  with 5 bots after SOLO_FILL_MS. Multiplayer races contain only humans. */
+async function tryFormMatch(s, ticket) {
+  const queued = await liveQueue(s);
+  const key = t => [t.mode, t.region, t.trackId || 'coast'].join('|');
+  const group = queued.filter(t => key(t) === key(ticket));
+  if (!group.length) return;
+  const age = Date.now() - group[0].createdAt;
+  if (group.length >= 3) await makeMatch(s, group.slice(0, RACE_SIZE));
+  else if (group.length >= 2 && age >= 2500) await makeMatch(s, group);
+  else if (group.length === 1 && age > SOLO_FILL_MS) await makeMatch(s, [group[0]]);
 }
 
 /** Load queued tickets, expire stale ones, return live ones (oldest first). */
@@ -155,16 +173,15 @@ const handleCreateTicket = wrap(async (req, res) => {
   const ticket = {
     ticketId: 't_' + hex(6), playerId: body.playerId, status: 'queued',
     region: body.region || 'auto', mode: body.mode || 'circuit', laps: body.laps ?? null,
+    trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
     host: req.headers.host || 'localhost',
     createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
   };
   await s.saveTicket(ticket);
   await s.queueAdd(ticket.ticketId);
-  // On-demand pairing: if another human is waiting in this mode/region, match now.
-  const queued = await liveQueue(s);
-  const partner = queued.find(t => t.ticketId !== ticket.ticketId && t.mode === ticket.mode && t.region === ticket.region);
-  if (partner) await makeMatch(s, [partner, ticket]);
-  return sendJson(res, 201, { ticketId: ticket.ticketId, status: ticket.status });
+  await tryFormMatch(s, ticket);
+  const saved = await s.getTicket(ticket.ticketId);
+  return sendJson(res, 201, { ticketId: ticket.ticketId, status: saved ? saved.status : 'queued' });
 });
 
 const handleTicketById = wrap(async (req, res) => {
@@ -178,10 +195,8 @@ const handleTicketById = wrap(async (req, res) => {
   }
   const t = await s.getTicket(id);
   if (!t) return sendJson(res, 404, { error: 'ticket not found' });
-  // Solo fill: nobody paired within the window -> race with bots.
-  if (t.status === 'queued' && Date.now() - t.createdAt > SOLO_FILL_MS) {
-    await s.queueRemove(t.ticketId);
-    await makeMatch(s, [t]);
+  if (t.status === 'queued') {
+    await tryFormMatch(s, t); // group match at 3+, pair after grace, solo-fill after window
     return sendJson(res, 200, await s.getTicket(id));
   }
   return sendJson(res, 200, t);

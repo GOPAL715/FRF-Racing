@@ -1,7 +1,9 @@
 # FRF Race
 
-A 3D arcade racer: **8 drivers, one identical car model for everyone — you pick the color.**
-Circuit racing with alternate lines, jumps, booster pickups, driftable corners,
+A 3D arcade racer: **one identical car model for everyone — you pick the color.**
+Solo races are you + 5 bots; online races contain **only the connected humans**
+(if 3 friends connect, it's a 3-car race — never bots). Three tracks (Coast
+Circuit, Canyon GP, Forest Ring) with jumps, booster pickups, driftable corners,
 run-off areas and barriers, checkpoint resets, and a lobby → matchmaking →
 race → results flow backed by HTTP APIs (real-time driving goes over the
 multiplayer connection, never HTTP).
@@ -33,6 +35,7 @@ With no API running, the game falls back to a local practice lobby with
 
 - **Modes:** Circuit (1/2/3/5 laps) · Sprint (1 lap) · Stunt Show (airtime +
   drift score) · Obstacle Survival (cone obstacles; shields smash through)
+- **Tracks:** Coast Circuit · Canyon GP · Forest Ring — grouped players race the same track
 - **Boosters:** ⚡ Boost (3 s speed) · 🛡 Shield (6 s, negates run-off slowdown
   and obstacle hits) · 🎯 Grip (6 s handling) — pads respawn after 8 s
 - **Track:** closed circuit, start gantry, 7 checkpoint gates, 2 launch ramps,
@@ -56,9 +59,10 @@ Client ──HTTP──▶ API (auth · matchmaking · lobbies · results · pro
 ```
 
 1. Guest sign-in (`POST /api/v1/auth/guest`) → short-lived token
-2. Matchmaking ticket with region + mode (`POST /api/v1/matchmaking/tickets`, poll GET).
-   The queue **pairs two real players into one lobby/race**; a solo ticket fills with
-   bots after ~6 s so nobody waits forever.
+2. Matchmaking ticket with region + mode + track (`POST /api/v1/matchmaking/tickets`, poll GET).
+   The queue **gathers real players into one lobby/race** (same mode/region/track):
+   3+ match immediately, 2 match after a 2.5 s grace window — **multiplayer races
+   contain only those humans, never bots**. A solo ticket fills with 5 bots after ~6 s.
 3. Lobby + race-server connection details (`GET /api/v1/lobbies/{id}`, ticket poll)
 4. Client connects to `/race`, sends `{type:'join', raceId, playerId, slot, laps, …}`.
    The server runs the countdown, simulates humans + bot field at 30 Hz from client

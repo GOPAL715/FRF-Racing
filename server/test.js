@@ -45,9 +45,9 @@ async function main() {
     assert(matched && matched.lobbyId && matched.raceId && matched.server.tickRate >= 30, 'ticket matched with lobby + race server details');
 
     const lobby = await call('GET', '/api/v1/lobbies/' + matched.lobbyId);
-    assert(lobby.status === 200 && lobby.json.racers.length === 8, 'lobby has 8 racers');
+    assert(lobby.status === 200 && lobby.json.racers.length === 6, 'solo lobby has 6 racers (player + 5 bots)');
     assert(lobby.json.racers.some(r => r.playerId === pid), 'lobby includes the player');
-    assert(new Set(lobby.json.racers.map(r => r.color)).size === 8, 'all cars have distinct colors');
+    assert(new Set(lobby.json.racers.map(r => r.color)).size === lobby.json.racers.length, 'all cars have distinct colors');
     assert(lobby.json.racers.every(r => r.skill >= 0), 'racers carry skill/lane data');
 
     const placements = lobby.json.racers.map((r, i) => ({ playerName: r.displayName, position: i + 1, timeMs: 90000 + i * 1200 }));
@@ -69,19 +69,31 @@ async function main() {
     const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId);
     assert(del.status === 200, 'ticket can be cancelled');
 
-    // --- Pairing: two queued humans share one lobby/race ---
+    // --- Grouping: three queued humans share one lobby/race, with ONLY themselves ---
     const gB = await call('POST', '/api/v1/auth/guest', { displayName: 'Bee', color: '#2e7bff' });
     const gC = await call('POST', '/api/v1/auth/guest', { displayName: 'Cee', color: '#2ee66b' });
-    const tB = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gB.json.playerId, mode: 'circuit' });
-    const tC = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gC.json.playerId, mode: 'circuit' });
-    let mB = null, mC = null;
-    for (let i = 0; i < 24 && !(mB && mC); i++) {
+    const gD = await call('POST', '/api/v1/auth/guest', { displayName: 'Dee', color: '#b44dff' });
+    const tB = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gB.json.playerId, mode: 'circuit', trackId: 'canyon' });
+    const tC = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gC.json.playerId, mode: 'circuit', trackId: 'canyon' });
+    const tD = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gD.json.playerId, mode: 'circuit', trackId: 'canyon' });
+    let mB = null, mC = null, mD = null;
+    for (let i = 0; i < 24 && !(mB && mC && mD); i++) {
       await new Promise(r => setTimeout(r, 250));
       if (!mB) { const x = await call('GET', '/api/v1/matchmaking/tickets/' + tB.json.ticketId); if (x.json.status === 'matched') mB = x.json; }
       if (!mC) { const x = await call('GET', '/api/v1/matchmaking/tickets/' + tC.json.ticketId); if (x.json.status === 'matched') mC = x.json; }
+      if (!mD) { const x = await call('GET', '/api/v1/matchmaking/tickets/' + tD.json.ticketId); if (x.json.status === 'matched') mD = x.json; }
     }
-    assert(mB && mC && mB.raceId === mC.raceId && mB.lobbyId === mC.lobbyId, 'two humans paired into the same race');
+    assert(mB && mC && mD && mB.raceId === mC.raceId && mC.raceId === mD.raceId && mB.lobbyId === mD.lobbyId, 'three humans grouped into the same race');
+    assert(mB.trackId === 'canyon', 'group agreed on the Canyon track');
+    const groupLobby = await call('GET', '/api/v1/lobbies/' + mB.lobbyId);
+    assert(groupLobby.json.racers.length === 3 && groupLobby.json.racers.every(r => !r.isBot), 'multiplayer lobby = only the 3 humans (never bots)');
     assert(mB.server && mB.server.protocol === 'websocket' && mB.server.tickRate >= 30, 'matched ticket carries race-server details (30 Hz)');
+
+    // --- Track definitions: all three layouts build sane sampled circuits ---
+    for (const [tid, sx, sz] of [['coast', 0, 125], ['canyon', 0, 120], ['forest', 0, 125]]) {
+      const tr = createTrack(tid);
+      assert(tr.trackLen > 500 && tr.samples.length === 600 && Math.abs(tr.samples[0].x - sx) < 1 && Math.abs(tr.samples[0].z - sz) < 1, 'track ' + tid + ' sampled correctly (' + Math.round(tr.trackLen) + ' m)');
+    }
 
     // --- Verified results: drive an authoritative room to completion in-process,
     //     then prove the API stores the SERVER's placements, not the client's claims ---
@@ -110,7 +122,7 @@ async function main() {
         room.step(now);
       }
       assert(me.finished && captured, 'in-process room finished with captured results');
-      assert(captured.placements.length === 8 && captured.placements.every((x, i) => x.position === i + 1), 'verified placements are a 1..8 permutation');
+      assert(captured.placements.length === 6 && captured.placements.every((x, i) => x.position === i + 1), 'verified placements are a 1..6 permutation (solo field)');
       const myServerPlacement = captured.placements.find(x => x.playerId === pid);
       assert(myServerPlacement && captured.placements[0].timeMs <= myServerPlacement.timeMs, 'verified winner time <= our time');
       server.raceServer.recordResults('race_unit', captured);
@@ -157,7 +169,7 @@ async function main() {
     }
     clearInterval(drive);
     assert(alice.starting && sawRacing, 'server ran countdown then racing');
-    assert(sawRacing.racers.length === 8 && sawRacing.racers.filter(r => r.isBot).length === 6, 'field = 2 humans + 6 bots');
+    assert(sawRacing.racers.length === 2 && sawRacing.racers.filter(r => r.isBot).length === 0, 'multiplayer field = only the 2 connected humans (never bots)');
     assert(aliceMoved, 'authoritative sim moved the human car from inputs');
     const bobSeen = bob.states.length && bob.states[bob.states.length - 1].racers.some(r => r.id === gB.json.playerId);
     assert(bobSeen, 'second client receives the first client in snapshots');
@@ -169,7 +181,7 @@ async function main() {
     while (Date.now() - soloStart < 12000 && !solo.starting) await new Promise(r => setTimeout(r, 250));
     assert(solo.starting, 'solo WS room starts (bot fill on the realtime side too)');
     const soloState = solo.states[solo.states.length - 1];
-    assert(soloState && soloState.racers.length === 8 && soloState.racers.filter(r => r.isBot).length === 7, 'solo field = 1 human + 7 bots');
+    assert(soloState && soloState.racers.length === 6 && soloState.racers.filter(r => r.isBot).length === 5, 'solo field = 1 human + 5 bots');
     solo.ws.close();
 
     const home = await fetch(base + '/');

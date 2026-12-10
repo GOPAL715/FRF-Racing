@@ -11,10 +11,12 @@
  */
 'use strict';
 
-const TRACK_POINTS = [
-  [0, 125], [58, 98], [88, 42], [55, -4], [88, -62], [46, -108], [2, -88],
-  [-46, -112], [-88, -58], [-56, -10], [-88, 46], [-56, 94],
+const TRACK_DEFS = [
+  { id: 'coast', name: 'Coast Circuit', points: [[0, 125], [58, 98], [88, 42], [55, -4], [88, -62], [46, -108], [2, -88], [-46, -112], [-88, -58], [-56, -10], [-88, 46], [-56, 94]] },
+  { id: 'canyon', name: 'Canyon GP', points: [[0, 120], [65, 95], [95, 45], [60, 5], [85, -45], [45, -95], [75, -120], [5, -85], [-55, -115], [-90, -60], [-45, -15], [-85, 35], [-55, 90], [-15, 110]] },
+  { id: 'forest', name: 'Forest Ring', points: [[0, 125], [60, 110], [95, 60], [75, 5], [100, -55], [55, -95], [15, -125], [-45, -110], [-85, -65], [-65, -10], [-95, 40], [-70, 95], [-25, 120]] },
 ];
+const TRACK_POINTS = TRACK_DEFS[0].points;
 const SAMPLES = 600;
 const LENGTH_DIVISIONS = 200; // three.js Curve.arcLengthDivisions default
 
@@ -28,8 +30,9 @@ function cubic(p0, p1, p2, p3, tension, t) {
   return c0 + c1 * t + c2 * t * t + c3 * t * t * t;
 }
 
-function createTrack() {
-  const pts = TRACK_POINTS.map(([x, z]) => ({ x, z }));
+function createTrack(trackId) {
+  const def = TRACK_DEFS.find(t => t.id === trackId) || TRACK_DEFS[0];
+  const pts = def.points.map(([x, z]) => ({ x, z }));
   const L = pts.length;
 
   function getPoint(t) {
@@ -118,10 +121,11 @@ function createTrack() {
   const idxFromS = s => Math.round((((s % trackLen) + trackLen) % trackLen) / trackLen * SAMPLES) % SAMPLES;
 
   return {
+    id: def.id, name: def.name,
     trackLen, samples, tangents, curveFactor, SAMPLES,
     ROAD_HALF: 7, RUNOFF_MAX: 15.5,
     normalOf, yawOf, posFromS, nearestIdx, idxFromS, wrapDelta,
   };
 }
 
-module.exports = { createTrack, TRACK_POINTS };
+module.exports = { createTrack, TRACK_POINTS, TRACK_DEFS };

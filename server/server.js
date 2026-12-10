@@ -24,6 +24,8 @@ const DATA_FILE = path.join(__dirname, 'data.json');
 const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
 const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f5f5', '#ff6ec7'];
 const RACE_SIZE = 8;
+const SOLO_BOTS = 5; // solo field = 1 player + 5 bots (6 total); multiplayer = humans only, never bots
+const TRACK_IDS = ['coast', 'canyon', 'forest'];
 const TICK_RATE = 30; // dedicated race server tick (tune 30-60 in Unity build)
 
 function loadStore() {
@@ -41,8 +43,9 @@ function buildField(playersArr, mode) {
     playerId: player.playerId, displayName: player.displayName,
     color: player.color || '#ff8c1a', skill: 0, lane: i % 2 === 0 ? -2.8 : 2.8, isBot: false,
   }));
+  if (list.length >= 2) return racers; // multiplayer: only the connected humans, never bots
   const usedColors = new Set(racers.map(r => r.color.toLowerCase()));
-  for (let i = 0; i < RACE_SIZE - list.length; i++) {
+  for (let i = 0; i < SOLO_BOTS; i++) {
     let color = BOT_COLORS[i % BOT_COLORS.length];
     if (usedColors.has(color.toLowerCase()))
       color = BOT_COLORS.find(c => !usedColors.has(c.toLowerCase())) || ('#' + crypto.randomBytes(3).toString('hex'));
@@ -68,30 +71,36 @@ function createServer(store = loadStore()) {
     const lobbyId = 'lobby_' + crypto.randomBytes(4).toString('hex');
     const raceId = 'race_' + crypto.randomBytes(6).toString('hex');
     const laps = Math.max(1, Math.min(5, parseInt(group[0].laps, 10) || 3));
+    const trackId = TRACK_IDS.includes(group[0].trackId) ? group[0].trackId : 'coast';
     const racers = buildField(group.map(t => store.players[t.playerId]), group[0].mode);
     lobbies.set(lobbyId, {
-      lobbyId, raceId, mode: group[0].mode, region: group[0].region, laps,
+      lobbyId, raceId, mode: group[0].mode, region: group[0].region, laps, trackId,
       createdAt: new Date().toISOString(), racers,
     });
     for (const t of group) {
-      t.status = 'matched'; t.lobbyId = lobbyId; t.raceId = raceId; t.laps = laps;
+      t.status = 'matched'; t.lobbyId = lobbyId; t.raceId = raceId; t.laps = laps; t.trackId = trackId;
       t.server = { host: 'ws://' + (t.host || 'localhost:3000') + '/race', region: t.region, tickRate: TICK_RATE, protocol: 'websocket' };
     }
   }
 
-  // Pair queued players (same mode+region) into one lobby/race; solo tickets
-  // fill with bots after SOLO_FILL_MS so a lone player still races quickly.
+  // Gather queued players (same mode+region+track) into one lobby/race:
+  // 3+ humans match immediately as a humans-only race; 2 humans match after a
+  // 2.5 s grace window (a third may join); a lone ticket fills with 5 bots
+  // after SOLO_FILL_MS. Multiplayer races NEVER contain bots.
   const matcher = setInterval(() => {
     const waiting = queue.filter(t => t.status === 'queued');
     const groups = new Map();
     for (const t of waiting) {
-      const key = t.mode + '|' + t.region;
+      const key = t.mode + '|' + t.region + '|' + (t.trackId || 'coast');
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(t);
     }
     for (const group of groups.values()) {
-      while (group.length >= 2) makeMatch(group.splice(0, 2));
-      if (group.length === 1 && Date.now() - group[0].createdAt > SOLO_FILL_MS) makeMatch(group.splice(0, 1));
+      if (!group.length) continue;
+      const age = Date.now() - group[0].createdAt;
+      if (group.length >= 3) makeMatch(group.splice(0, Math.min(group.length, RACE_SIZE)));
+      else if (group.length >= 2 && age >= 2500) makeMatch(group.splice(0, group.length));
+      else if (group.length === 1 && age > SOLO_FILL_MS) makeMatch(group.splice(0, 1));
     }
     // Prune matched/cancelled tickets from the queue array
     for (let i = queue.length - 1; i >= 0; i--) if (queue[i].status !== 'queued') queue.splice(i, 1);
@@ -177,6 +186,7 @@ function createServer(store = loadStore()) {
           const ticket = {
             ticketId, playerId: body.playerId, status: 'queued',
             region: body.region || 'auto', mode: body.mode || 'circuit', laps: body.laps ?? null,
+            trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
             host: (req.headers && req.headers.host) || 'localhost:3000',
             createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
           };

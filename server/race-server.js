@@ -18,9 +18,10 @@
  *     speedF,progress,place,finished,finishTime,fx:{boost,shield,grip}}],
  *     events:[{type:'pickup'|'finished', ...}]}
  *
- * Room lifecycle: waiting -> countdown (3.6 s, cars locked) -> racing ->
+ * Room lifecycle: waiting -> countdown (3 s, cars locked) -> racing ->
  * finished (broadcast tails 5 s, then sockets close). A room starts when
- * 2 humans are in, or 5 s after the first human (bots fill the 8-car field).
+ * 2 humans are in, or 5 s after the first human. Field rules: a solo human
+ * gets 5 bots (6 total); multiplayer rooms contain ONLY connected humans.
  */
 'use strict';
 const crypto = require('crypto');
@@ -177,9 +178,9 @@ class RaceRoom {
     };
   }
 
-  fillBots() {
+  fillBots(targetTotal = 6) {
     let bi = 0;
-    while (this.racers.size < 8) {
+    while (this.racers.size < targetTotal) {
       const usedSlots = new Set([...this.racers.values()].map(x => x.slot));
       let slot = 0; while (usedSlots.has(slot)) slot++;
       const { startS } = gridSlot(slot);
@@ -205,7 +206,9 @@ class RaceRoom {
       const readyAt = this.twoHumansAt ? this.twoHumansAt + 800 : 0;
       if ((twoIn && now >= readyAt) || now - this.firstJoinAt > 5000) {
         this.phase = 'countdown'; this.countdownLeft = COUNTDOWN_S;
-        this.fillBots();
+        // Field rules: solo player gets 5 bots (6 total). Multiplayer races
+        // contain ONLY the connected humans — never bots.
+        if (this.humans().length < 2) this.fillBots(6);
         this.broadcast({ type: 'starting', countdown: COUNTDOWN_S });
       }
     } else if (this.phase === 'countdown') {
@@ -416,7 +419,13 @@ class RaceRoom {
 
 /* ---------------- Attachment ---------------- */
 function attachRaceServer(httpServer, opts = {}) {
-  const track = createTrack();
+  const trackCache = new Map();
+  const getTrack = id => {
+    const key = ['coast', 'canyon', 'forest'].includes(id) ? id : 'coast';
+    if (!trackCache.has(key)) trackCache.set(key, createTrack(key));
+    return trackCache.get(key);
+  };
+  const track = getTrack('coast');
   const rooms = new Map();
   const resultsStore = new Map(); // raceId -> verified results (kept after the room closes)
   function recordResults(raceId, record) {
@@ -445,9 +454,13 @@ function attachRaceServer(httpServer, opts = {}) {
       if (msg.type === 'join') {
         const raceId = String(msg.raceId || 'room-' + crypto.randomBytes(3).toString('hex'));
         room = rooms.get(raceId);
-        if (!room) { room = new RaceRoom(track, raceId, { ...msg, onResults: recordResults }); rooms.set(raceId, room); }
+        if (!room) {
+          const trackId = ['coast', 'canyon', 'forest'].includes(msg.trackId) ? msg.trackId : 'coast';
+          room = new RaceRoom(getTrack(trackId), raceId, { ...msg, trackId, onResults: recordResults });
+          rooms.set(raceId, room);
+        }
         me = room.addHuman(conn, msg);
-        conn.send({ type: 'welcome', id: me.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
+        conn.send({ type: 'welcome', id: me.id, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
         if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
         return;
       }

@@ -103,7 +103,7 @@ static List<LobbyRacer> BuildField(Player me)
     float[] lanes = { -3.4f, 3.2f, -1.2f, 4.2f, 0.4f, -4.4f, 1.8f };
     var racers = new List<LobbyRacer> { new(me.PlayerId, me.DisplayName, me.Color, 0, 2.6f, false) };
     var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { me.Color };
-    for (int i = 0; i < RaceSize - 1; i++)
+    for (int i = 0; i < 5; i++) // solo field: player + 5 bots (multiplayer rooms are humans-only — see Node server)
     {
         var color = colors[i % colors.Length];
         if (used.Contains(color)) color = colors.First(c => !used.Contains(c));
