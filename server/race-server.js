@@ -28,7 +28,7 @@ const { createTrack } = require('./track');
 
 const TICK_HZ = 30;
 const DT = 1 / TICK_HZ;
-const COUNTDOWN_S = 3.6;
+const COUNTDOWN_S = 3.0; // matches the client's 3-2-1-GO (its timer shows GO at 3.0 s)
 const ROAD_HALF = 7, RUNOFF_MAX = 15.5;
 const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
 const BOT_COLORS = [0x2e7bff, 0xff2e4d, 0x2ee66b, 0xb44dff, 0x22d3ee, 0xf5f5f5, 0xff6ec7];

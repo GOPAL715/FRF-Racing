@@ -71,6 +71,8 @@ Client ──HTTP──▶ API (auth · matchmaking · lobbies · results · pro
    locally and retries the same room (server keeps the racer's slot/progress,
    clears stale inputs so the car coasts). On rejoin the client blends back to
    the authoritative position; if the room is gone it falls back to offline bots.
+   Simulated lag for testing: append `?lag=200` to the URL (delays inputs and
+   snapshots by 200 ms each way; reconciliation thresholds scale accordingly).
 
 **Try real multiplayer:** run `node server/server.js`, open the game in **two
 browser windows/profiles**, pick the same mode, and press **FIND RACE** in both

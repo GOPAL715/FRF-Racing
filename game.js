@@ -54,7 +54,7 @@ function initThree() {
   scene.background = new THREE.Color(0x8ec9ee);
   scene.fog = new THREE.Fog(0x8ec9ee, 140, 420);
 
-  camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 900);
+  camera = new THREE.PerspectiveCamera(innerWidth / innerHeight < 1 ? 74 : 62, innerWidth / innerHeight, 0.1, 900);
   camera.position.set(30, 18, 170);
 
   const sun = new THREE.DirectionalLight(0xfff2d9, 2.4);
@@ -69,6 +69,7 @@ function initThree() {
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
+    camera.fov = camera.aspect < 1 ? 74 : 62; // widen portrait phones so grid neighbours don't fill the frame
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
   });
@@ -568,7 +569,7 @@ function pauseGame() {
   $('pauseMenu').classList.remove('hidden');
   if (engineGain) engineGain.gain.value = 0;
   // Neutral inputs so our server car coasts to a stop while paused (server keeps simulating)
-  if (state.online && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'input', gas: false, brake: false, left: false, right: false, drift: false }));
+  if (state.online) wsSend({ type: 'input', gas: false, brake: false, left: false, right: false, drift: false });
 }
 function resumeGame() {
   if (state.raceState !== 'paused') return;
@@ -609,7 +610,7 @@ function resetToCheckpoint() {
   penaltySeconds += 2;
   player.stuntScore = Math.max(0, player.stuntScore - 50);
   player.mesh.rotation.z = 0;
-  if (state.online && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'reset' })); // server applies the same reset authoritatively
+  if (state.online) wsSend({ type: 'reset' }); // server applies the same reset authoritatively
   showBanner('↩ RESET TO CHECKPOINT\n+2s PENALTY', 1600);
   beep(220, 0.18, 0.14, 'triangle');
 }
@@ -859,7 +860,9 @@ function updateCamera(dt) {
     camera.lookAt(c.x, 1.5, c.z);
     return;
   }
-  const dists = [[9.5, 3.6], [15, 6.5], [5.6, 2.0]][camMode];
+  const baseDists = [[9.5, 3.6], [15, 6.5], [5.6, 2.0]][camMode];
+  const portraitScale = camera.aspect < 1 ? Math.min(2, 0.95 / camera.aspect) : 1;
+  const dists = [baseDists[0] * portraitScale, baseDists[1] * (0.7 + 0.3 * portraitScale)];
   const fwd = V(Math.sin(player.yaw), 0, Math.cos(player.yaw));
   const desired = V(p.x - fwd.x * dists[0], p.y + dists[1], p.z - fwd.z * dists[0]);
   const k = 1 - Math.exp(-5.5 * dt);
@@ -1121,6 +1124,20 @@ async function showHistory() {
    snapshots. Any failure falls back to the fully-offline race. */
 let ws = null, serverId = null, lastSnapshot = null, lastServerDelta = 0;
 let pendingOnlineRace = false; // set when the race server starts a fresh race for us
+// Simulated network lag for testing (?lag=200 or localStorage frf_lag_ms): delays
+// outbound inputs and inbound snapshots by this many ms each way.
+const LAG_MS = clamp(parseInt(new URLSearchParams(location.search).get('lag') || localStorage.getItem('frf_lag_ms') || '0', 10) || 0, 0, 1000);
+const pendingSnapshots = []; // {at, snap}, drained in the frame loop
+function wsSend(obj) {
+  const s = JSON.stringify(obj);
+  const deliver = () => { try { if (ws && ws.readyState === 1) ws.send(s); } catch (e) {} };
+  if (LAG_MS > 0) setTimeout(deliver, LAG_MS); else deliver();
+}
+function drainSnapshots() {
+  if (!LAG_MS) return;
+  const now = performance.now();
+  while (pendingSnapshots.length && pendingSnapshots[0].at <= now) applySnapshot(pendingSnapshots.shift().snap);
+}
 const remoteCars = new Map(); // server id -> {grp, wheels}
 let frameCount = 0;
 
@@ -1179,7 +1196,8 @@ function attachWSHandlers(inst, mode, done) {
     } else if (m.type === 'starting') {
       state.online = true; pendingOnlineRace = true; done && done(true);
     } else if (m.type === 'state') {
-      applySnapshot(m);
+      if (LAG_MS > 0) pendingSnapshots.push({ at: performance.now() + LAG_MS, snap: m });
+      else applySnapshot(m);
     }
   };
   inst.onerror = () => { if (mode === 'initial' && !state.online && done) done(false); };
@@ -1271,16 +1289,21 @@ function applySnapshot(snap) {
       player.fx.handlingEnd = state.raceTime + (me.fx.grip || 0);
       // Reconcile predicted car toward the authoritative copy.
       // Right after a reconnect, blend smoothly instead of teleporting.
+      // Thresholds widen with simulated lag: at speed v and lag L the server
+      // copy is legitimately ~v*L behind prediction — don't fight prediction.
       const dx = me.x - player.mesh.position.x, dz = me.z - player.mesh.position.z;
       const dist = Math.hypot(dx, dz);
       lastServerDelta = dist;
+      const spd = Math.abs(player.speedF || 0);
+      const deadband = 4 + (LAG_MS / 1000) * spd * 0.9;
+      const teleportDist = Math.max(15, 15 + (LAG_MS / 1000) * spd * 1.2);
       if (reconnectBlend > 0) {
         reconnectBlend -= 1 / 30;
         player.mesh.position.x += dx * 0.18; player.mesh.position.z += dz * 0.18;
-      } else if (dist > 15) {
+      } else if (dist > teleportDist) {
         player.mesh.position.x = me.x; player.mesh.position.z = me.z;
         player.totalProgress = me.progress; player.lastIdx = idxFromS(me.progress);
-      } else if (dist > 4) {
+      } else if (dist > deadband) {
         player.mesh.position.x += dx * 0.2; player.mesh.position.z += dz * 0.2;
       }
     }
@@ -1326,8 +1349,7 @@ function updateRemoteVisuals(dt) {
 }
 
 function sendInputs() {
-  if (!ws || ws.readyState !== 1) return;
-  ws.send(JSON.stringify({ type: 'input', gas: keys.gas, brake: keys.brake, left: keys.left, right: keys.right, drift: keys.drift }));
+  wsSend({ type: 'input', gas: keys.gas, brake: keys.brake, left: keys.left, right: keys.right, drift: keys.drift });
 }
 
 /** Start a brand-new race (Race Again / Restart): a finished room can't be
@@ -1453,6 +1475,7 @@ function animate() {
   }
 
   if (state.raceState !== 'paused') {
+    drainSnapshots();
     updateRemoteVisuals(dt);
     updateCamera(dt);
     if (state.raceState !== 'menu') { updateHUD(); drawMinimap(); }
@@ -1484,7 +1507,7 @@ try {
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
       state: state.raceState, trackLen,
-      online: state.online, reconnecting, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
+      online: state.online, reconnecting, lag: LAG_MS, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
     };
