@@ -1,0 +1,185 @@
+#!/usr/bin/env node
+/** API smoke test: boots the server on an ephemeral port and exercises the flow
+ *  guest -> ticket -> poll -> lobby -> results -> profile/history. Run: node server/test.js */
+'use strict';
+const { createServer } = require('./server');
+const { RaceRoom, createTrack } = require('./race-server');
+
+async function main() {
+  const store = { players: {}, races: [], history: {} };
+  const server = createServer(store);
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const call = async (method, path, body) => {
+    const res = await fetch(base + path, {
+      method, headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, json: await res.json().catch(() => ({})) };
+  };
+  const assert = (cond, msg) => { if (!cond) throw new Error('ASSERT FAILED: ' + msg); console.log('  ok:', msg); };
+
+  try {
+    console.log('FRF Race API test against', base);
+    const health = await call('GET', '/api/v1/health');
+    assert(health.status === 200 && health.json.ok, 'health');
+
+    const guest = await call('POST', '/api/v1/auth/guest', { displayName: 'Tester', color: '#ff2e4d' });
+    assert(guest.status === 201 && guest.json.playerId && guest.json.token, 'guest auth issues token');
+    const pid = guest.json.playerId;
+
+    const bad = await call('POST', '/api/v1/matchmaking/tickets', { playerId: 'nope' });
+    assert(bad.status === 401, 'ticket rejected for unknown player');
+
+    const ticket = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid, region: 'auto', mode: 'circuit' });
+    assert(ticket.status === 201 && ticket.json.ticketId, 'ticket created');
+    const tid = ticket.json.ticketId;
+
+    let matched = null;
+    for (let i = 0; i < 60 && !matched; i++) {
+      await new Promise(r => setTimeout(r, 250));
+      const t = await call('GET', '/api/v1/matchmaking/tickets/' + tid);
+      if (t.json.status === 'matched') matched = t.json;
+    }
+    assert(matched, 'solo ticket matched after bot-fill timeout');
+    assert(matched && matched.lobbyId && matched.raceId && matched.server.tickRate >= 30, 'ticket matched with lobby + race server details');
+
+    const lobby = await call('GET', '/api/v1/lobbies/' + matched.lobbyId);
+    assert(lobby.status === 200 && lobby.json.racers.length === 8, 'lobby has 8 racers');
+    assert(lobby.json.racers.some(r => r.playerId === pid), 'lobby includes the player');
+    assert(new Set(lobby.json.racers.map(r => r.color)).size === 8, 'all cars have distinct colors');
+    assert(lobby.json.racers.every(r => r.skill >= 0), 'racers carry skill/lane data');
+
+    const placements = lobby.json.racers.map((r, i) => ({ playerName: r.displayName, position: i + 1, timeMs: 90000 + i * 1200 }));
+    const result = await call('POST', '/api/v1/races/' + matched.raceId + '/results', {
+      playerId: pid, placements, playerPosition: placements.findIndex(x => x.playerName === 'Tester') + 1, durationMs: 90000, mode: 'circuit', laps: 3,
+    });
+    assert(result.status === 201 && result.json.ok, 'results accepted');
+
+    const invalid = await call('POST', '/api/v1/races/x/results', { playerId: pid, placements: [{ position: 2, timeMs: 1 }, { position: 2, timeMs: 2 }] });
+    assert(invalid.status === 400, 'invalid placements rejected');
+
+    const profile = await call('GET', '/api/v1/players/' + pid + '/profile');
+    assert(profile.status === 200 && profile.json.displayName === 'Tester' && !profile.json.token, 'profile (token not leaked)');
+
+    const history = await call('GET', '/api/v1/players/' + pid + '/race-history');
+    assert(history.status === 200 && history.json.history.length === 1, 'race history has the saved race');
+
+    const cancel = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid });
+    const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId);
+    assert(del.status === 200, 'ticket can be cancelled');
+
+    // --- Pairing: two queued humans share one lobby/race ---
+    const gB = await call('POST', '/api/v1/auth/guest', { displayName: 'Bee', color: '#2e7bff' });
+    const gC = await call('POST', '/api/v1/auth/guest', { displayName: 'Cee', color: '#2ee66b' });
+    const tB = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gB.json.playerId, mode: 'circuit' });
+    const tC = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gC.json.playerId, mode: 'circuit' });
+    let mB = null, mC = null;
+    for (let i = 0; i < 24 && !(mB && mC); i++) {
+      await new Promise(r => setTimeout(r, 250));
+      if (!mB) { const x = await call('GET', '/api/v1/matchmaking/tickets/' + tB.json.ticketId); if (x.json.status === 'matched') mB = x.json; }
+      if (!mC) { const x = await call('GET', '/api/v1/matchmaking/tickets/' + tC.json.ticketId); if (x.json.status === 'matched') mC = x.json; }
+    }
+    assert(mB && mC && mB.raceId === mC.raceId && mB.lobbyId === mC.lobbyId, 'two humans paired into the same race');
+    assert(mB.server && mB.server.protocol === 'websocket' && mB.server.tickRate >= 30, 'matched ticket carries race-server details (30 Hz)');
+
+    // --- Verified results: drive an authoritative room to completion in-process,
+    //     then prove the API stores the SERVER's placements, not the client's claims ---
+    {
+      const track = createTrack();
+      let captured = null;
+      const room = new RaceRoom(track, 'race_unit', { mode: 'sprint', laps: 1, onResults: (id, res) => { captured = res; } });
+      const me = room.addHuman({ send: () => {}, close: () => {} }, { playerId: pid, name: 'Tester', color: '#ff2e4d', slot: 0 });
+      me.input = { gas: true, brake: false, left: false, right: false, drift: false };
+      let now = Date.now(); room.firstJoinAt = now - 6000;
+      const wrapPi = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+      let lastProg = me.progress, stallSteps = 0;
+      for (let i = 0; i < 9000 && room.phase !== 'finished'; i++) {
+        now += 33;
+        if (room.phase === 'racing') {
+          const idx = track.nearestIdx(me.x, me.z, me.lastIdx);
+          const tan = track.tangents[idx], n = track.normalOf(tan), c = track.samples[idx];
+          const lat = (me.x - c.x) * n.x + (me.z - c.z) * n.z;
+          const err = wrapPi(track.yawOf(tan) + Math.max(-0.5, Math.min(0.5, lat * 0.055)) - me.yaw);
+          me.input.left = err > 0.05; me.input.right = err < -0.05;
+          me.input.gas = Math.abs(err) < 0.7;
+          me.input.brake = Math.abs(err) > 0.55 && me.speedF > 15;
+          if (Math.abs(me.progress - lastProg) < 0.01) { if (++stallSteps > 180) { room.applyReset(me); stallSteps = 0; } } else stallSteps = 0;
+          lastProg = me.progress;
+        }
+        room.step(now);
+      }
+      assert(me.finished && captured, 'in-process room finished with captured results');
+      assert(captured.placements.length === 8 && captured.placements.every((x, i) => x.position === i + 1), 'verified placements are a 1..8 permutation');
+      const myServerPlacement = captured.placements.find(x => x.playerId === pid);
+      assert(myServerPlacement && captured.placements[0].timeMs <= myServerPlacement.timeMs, 'verified winner time <= our time');
+      server.raceServer.recordResults('race_unit', captured);
+      const bogus = await call('POST', '/api/v1/races/race_unit/results', {
+        playerId: pid, playerPosition: 1, durationMs: 1,
+        placements: captured.placements.map(x => ({ playerName: x.playerName, position: x.position, timeMs: 1 })),
+      });
+      assert(bogus.status === 201 && bogus.json.verified === true && bogus.json.playerPosition === myServerPlacement.position,
+        'API stores SERVER placements, ignoring client claims (verified)');
+      const metrics = await call('GET', '/api/v1/metrics');
+      assert(metrics.status === 200 && metrics.json.service === 'frf-race-api' && typeof metrics.json.uptimeSec === 'number', 'metrics endpoint responds');
+    }
+
+    // --- WebSocket race: two clients join, server simulates, both see each other ---
+    const wsJoin = (joinMsg) => new Promise((resolve, reject) => {
+      const ws = new WebSocket(base.replace('http', 'ws') + '/race');
+      const c = { ws, states: [], welcome: null, starting: false };
+      const to = setTimeout(() => reject(new Error('ws welcome timeout')), 9000);
+      ws.onopen = () => ws.send(JSON.stringify(joinMsg));
+      ws.onmessage = e => {
+        const m = JSON.parse(e.data);
+        if (m.type === 'welcome') { c.welcome = m; clearTimeout(to); resolve(c); }
+        if (m.type === 'starting') c.starting = true;
+        if (m.type === 'state') c.states.push(m);
+      };
+      ws.onerror = reject;
+    });
+    const alice = await wsJoin({ type: 'join', raceId: mB.raceId, playerId: gB.json.playerId, name: 'Bee', color: '#2e7bff', mode: 'circuit', laps: 3, slot: 0 });
+    const bob = await wsJoin({ type: 'join', raceId: mB.raceId, playerId: gC.json.playerId, name: 'Cee', color: '#2ee66b', mode: 'circuit', laps: 3, slot: 1 });
+    assert(alice.welcome && bob.welcome, 'both WS clients welcomed into the race room');
+    const drive = setInterval(() => {
+      for (const c of [alice, bob]) if (c.ws.readyState === 1) c.ws.send(JSON.stringify({ type: 'input', gas: true, left: false, right: false, brake: false, drift: false }));
+    }, 100);
+    let sawRacing = null, aliceMoved = false;
+    const wsStart = Date.now();
+    while (Date.now() - wsStart < 20000 && !aliceMoved) {
+      await new Promise(r => setTimeout(r, 300));
+      const st = alice.states[alice.states.length - 1];
+      if (st && st.phase === 'racing') {
+        sawRacing = st;
+        const me = st.racers.find(r => r.id === gB.json.playerId);
+        if (me && me.progress > 15) aliceMoved = true;
+      }
+    }
+    clearInterval(drive);
+    assert(alice.starting && sawRacing, 'server ran countdown then racing');
+    assert(sawRacing.racers.length === 8 && sawRacing.racers.filter(r => r.isBot).length === 6, 'field = 2 humans + 6 bots');
+    assert(aliceMoved, 'authoritative sim moved the human car from inputs');
+    const bobSeen = bob.states.length && bob.states[bob.states.length - 1].racers.some(r => r.id === gB.json.playerId);
+    assert(bobSeen, 'second client receives the first client in snapshots');
+    alice.ws.close(); bob.ws.close();
+
+    // --- Solo WS: one human alone -> bots fill after the wait window ---
+    const solo = await wsJoin({ type: 'join', raceId: 'race_solo_ws', playerId: pid, name: 'Solo', color: '#ff2e4d', mode: 'sprint', laps: 1 });
+    const soloStart = Date.now();
+    while (Date.now() - soloStart < 12000 && !solo.starting) await new Promise(r => setTimeout(r, 250));
+    assert(solo.starting, 'solo WS room starts (bot fill on the realtime side too)');
+    const soloState = solo.states[solo.states.length - 1];
+    assert(soloState && soloState.racers.length === 8 && soloState.racers.filter(r => r.isBot).length === 7, 'solo field = 1 human + 7 bots');
+    solo.ws.close();
+
+    const home = await fetch(base + '/');
+    const html = await home.text();
+    assert(home.status === 200 && html.includes('FRF'), 'static game served at /');
+
+    console.log('\nALL API TESTS PASSED');
+  } finally {
+    server.close();
+  }
+}
+
+main().catch(err => { console.error('\nTEST FAILED:', err.message); process.exit(1); });

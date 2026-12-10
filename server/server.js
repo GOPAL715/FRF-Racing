@@ -1,0 +1,330 @@
+#!/usr/bin/env node
+/**
+ * FRF Race — backend API (zero-dependency Node reference server).
+ *
+ * Implements the HTTP side of the design: guest accounts, matchmaking tickets,
+ * lobbies, race results, profiles and race history. These endpoints map 1:1 to
+ * the ASP.NET Core skeleton in ../backend/dotnet/ (see README there) — run
+ * whichever you prefer. Real-time race simulation runs on the dedicated game
+ * server (see ../unity/), NOT over HTTP; this API only hands clients the
+ * connection details and records results.
+ *
+ * Run:  node server/server.js        (PORT env to change, default 3000)
+ * Test: node server/test.js
+ */
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { attachRaceServer } = require('./race-server');
+
+const ROOT = path.join(__dirname, '..');
+const DATA_FILE = path.join(__dirname, 'data.json');
+const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
+const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f5f5', '#ff6ec7'];
+const RACE_SIZE = 8;
+const TICK_RATE = 30; // dedicated race server tick (tune 30-60 in Unity build)
+
+function loadStore() {
+  try { return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
+  catch { return { players: {}, races: [], history: {} }; }
+}
+function saveStore(store) {
+  try { fs.writeFileSync(DATA_FILE, JSON.stringify(store, null, 2)); } catch { /* ephemeral ok */ }
+}
+
+/** Build the 8-driver field for a lobby: the real player(s) + bot rivals. */
+function buildField(playersArr, mode) {
+  const list = Array.isArray(playersArr) ? playersArr : [playersArr];
+  const racers = list.map((player, i) => ({
+    playerId: player.playerId, displayName: player.displayName,
+    color: player.color || '#ff8c1a', skill: 0, lane: i % 2 === 0 ? -2.8 : 2.8, isBot: false,
+  }));
+  const usedColors = new Set(racers.map(r => r.color.toLowerCase()));
+  for (let i = 0; i < RACE_SIZE - list.length; i++) {
+    let color = BOT_COLORS[i % BOT_COLORS.length];
+    if (usedColors.has(color.toLowerCase()))
+      color = BOT_COLORS.find(c => !usedColors.has(c.toLowerCase())) || ('#' + crypto.randomBytes(3).toString('hex'));
+    usedColors.add(color.toLowerCase());
+    racers.push({
+      playerId: 'bot_' + crypto.randomBytes(3).toString('hex'),
+      displayName: BOT_NAMES[i], color,
+      skill: 21.5 + (i % 4) * 1.4 + (i === 0 ? 1.0 : 0),
+      lane: [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8][i], isBot: true,
+    });
+  }
+  return racers;
+}
+
+function createServer(store = loadStore()) {
+  const tickets = new Map();   // ticketId -> ticket
+  const lobbies = new Map();   // lobbyId -> lobby
+  const rateHits = new Map();  // ip -> [ts]
+  const queue = [];            // queued tickets awaiting a match (see matcher below)
+  const SOLO_FILL_MS = 6000;   // start with bots if no second human joins in time
+
+  function makeMatch(group) {
+    const lobbyId = 'lobby_' + crypto.randomBytes(4).toString('hex');
+    const raceId = 'race_' + crypto.randomBytes(6).toString('hex');
+    const laps = Math.max(1, Math.min(5, parseInt(group[0].laps, 10) || 3));
+    const racers = buildField(group.map(t => store.players[t.playerId]), group[0].mode);
+    lobbies.set(lobbyId, {
+      lobbyId, raceId, mode: group[0].mode, region: group[0].region, laps,
+      createdAt: new Date().toISOString(), racers,
+    });
+    for (const t of group) {
+      t.status = 'matched'; t.lobbyId = lobbyId; t.raceId = raceId; t.laps = laps;
+      t.server = { host: 'ws://' + (t.host || 'localhost:3000') + '/race', region: t.region, tickRate: TICK_RATE, protocol: 'websocket' };
+    }
+  }
+
+  // Pair queued players (same mode+region) into one lobby/race; solo tickets
+  // fill with bots after SOLO_FILL_MS so a lone player still races quickly.
+  const matcher = setInterval(() => {
+    const waiting = queue.filter(t => t.status === 'queued');
+    const groups = new Map();
+    for (const t of waiting) {
+      const key = t.mode + '|' + t.region;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(t);
+    }
+    for (const group of groups.values()) {
+      while (group.length >= 2) makeMatch(group.splice(0, 2));
+      if (group.length === 1 && Date.now() - group[0].createdAt > SOLO_FILL_MS) makeMatch(group.splice(0, 1));
+    }
+    // Prune matched/cancelled tickets from the queue array
+    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].status !== 'queued') queue.splice(i, 1);
+  }, 200);
+  matcher.unref && matcher.unref();
+
+  function rateLimited(req) {
+    const ip = req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const hits = (rateHits.get(ip) || []).filter(t => now - t < 60000);
+    hits.push(now); rateHits.set(ip, hits);
+    return hits.length > 120;
+  }
+
+  function sendJson(res, code, obj) {
+    const body = JSON.stringify(obj);
+    res.writeHead(code, {
+      'Content-Type': 'application/json',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'same-origin',
+      'X-Frame-Options': 'DENY',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+      'Content-Length': Buffer.byteLength(body),
+    });
+    res.end(body);
+  }
+
+  function readBody(req) {
+    return new Promise((resolve, reject) => {
+      let data = '';
+      req.on('data', c => { data += c; if (data.length > 1e6) req.destroy(); });
+      req.on('end', () => {
+        if (!data) return resolve({});
+        try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
+      });
+      req.on('error', reject);
+    });
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const p = url.pathname;
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+      });
+      return res.end();
+    }
+
+    /* ---------------- API ---------------- */
+    if (p.startsWith('/api/v1/')) {
+      try {
+        if (rateLimited(req)) return sendJson(res, 429, { error: 'rate limited' });
+
+        // POST /api/v1/auth/guest  {displayName?, color?} -> {playerId, token, profile}
+        if (p === '/api/v1/auth/guest' && req.method === 'POST') {
+          const body = await readBody(req).catch(() => ({}));
+          const playerId = 'p_' + crypto.randomBytes(6).toString('hex');
+          const token = crypto.randomBytes(18).toString('hex'); // short-lived access token
+          const profile = {
+            playerId,
+            displayName: (body.displayName || 'Racer').toString().slice(0, 20),
+            color: body.color || '#ff8c1a',
+            createdAt: new Date().toISOString(),
+          };
+          store.players[playerId] = { ...profile, token, races: 0, wins: 0 };
+          store.history[playerId] = store.history[playerId] || [];
+          saveStore(store);
+          return sendJson(res, 201, { playerId, token, expiresInSec: 3600, profile });
+        }
+
+        // POST /api/v1/matchmaking/tickets {playerId, region, mode, ...} -> {ticketId}
+        if (p === '/api/v1/matchmaking/tickets' && req.method === 'POST') {
+          const body = await readBody(req);
+          if (!body.playerId || !store.players[body.playerId])
+            return sendJson(res, 401, { error: 'unknown playerId — sign in via POST /api/v1/auth/guest first' });
+          const ticketId = 't_' + crypto.randomBytes(6).toString('hex');
+          const ticket = {
+            ticketId, playerId: body.playerId, status: 'queued',
+            region: body.region || 'auto', mode: body.mode || 'circuit', laps: body.laps ?? null,
+            host: (req.headers && req.headers.host) || 'localhost:3000',
+            createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
+          };
+          tickets.set(ticketId, ticket);
+          queue.push(ticket); // matcher pairs humans together, or fills with bots after SOLO_FILL_MS
+          return sendJson(res, 201, { ticketId, status: 'queued' });
+        }
+
+        // GET /api/v1/matchmaking/tickets/{id}  (poll)  |  DELETE ... (cancel)
+        const ticketMatch = p.match(/^\/api\/v1\/matchmaking\/tickets\/([\w-]+)$/);
+        if (ticketMatch && req.method === 'GET') {
+          const t = tickets.get(ticketMatch[1]);
+          if (!t) return sendJson(res, 404, { error: 'ticket not found' });
+          return sendJson(res, 200, t);
+        }
+        if (ticketMatch && req.method === 'DELETE') {
+          const t = tickets.get(ticketMatch[1]);
+          if (t) { t.status = 'cancelled'; tickets.delete(t.ticketId); }
+          return sendJson(res, 200, { ok: true });
+        }
+
+        // GET /api/v1/lobbies/{id}
+        const lobbyMatch = p.match(/^\/api\/v1\/lobbies\/([\w-]+)$/);
+        if (lobbyMatch && req.method === 'GET') {
+          const l = lobbies.get(lobbyMatch[1]);
+          if (!l) return sendJson(res, 404, { error: 'lobby not found' });
+          return sendJson(res, 200, l);
+        }
+
+        // POST /api/v1/races/{raceId}/results {playerId, placements[], durationMs, ...}
+        const resultsMatch = p.match(/^\/api\/v1\/races\/([\w-]+)\/results$/);
+        if (resultsMatch && req.method === 'POST') {
+          const body = await readBody(req);
+          const raceId = resultsMatch[1];
+          // Server-verified results take precedence: for races run on the
+          // authoritative race server we store ITS placements/times and ignore
+          // whatever the client claims. Offline races use the validated client
+          // submission (verified:false) — see the 400 checks below.
+          const verifiedRecord = server.raceServer && server.raceServer.getRoomResults(raceId);
+          let placements, verified = false, serverPlayer = null;
+          if (verifiedRecord) {
+            verified = true;
+            placements = verifiedRecord.placements;
+            serverPlayer = placements.find(x => x.playerId === body.playerId) || null;
+          } else {
+            placements = Array.isArray(body.placements) ? body.placements : [];
+            const positions = placements.map(x => x.position).sort((a, b) => a - b);
+            const valid = placements.length >= 1 &&
+              positions.every((pos, i) => pos === i + 1) &&
+              placements.every(x => Number.isFinite(x.timeMs) && x.timeMs > 0);
+            if (!valid) return sendJson(res, 400, { error: 'placements must be a 1..n permutation with positive timeMs' });
+          }
+          const record = {
+            raceId, playerId: body.playerId || null,
+            playerPosition: verified ? (serverPlayer ? serverPlayer.position : (body.playerPosition ?? null)) : (body.playerPosition ?? null),
+            durationMs: verified && serverPlayer ? serverPlayer.timeMs : (body.durationMs ?? 0),
+            mode: verifiedRecord ? verifiedRecord.mode : (body.mode || 'circuit'),
+            laps: verifiedRecord ? verifiedRecord.laps : (body.laps ?? null),
+            penaltySeconds: body.penaltySeconds ?? 0,
+            stuntScore: body.stuntScore ?? 0,
+            verified,
+            placements, finishedAt: new Date().toISOString(),
+          };
+          store.races.push(record);
+          if (record.playerId && store.players[record.playerId]) {
+            const pl = store.players[record.playerId];
+            pl.races++; if (record.playerPosition === 1) pl.wins++;
+            (store.history[pl.playerId] = store.history[pl.playerId] || []).unshift(record);
+          }
+          saveStore(store);
+          return sendJson(res, 201, { ok: true, raceId, verified, playerPosition: record.playerPosition, savedAt: record.finishedAt });
+        }
+
+        // GET /api/v1/players/{id}/profile
+        const profileMatch = p.match(/^\/api\/v1\/players\/([\w-]+)\/profile$/);
+        if (profileMatch && req.method === 'GET') {
+          const pl = store.players[profileMatch[1]];
+          if (!pl) return sendJson(res, 404, { error: 'player not found' });
+          const { token, ...pub } = pl;
+          return sendJson(res, 200, pub);
+        }
+
+        // GET /api/v1/players/{id}/race-history
+        const historyMatch = p.match(/^\/api\/v1\/players\/([\w-]+)\/race-history$/);
+        if (historyMatch && req.method === 'GET') {
+          const id = historyMatch[1];
+          if (!store.players[id]) return sendJson(res, 404, { error: 'player not found' });
+          return sendJson(res, 200, { playerId: id, history: store.history[id] || [] });
+        }
+
+        if (p === '/api/v1/health') return sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: TICK_RATE });
+
+        // GET /api/v1/metrics — lightweight ops view (uptime checks, dashboards)
+        if (p === '/api/v1/metrics') {
+          let humansOnline = 0;
+          const rooms = server.raceServer ? [...server.raceServer.rooms.values()] : [];
+          for (const room of rooms) humansOnline += room.humans().filter(r => r.connected).length;
+          return sendJson(res, 200, {
+            service: 'frf-race-api', tickRate: TICK_RATE,
+            uptimeSec: Math.round(process.uptime()),
+            players: Object.keys(store.players).length,
+            racesRecorded: store.races.length,
+            ticketsQueued: queue.filter(t => t.status === 'queued').length,
+            raceRooms: rooms.length, humansOnline,
+          });
+        }
+
+        return sendJson(res, 404, { error: 'not found: ' + req.method + ' ' + p });
+      } catch (err) {
+        return sendJson(res, 400, { error: String(err.message || err) });
+      }
+    }
+
+    /* ---------------- Static game files ---------------- */
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const rel = p === '/' ? 'index.html' : decodeURIComponent(p.slice(1));
+      const file = path.normalize(path.join(ROOT, rel));
+      if (!file.startsWith(ROOT) || file.includes(`${path.sep}server${path.sep}`) || file.includes(`${path.sep}unity${path.sep}`)) {
+        res.writeHead(403); return res.end('forbidden');
+      }
+      fs.readFile(file, (err, data) => {
+        if (err) { res.writeHead(404); return res.end('not found'); }
+        const ext = path.extname(file).toLowerCase();
+        const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.md': 'text/plain; charset=utf-8' }[ext] || 'application/octet-stream';
+        res.writeHead(200, {
+          'Content-Type': mime, 'Content-Length': data.length,
+          'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
+          'Cache-Control': 'no-cache', // deploys must reach browsers immediately
+        });
+        res.end(req.method === 'HEAD' ? undefined : data);
+      });
+      return;
+    }
+
+    res.writeHead(405); res.end('method not allowed');
+  });
+
+  server.store = store;
+  server.raceServer = attachRaceServer(server); // ws://<host>/race — authoritative 30 Hz race sim
+  return server;
+}
+
+if (require.main === module) {
+  const port = parseInt(process.env.PORT || '3000', 10);
+  createServer().listen(port, () => {
+    console.log('FRF Race API + game on http://localhost:' + port);
+    console.log('  API: POST /api/v1/auth/guest · /api/v1/matchmaking/tickets · GET /api/v1/lobbies/{id} · POST /api/v1/races/{id}/results');
+  });
+}
+
+module.exports = { createServer };

@@ -1,0 +1,14 @@
+# FRF Race — production reverse proxy with automatic HTTPS (Let's Encrypt).
+# Set DOMAIN (and ACME_EMAIL) in .env, point DNS A/AAAA at this host, then:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+{$DOMAIN:localhost} {
+	encode gzip
+	reverse_proxy api:3000
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+	}
+	log {
+		output stdout
+	}
+}

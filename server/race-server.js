@@ -1,0 +1,493 @@
+#!/usr/bin/env node
+/**
+ * FRF Race — realtime race server (WebSocket, zero dependencies).
+ *
+ * This is the multiplayer-prototype counterpart of the browser client's local
+ * simulation: ONE authoritative simulation per race room, running at a fixed
+ * 30 ticks/s. Clients send {type:'input', gas, brake, left, right, drift} and
+ * occasional {type:'reset'}; the server simulates every car (humans + bot
+ * field), validates progress/pickups/finishes, and broadcasts snapshots.
+ * Clients predict their own car locally and reconcile against these.
+ *
+ * Connect: ws://<api-host>/race  then first message:
+ *   {type:'join', raceId, playerId, name, color:'#ff8c1a', mode, laps}
+ * Messages from server:
+ *   {type:'welcome', id, phase, humans}
+ *   {type:'starting'}                       (countdown begins — sync your GO)
+ *   {type:'state', tick, simTime, phase, racers:[{id,name,color,x,z,y,yaw,
+ *     speedF,progress,place,finished,finishTime,fx:{boost,shield,grip}}],
+ *     events:[{type:'pickup'|'finished', ...}]}
+ *
+ * Room lifecycle: waiting -> countdown (3.6 s, cars locked) -> racing ->
+ * finished (broadcast tails 5 s, then sockets close). A room starts when
+ * 2 humans are in, or 5 s after the first human (bots fill the 8-car field).
+ */
+'use strict';
+const crypto = require('crypto');
+const { createTrack } = require('./track');
+
+const TICK_HZ = 30;
+const DT = 1 / TICK_HZ;
+const COUNTDOWN_S = 3.6;
+const ROAD_HALF = 7, RUNOFF_MAX = 15.5;
+const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
+const BOT_COLORS = [0x2e7bff, 0xff2e4d, 0x2ee66b, 0xb44dff, 0x22d3ee, 0xf5f5f5, 0xff6ec7];
+const BOT_LANES = [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8];
+const PICKUP_DEFS = [
+  { frac: 0.16, type: 'boost' }, { frac: 0.31, type: 'shield' }, { frac: 0.39, type: 'handling' },
+  { frac: 0.56, type: 'boost' }, { frac: 0.64, type: 'shield' }, { frac: 0.83, type: 'handling' },
+  { frac: 0.93, type: 'boost' },
+];
+
+/* ---------------- Minimal RFC 6455 implementation ---------------- */
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
+class WSConn {
+  constructor(socket) {
+    this.socket = socket;
+    this.buf = Buffer.alloc(0);
+    this.fragments = [];
+    this.closed = false;
+    this.onmessage = null;
+    this.onclose = null;
+    socket.on('data', d => this.feed(d));
+    socket.on('close', () => this.emitClose());
+    socket.on('error', () => this.emitClose());
+  }
+  emitClose() { if (!this.closed) { this.closed = true; this.onclose && this.onclose(); } }
+  feed(data) {
+    this.buf = Buffer.concat([this.buf, data]);
+    for (;;) {
+      const frame = this.nextFrame();
+      if (!frame) break;
+      this.handle(frame);
+      if (this.closed) break;
+    }
+  }
+  nextFrame() {
+    const b = this.buf;
+    if (b.length < 2) return null;
+    const fin = (b[0] & 0x80) !== 0;
+    const op = b[0] & 0x0f;
+    const masked = (b[1] & 0x80) !== 0;
+    let len = b[1] & 0x7f, off = 2;
+    if (len === 126) { if (b.length < off + 2) return null; len = b.readUInt16BE(off); off += 2; }
+    else if (len === 127) { if (b.length < off + 8) return null; len = Number(b.readBigUInt64BE(off)); off += 8; }
+    let mask = null;
+    if (masked) { if (b.length < off + 4) return null; mask = b.subarray(off, off + 4); off += 4; }
+    if (b.length < off + len) return null;
+    let payload = Buffer.from(b.subarray(off, off + len));
+    if (mask) for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i % 4];
+    this.buf = b.subarray(off + len);
+    return { fin, op, payload };
+  }
+  handle({ fin, op, payload }) {
+    if (op === 0x9) return this.sendFrame(0xA, payload);       // ping -> pong
+    if (op === 0xA) return;                                     // pong
+    if (op === 0x8) { this.close(); return; }                   // close
+    if (op === 0x0 || op === 0x1 || op === 0x2) {
+      this.fragments.push(payload);
+      if (!fin) return;
+      const full = Buffer.concat(this.fragments).toString('utf8');
+      this.fragments = [];
+      this.onmessage && this.onmessage(full);
+    }
+  }
+  sendFrame(op, payloadBuf) {
+    if (this.closed || this.socket.destroyed) return;
+    const len = payloadBuf.length;
+    let header;
+    if (len < 126) { header = Buffer.from([0x80 | op, len]); }
+    else if (len < 65536) { header = Buffer.alloc(4); header[0] = 0x80 | op; header[1] = 126; header.writeUInt16BE(len, 2); }
+    else { header = Buffer.alloc(10); header[0] = 0x80 | op; header[1] = 127; header.writeBigUInt64BE(BigInt(len), 2); }
+    try { this.socket.write(Buffer.concat([header, payloadBuf])); } catch { this.emitClose(); }
+  }
+  send(obj) { this.sendFrame(0x1, Buffer.from(JSON.stringify(obj), 'utf8')); }
+  close() { try { this.sendFrame(0x8, Buffer.alloc(0)); this.socket.end(); } catch { /* noop */ } this.emitClose(); }
+}
+
+function acceptKey(key) {
+  return crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
+}
+
+/* ---------------- Race simulation (mirrors game.js physics) ---------------- */
+function gridSlot(i) {
+  return { startS: -14 - Math.floor(i / 2) * 7, lane: i % 2 === 0 ? -2.8 : 2.8 };
+}
+
+class RaceRoom {
+  constructor(track, raceId, opts) {
+    this.track = track;
+    this.raceId = raceId;
+    this.mode = opts.mode || 'circuit';
+    this.laps = Math.max(1, Math.min(5, parseInt(opts.laps, 10) || 3));
+    this.phase = 'waiting';           // waiting | countdown | racing | finished
+    this.simTime = 0;
+    this.countdownLeft = 0;
+    this.tick = 0;
+    this.racers = new Map();          // id -> racer
+    this.events = [];
+    this.firstJoinAt = Date.now();
+    this.twoHumansAt = 0;
+    this.finishedAt = 0;
+    this.finishCounter = 0;
+    this.onResults = typeof opts.onResults === 'function' ? opts.onResults : null;
+    this.results = null;
+    this.pickups = PICKUP_DEFS.map((d, i) => {
+      const lane = i % 2 ? 3.2 : -3.2;
+      const { pos } = track.posFromS(track.trackLen * d.frac, lane);
+      return { ...d, x: pos.x, z: pos.z, active: true, respawnAt: 0 };
+    });
+    this.rampsS = [track.trackLen * 0.46, track.trackLen * 0.71];
+  }
+
+  humans() { return [...this.racers.values()].filter(r => !r.isBot); }
+
+  addHuman(conn, msg) {
+    const id = String(msg.playerId || ('p_' + crypto.randomBytes(4).toString('hex')));
+    const existing = this.racers.get(id);
+    if (existing) { existing.conn = conn; existing.connected = true; return existing; }
+    // Preferred grid slot comes from the lobby order; fall back to first free slot.
+    const usedSlots = new Set([...this.racers.values()].map(x => x.slot));
+    let slot = Number.isInteger(msg.slot) ? msg.slot : -1;
+    if (slot < 0 || slot > 7 || usedSlots.has(slot)) { slot = 0; while (usedSlots.has(slot)) slot++; }
+    const { startS, lane } = gridSlot(slot);
+    const r = this.newRacer({ id, name: (msg.name || 'Racer').toString().slice(0, 20), color: parseInt(String(msg.color || '#ff8c1a').replace('#', ''), 16) || 0xff8c1a, isBot: false, startS, lane, slot });
+    r.conn = conn; r.connected = true; r.input = { gas: false, brake: false, left: false, right: false, drift: false };
+    this.racers.set(id, r);
+    if (this.humans().length >= 2 && !this.twoHumansAt) this.twoHumansAt = Date.now();
+    this.broadcast({ type: 'lobby', humans: this.humans().length, racers: this.roster() });
+    return r;
+  }
+
+  roster() { return [...this.racers.values()].map(r => ({ id: r.id, name: r.name, color: r.color, isBot: r.isBot })); }
+
+  newRacer(def) {
+    const { pos, tan } = this.track.posFromS(def.startS, def.lane);
+    return {
+      ...def, x: pos.x, z: pos.z, yaw: this.track.yawOf(tan),
+      vx: 0, vz: 0, y: 0, vy: 0, airborne: false, airTime: 0,
+      s: def.startS, lane: def.lane, progress: def.startS,
+      lastIdx: this.track.idxFromS(def.startS),
+      lastCpCount: Math.floor(def.startS / (this.track.trackLen / 8)), lastCpS: def.startS,
+      finished: false, finishTime: Infinity, place: 0, speedF: 0,
+      fx: { boostEnd: -1, shieldEnd: -1, handlingEnd: -1 },
+      penalty: 0, skill: def.skill || 28, phase: def.phase || 0,
+      lastRampHit: -10, connected: !!def.isBot,
+    };
+  }
+
+  fillBots() {
+    let bi = 0;
+    while (this.racers.size < 8) {
+      const usedSlots = new Set([...this.racers.values()].map(x => x.slot));
+      let slot = 0; while (usedSlots.has(slot)) slot++;
+      const { startS } = gridSlot(slot);
+      const lane = BOT_LANES[bi % BOT_LANES.length];
+      const r = this.newRacer({
+        id: 'bot_' + bi + '_' + crypto.randomBytes(2).toString('hex'),
+        name: BOT_NAMES[bi % BOT_NAMES.length], color: BOT_COLORS[bi % BOT_COLORS.length],
+        isBot: true, startS, lane, slot,
+        skill: 21.5 + (bi % 4) * 1.4 + (bi === 0 ? 1.0 : 0), phase: bi * 1.7,
+      });
+      this.racers.set(r.id, r);
+      bi++;
+    }
+  }
+
+  broadcast(obj) { for (const r of this.humans()) if (r.conn && r.connected) r.conn.send(obj); }
+
+  step(now) {
+    this.tick++;
+    if (this.phase === 'waiting') {
+      const twoIn = this.humans().length >= 2;
+      if (twoIn && !this.twoHumansAt) this.twoHumansAt = now;
+      const readyAt = this.twoHumansAt ? this.twoHumansAt + 800 : 0;
+      if ((twoIn && now >= readyAt) || now - this.firstJoinAt > 5000) {
+        this.phase = 'countdown'; this.countdownLeft = COUNTDOWN_S;
+        this.fillBots();
+        this.broadcast({ type: 'starting', countdown: COUNTDOWN_S });
+      }
+    } else if (this.phase === 'countdown') {
+      this.countdownLeft -= DT;
+      if (this.countdownLeft <= 0) { this.phase = 'racing'; this.simTime = 0; this.broadcast({ type: 'go' }); }
+    } else if (this.phase === 'racing') {
+      this.simTime += DT;
+      for (const r of this.racers.values()) {
+        if (r.isBot) this.stepBot(r); else this.stepHuman(r);
+      }
+      this.checkPickups();
+      // Race ends 5 s after the last connected human finishes
+      const hs = this.humans().filter(r => r.connected);
+      if (hs.length && hs.every(r => r.finished)) {
+        if (!this.finishedAt) this.finishedAt = now;
+        else if (now - this.finishedAt > 5000) {
+          this.phase = 'finished';
+          this.results = this.collectResults(); // authoritative record for the results API
+          if (this.onResults) this.onResults(this.raceId, this.results);
+          for (const r of hs) r.conn && r.conn.close();
+        }
+      }
+    }
+    if (this.phase === 'countdown' || this.phase === 'racing') this.broadcastSnapshot();
+  }
+
+  stepBot(r) {
+    const leader = Math.max(...[...this.racers.values()].map(x => x.progress));
+    let target = r.skill;
+    const diff = leader - r.progress;
+    if (diff > 90) target += 2.4; else if (diff < -90) target -= 2.0;
+    const idx = this.track.idxFromS(r.s);
+    target *= (1 - 0.28 * (this.track.curveFactor[idx] || 0));
+    target = Math.max(17, Math.min(34, target));
+    const prev = r.s;
+    r.s += target * DT; r.progress = r.s; r.speedF = target;
+    const lane = Math.max(-5, Math.min(5, r.lane + Math.sin(r.s * 0.015 + r.phase) * 1.7));
+    const { pos, tan } = this.track.posFromS(r.s, lane);
+    let y = 0;
+    for (const rs of this.rampsS) {
+      const rel = this.track.wrapDelta(r.s - rs, this.track.trackLen);
+      if (rel > -2 && rel < 15) y = Math.sin(((rel + 2) / 17) * Math.PI) * 2.6;
+    }
+    r.x = pos.x; r.z = pos.z; r.y = y; r.yaw = this.track.yawOf(tan);
+    r.vx = Math.sin(r.yaw) * target; r.vz = Math.cos(r.yaw) * target;
+    r.lastIdx = this.track.idxFromS(r.s);
+    this.checkFinish(r, prev);
+  }
+
+  stepHuman(r) {
+    const inp = r.input || {};
+    const t = this.track, now = this.simTime;
+    const boosting = now < r.fx.boostEnd, shielded = now < r.fx.shieldEnd, grippy = now < r.fx.handlingEnd;
+    let fx = Math.sin(r.yaw), fz = Math.cos(r.yaw);
+    let speedF = r.vx * fx + r.vz * fz;
+
+    if (!r.airborne) {
+      if (inp.gas) { const a = (boosting ? 34 : 21) * DT; r.vx += fx * a; r.vz += fz * a; }
+      if (inp.brake) { const a = (speedF > 1 ? -30 : -13) * DT; r.vx += fx * a; r.vz += fz * a; }
+      const steer = (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
+      const drift = inp.drift && Math.abs(speedF) > 8;
+      const sf = Math.max(-1, Math.min(1, Math.abs(speedF) / 9)) * (speedF < -0.5 ? -1 : 1);
+      const turn = (drift ? 2.9 : 1.95) * (grippy ? 1.12 : 1);
+      r.yaw += steer * turn * sf * DT;
+      fx = Math.sin(r.yaw); fz = Math.cos(r.yaw);
+      speedF = r.vx * fx + r.vz * fz;
+      let latx = r.vx - fx * speedF, latz = r.vz - fz * speedF;
+      const gripK = Math.exp(-(drift ? 2.0 : grippy ? 11 : 7) * DT);
+      latx *= gripK; latz *= gripK;
+      r.vx = fx * speedF + latx; r.vz = fz * speedF + latz;
+      const dragK = Math.exp(-0.28 * DT);
+      r.vx *= dragK; r.vz *= dragK;
+      speedF = r.vx * fx + r.vz * fz;
+      const maxF = boosting ? 49 : 34;
+      if (speedF > maxF) { const over = (speedF - maxF) * Math.min(1, DT * 3); r.vx -= fx * over; r.vz -= fz * over; }
+      if (speedF < -11) { const over = (-11 - speedF) * Math.min(1, DT * 3); r.vx -= fx * over; r.vz -= fz * over; }
+      if (!inp.gas && !inp.brake) { const k = Math.exp(-0.35 * DT); r.vx *= k; r.vz *= k; }
+    } else {
+      r.vy -= 26 * DT; r.y += r.vy * DT; r.airTime += DT;
+      if (r.y <= 0) { r.y = 0; r.airborne = false; r.vy = 0; r.airTime = 0; }
+    }
+
+    r.x += r.vx * DT; r.z += r.vz * DT;
+    r.speedF = r.vx * Math.sin(r.yaw) + r.vz * Math.cos(r.yaw);
+
+    const prevProgress = r.progress;
+    const idx = t.nearestIdx(r.x, r.z, r.lastIdx);
+    r.progress += t.wrapDelta(idx - r.lastIdx, t.SAMPLES) * (t.trackLen / t.SAMPLES);
+    r.lastIdx = idx;
+
+    const c = t.samples[idx], n = t.normalOf(t.tangents[idx]);
+    const latDist = (r.x - c.x) * n.x + (r.z - c.z) * n.z;
+    if (!r.airborne) {
+      if (Math.abs(latDist) > ROAD_HALF + 0.4 && Math.abs(latDist) < RUNOFF_MAX && !shielded) {
+        const k = Math.exp(-1.1 * DT); r.vx *= k; r.vz *= k;
+      }
+      if (Math.abs(latDist) > RUNOFF_MAX) {
+        const sign = Math.sign(latDist);
+        r.x = c.x + n.x * sign * RUNOFF_MAX; r.z = c.z + n.z * sign * RUNOFF_MAX;
+        const outward = (r.vx * n.x + r.vz * n.z) * sign;
+        if (outward > 0) { r.vx -= n.x * outward * sign * 1.4; r.vz -= n.z * outward * sign * 1.4; }
+      }
+    }
+    const cpLen = t.trackLen / 8;
+    const cpCount = Math.floor(r.progress / cpLen);
+    if (cpCount > r.lastCpCount) { r.lastCpCount = cpCount; r.lastCpS = Math.max(r.s, cpCount * cpLen); }
+    this.checkFinish(r, prevProgress);
+
+    if (!r.airborne && r.y <= 0.01) {
+      for (const rs of this.rampsS) {
+        const rel = t.wrapDelta(r.progress - rs, t.trackLen);
+        if (Math.abs(rel) < 3.2 && Math.abs(latDist) < 4.6 && this.simTime - r.lastRampHit > 1.2) {
+          r.lastRampHit = this.simTime; r.airborne = true; r.airTime = 0;
+          r.vy = 6.5 + Math.max(0, r.speedF) * 0.24;
+          break;
+        }
+      }
+    }
+  }
+
+  checkFinish(r, prevProgress) {
+    if (!r.finished && r.progress >= this.laps * this.track.trackLen) {
+      r.finished = true;
+      r.finishTime = this.simTime + r.penalty;
+      r.place = ++this.finishCounter;
+      this.events.push({ type: 'finished', id: r.id, position: r.place, time: +r.finishTime.toFixed(3) });
+    }
+  }
+
+  checkPickups() {
+    for (const p of this.pickups) {
+      if (!p.active && this.simTime >= p.respawnAt) p.active = true;
+      if (!p.active) continue;
+      for (const r of this.racers.values()) {
+        if (r.isBot || r.y > 2.5) continue;
+        const dx = r.x - p.x, dz = r.z - p.z;
+        if (dx * dx + dz * dz < 2.5 * 2.5) {
+          p.active = false; p.respawnAt = this.simTime + 8;
+          if (p.type === 'boost') r.fx.boostEnd = this.simTime + 3;
+          if (p.type === 'shield') r.fx.shieldEnd = this.simTime + 6;
+          if (p.type === 'handling') r.fx.handlingEnd = this.simTime + 6;
+          this.events.push({ type: 'pickup', id: r.id, kind: p.type });
+          break;
+        }
+      }
+    }
+  }
+
+  applyReset(r) {
+    if (this.phase !== 'racing') return;
+    const { pos, tan } = this.track.posFromS(r.lastCpS, 0);
+    r.x = pos.x; r.z = pos.z; r.yaw = this.track.yawOf(tan);
+    r.vx = 0; r.vz = 0; r.y = 0; r.vy = 0; r.airborne = false;
+    r.progress = r.lastCpS; r.lastIdx = this.track.idxFromS(r.lastCpS);
+    r.penalty += 2;
+    this.events.push({ type: 'reset', id: r.id, penalty: r.penalty });
+  }
+
+  /** Authoritative placements from the simulation — the results API stores
+   *  these instead of trusting client-submitted times for online races. */
+  collectResults() {
+    const ordered = this.standings();
+    return {
+      raceId: this.raceId, mode: this.mode, laps: this.laps,
+      verifiedAt: new Date().toISOString(),
+      placements: ordered.map((r, i) => {
+        const projected = !r.finished;
+        const remain = Math.max(0, this.laps * this.track.trackLen - r.progress);
+        const time = r.finished ? r.finishTime : this.simTime + remain / Math.max(8, r.speedF || r.skill || 25);
+        return { playerId: r.id, playerName: r.name, position: i + 1, timeMs: Math.round(time * 1000), projected };
+      }),
+    };
+  }
+
+  standings() {
+    const arr = [...this.racers.values()];
+    arr.sort((a, b) => {
+      if (a.finished && b.finished) return a.finishTime - b.finishTime;
+      if (a.finished) return -1; if (b.finished) return 1;
+      return b.progress - a.progress;
+    });
+    arr.forEach((r, i) => r.place = i + 1);
+    return arr;
+  }
+
+  broadcastSnapshot() {
+    const ordered = this.standings();
+    const state = {
+      type: 'state', tick: this.tick, simTime: +this.simTime.toFixed(2), phase: this.phase,
+      events: this.events,
+      racers: ordered.map(r => ({
+        id: r.id, name: r.name, color: r.color, isBot: r.isBot, connected: r.isBot || r.connected,
+        x: +r.x.toFixed(2), z: +r.z.toFixed(2), y: +r.y.toFixed(2),
+        yaw: +r.yaw.toFixed(3), speedF: +r.speedF.toFixed(1),
+        progress: +r.progress.toFixed(1), place: r.place,
+        finished: r.finished, finishTime: r.finished ? +r.finishTime.toFixed(3) : null,
+        fx: {
+          boost: Math.max(0, +(r.fx.boostEnd - this.simTime).toFixed(2)),
+          shield: Math.max(0, +(r.fx.shieldEnd - this.simTime).toFixed(2)),
+          grip: Math.max(0, +(r.fx.handlingEnd - this.simTime).toFixed(2)),
+        },
+      })),
+    };
+    this.events = [];
+    this.broadcast(state);
+  }
+}
+
+/* ---------------- Attachment ---------------- */
+function attachRaceServer(httpServer, opts = {}) {
+  const track = createTrack();
+  const rooms = new Map();
+  const resultsStore = new Map(); // raceId -> verified results (kept after the room closes)
+  function recordResults(raceId, record) {
+    resultsStore.set(raceId, record);
+    while (resultsStore.size > 500) resultsStore.delete(resultsStore.keys().next().value);
+  }
+  const tickMs = Math.round(1000 / TICK_HZ);
+
+  httpServer.on('upgrade', (req, socket) => {
+    let url;
+    try { url = new URL(req.url, 'http://localhost'); } catch { return socket.destroy(); }
+    if (url.pathname !== '/race') return socket.destroy();
+    const key = req.headers['sec-websocket-key'];
+    if (!key) return socket.destroy();
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+      'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
+      'Sec-WebSocket-Accept: ' + acceptKey(key) + '\r\n\r\n'
+    );
+    const conn = new WSConn(socket);
+    let room = null, me = null;
+
+    conn.onmessage = text => {
+      let msg;
+      try { msg = JSON.parse(text); } catch { return; }
+      if (msg.type === 'join') {
+        const raceId = String(msg.raceId || 'room-' + crypto.randomBytes(3).toString('hex'));
+        room = rooms.get(raceId);
+        if (!room) { room = new RaceRoom(track, raceId, { ...msg, onResults: recordResults }); rooms.set(raceId, room); }
+        me = room.addHuman(conn, msg);
+        conn.send({ type: 'welcome', id: me.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
+        if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
+        return;
+      }
+      if (!room || !me) return;
+      if (msg.type === 'input') {
+        me.input = {
+          gas: !!msg.gas, brake: !!msg.brake, left: !!msg.left, right: !!msg.right, drift: !!msg.drift,
+        };
+      } else if (msg.type === 'reset') {
+        room.applyReset(me);
+      }
+    };
+    conn.onclose = () => {
+      if (me) {
+        me.connected = false;
+        // Clear stale inputs so the car coasts to a stop instead of driving on blind;
+        // the racer keeps its slot/progress and can rejoin with the same playerId.
+        me.input = { gas: false, brake: false, left: false, right: false, drift: false };
+      }
+    };
+  });
+
+  const timer = setInterval(() => {
+    const now = Date.now();
+    for (const [id, room] of [...rooms.entries()]) {
+      room.step(now);
+      const anyConn = room.humans().some(r => r.connected);
+      if ((room.phase === 'finished' && !anyConn) || (room.phase === 'waiting' && !anyConn && now - room.firstJoinAt > 60000)) {
+        rooms.delete(id);
+      }
+    }
+  }, tickMs);
+  timer.unref && timer.unref();
+
+  return {
+    rooms, track,
+    getRoomResults: raceId => resultsStore.get(raceId) || null,
+    recordResults,
+    close: () => clearInterval(timer),
+  };
+}
+
+module.exports = { attachRaceServer, RaceRoom, createTrack, WSConn };

@@ -1,0 +1,83 @@
+'use strict';
+/**
+ * Store adapter for the Vercel serverless API (api/).
+ *
+ * - If Upstash Redis REST env vars are present (Vercel Marketplace KV
+ *   injects KV_REST_API_URL / KV_REST_API_TOKEN; Upstash directly uses
+ *   UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN), data persists in Redis.
+ * - Otherwise an in-memory fallback is used: fine for a quick demo on a warm
+ *   instance, but data can vanish when instances scale/recycle. For a real
+ *   launch, provision the free Upstash Redis from the Vercel dashboard
+ *   (Storage → Create Database → Redis) and the env vars are picked up.
+ */
+const useRedis = () =>
+  !!(process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL) &&
+  !!(process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN);
+
+async function redisCmd(...args) {
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error('redis error: ' + JSON.stringify(json).slice(0, 200));
+  return json.result;
+}
+
+// ---- in-memory fallback (demo) ----
+const mem = {
+  players: new Map(), tickets: new Map(), lobbies: new Map(),
+  queue: [], history: new Map(), races: [],
+};
+
+const j = v => (v == null ? null : (typeof v === 'string' ? JSON.parse(v) : v));
+
+async function store() {
+  if (!useRedis()) return memStore;
+  return redisStore;
+}
+
+const memStore = {
+  async savePlayer(p) { mem.players.set(p.playerId, p); },
+  async getPlayer(id) { return mem.players.get(id) || null; },
+  async playerCount() { return mem.players.size; },
+  async saveTicket(t) { mem.tickets.set(t.ticketId, t); },
+  async getTicket(id) { return mem.tickets.get(id) || null; },
+  async deleteTicket(id) { mem.tickets.delete(id); removeFromQueue(id); },
+  async queueAdd(id) { if (!mem.queue.includes(id)) mem.queue.push(id); },
+  async queueList() { return [...mem.queue]; },
+  async queueRemove(id) { removeFromQueue(id); },
+  async saveLobby(l) { mem.lobbies.set(l.lobbyId, l); },
+  async getLobby(id) { return mem.lobbies.get(id) || null; },
+  async pushRace(r) { mem.races.push(r); },
+  async raceCount() { return mem.races.length; },
+  async pushHistory(pid, rec) {
+    if (!mem.history.has(pid)) mem.history.set(pid, []);
+    mem.history.get(pid).unshift(rec);
+  },
+  async getHistory(pid) { return mem.history.get(pid) || []; },
+};
+function removeFromQueue(id) { const i = mem.queue.indexOf(id); if (i >= 0) mem.queue.splice(i, 1); }
+
+const redisStore = {
+  async savePlayer(p) { await redisCmd('HSET', 'frf:players:index', p.playerId, '1'); await redisCmd('SET', 'frf:player:' + p.playerId, JSON.stringify(p)); },
+  async getPlayer(id) { return j(await redisCmd('GET', 'frf:player:' + id)); },
+  async playerCount() { return Number(await redisCmd('HLEN', 'frf:players:index')); },
+  async saveTicket(t) { await redisCmd('SET', 'frf:ticket:' + t.ticketId, JSON.stringify(t), 'EX', 3600); },
+  async getTicket(id) { return j(await redisCmd('GET', 'frf:ticket:' + id)); },
+  async deleteTicket(id) { await redisCmd('DEL', 'frf:ticket:' + id); await redisCmd('LREM', 'frf:queue', 0, id); },
+  async queueAdd(id) { await redisCmd('RPUSH', 'frf:queue', id); },
+  async queueList() { return (await redisCmd('LRANGE', 'frf:queue', 0, -1)) || []; },
+  async queueRemove(id) { await redisCmd('LREM', 'frf:queue', 0, id); },
+  async saveLobby(l) { await redisCmd('SET', 'frf:lobby:' + l.lobbyId, JSON.stringify(l), 'EX', 86400); },
+  async getLobby(id) { return j(await redisCmd('GET', 'frf:lobby:' + id)); },
+  async pushRace(r) { await redisCmd('RPUSH', 'frf:races', JSON.stringify(r)); },
+  async raceCount() { return Number(await redisCmd('LLEN', 'frf:races')); },
+  async pushHistory(pid, rec) { await redisCmd('LPUSH', 'frf:history:' + pid, JSON.stringify(rec)); },
+  async getHistory(pid) { return ((await redisCmd('LRANGE', 'frf:history:' + pid, 0, -1)) || []).map(x => JSON.parse(x)); },
+};
+
+module.exports = { store, redisAvailable: useRedis };

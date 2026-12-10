@@ -1,0 +1,13 @@
+unity
+backend
+server
+node_modules
+.env
+.env.*
+!.env.example
+.git
+*.md
+Dockerfile
+docker-compose.yml
+docker-compose.prod.yml
+Caddyfile

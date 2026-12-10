@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+/**
+ * Server-side copy of the client track math (three.js CatmullRomCurve3,
+ * closed, tension 0.5 — see game.js buildTrack()). Ported faithfully so the
+ * authoritative race server and the client render the same circuit:
+ *   getPoint(t)   — Hermite cubic with tension-scaled tangents (three.js source)
+ *   lengths cache — 200 divisions, as in three.js Curve.getLengths()
+ *   getPointAt(u) — arc-length mapping via that cache (getUtoTmapping)
+ *   samples       — 600 getSpacedPoints-equivalent samples + tangents
+ * Keep TRACK_POINTS in sync with game.js.
+ */
+'use strict';
+
+const TRACK_POINTS = [
+  [0, 125], [58, 98], [88, 42], [55, -4], [88, -62], [46, -108], [2, -88],
+  [-46, -112], [-88, -58], [-56, -10], [-88, 46], [-56, 94],
+];
+const SAMPLES = 600;
+const LENGTH_DIVISIONS = 200; // three.js Curve.arcLengthDivisions default
+
+function cubic(p0, p1, p2, p3, tension, t) {
+  const t0 = tension * (p2 - p0); // p'(0)
+  const t1 = tension * (p3 - p1); // p'(1)
+  const c0 = p1;
+  const c1 = t0;
+  const c2 = -3 * p1 + 3 * p2 - 2 * t0 - t1;
+  const c3 = 2 * p1 - 2 * p2 + t0 + t1;
+  return c0 + c1 * t + c2 * t * t + c3 * t * t * t;
+}
+
+function createTrack() {
+  const pts = TRACK_POINTS.map(([x, z]) => ({ x, z }));
+  const L = pts.length;
+
+  function getPoint(t) {
+    const p = L * t;                       // closed: (l - 0) * t
+    let intPoint = Math.floor(p);
+    const weight = p - intPoint;
+    if (intPoint === 0) intPoint = 0;      // closed adjustments keep indices in range below
+    const i1 = ((intPoint % L) + L) % L;
+    const p0 = pts[((intPoint - 1) % L + L) % L];
+    const p1 = pts[i1];
+    const p2 = pts[(i1 + 1) % L];
+    const p3 = pts[(i1 + 2) % L];
+    return {
+      x: cubic(p0.x, p1.x, p2.x, p3.x, 0.5, weight),
+      z: cubic(p0.z, p1.z, p2.z, p3.z, 0.5, weight),
+    };
+  }
+
+  // Arc-length cache (200 divisions) — mirrors three.js getLengths()
+  const cachePts = [];
+  for (let i = 0; i <= LENGTH_DIVISIONS; i++) cachePts.push(getPoint(i / LENGTH_DIVISIONS));
+  const lengths = [0];
+  for (let i = 1; i <= LENGTH_DIVISIONS; i++) {
+    const dx = cachePts[i].x - cachePts[i - 1].x, dz = cachePts[i].z - cachePts[i - 1].z;
+    lengths.push(lengths[i - 1] + Math.hypot(dx, dz));
+  }
+  const trackLen = lengths[LENGTH_DIVISIONS];
+
+  function uToT(u) {
+    const target = clamp01(u) * trackLen;
+    let i = 0;
+    while (i <= LENGTH_DIVISIONS && lengths[i] <= target) i++;
+    if (i === 0) return 0;
+    if (i > LENGTH_DIVISIONS) return 1;
+    const segLen = lengths[i] - lengths[i - 1];
+    return ((i - 1) + (segLen > 0 ? (target - lengths[i - 1]) / segLen : 0)) / LENGTH_DIVISIONS;
+  }
+  function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+  function getPointAt(u) { return getPoint(uToT(u)); }
+
+  // 600 spaced samples (getSpacedPoints equivalent; drop the duplicated last point)
+  const samples = [];
+  for (let i = 0; i < SAMPLES; i++) samples.push(getPointAt(i / SAMPLES));
+  const tangents = samples.map((_, i) => {
+    const a = samples[(i - 1 + SAMPLES) % SAMPLES], b = samples[(i + 1) % SAMPLES];
+    const dx = b.x - a.x, dz = b.z - a.z, m = Math.hypot(dx, dz) || 1;
+    return { x: dx / m, z: dz / m };
+  });
+  const curveFactor = samples.map((_, i) => {
+    const t1 = tangents[i], t2 = tangents[(i + 3) % SAMPLES];
+    return Math.max(0, Math.min(1, (1 - (t1.x * t2.x + t1.z * t2.z)) * 2.2));
+  });
+
+  const normalOf = tan => ({ x: -tan.z, z: tan.x });
+  const yawOf = tan => Math.atan2(tan.x, tan.z);
+  const wrapDelta = (d, m) => { d = ((d % m) + m) % m; return d > m / 2 ? d - m : d; };
+
+  function posFromS(s, lateral = 0) {
+    const wrapped = ((s % trackLen) + trackLen) % trackLen;
+    const f = wrapped / trackLen * SAMPLES;
+    const i = Math.floor(f) % SAMPLES, j = (i + 1) % SAMPLES, t = f - Math.floor(f);
+    const pos = {
+      x: samples[i].x + (samples[j].x - samples[i].x) * t,
+      z: samples[i].z + (samples[j].z - samples[i].z) * t,
+    };
+    let tx = tangents[i].x + (tangents[j].x - tangents[i].x) * t;
+    let tz = tangents[i].z + (tangents[j].z - tangents[i].z) * t;
+    const m = Math.hypot(tx, tz) || 1; tx /= m; tz /= m;
+    const tan = { x: tx, z: tz };
+    const n = normalOf(tan);
+    pos.x += n.x * lateral; pos.z += n.z * lateral;
+    return { pos, tan, n };
+  }
+
+  function nearestIdx(x, z, hint) {
+    let best = hint, bestD = Infinity;
+    for (let off = -70; off <= 70; off++) {
+      const i = ((hint + off) % SAMPLES + SAMPLES) % SAMPLES;
+      const dx = samples[i].x - x, dz = samples[i].z - z, d = dx * dx + dz * dz;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  const idxFromS = s => Math.round((((s % trackLen) + trackLen) % trackLen) / trackLen * SAMPLES) % SAMPLES;
+
+  return {
+    trackLen, samples, tangents, curveFactor, SAMPLES,
+    ROAD_HALF: 7, RUNOFF_MAX: 15.5,
+    normalOf, yawOf, posFromS, nearestIdx, idxFromS, wrapDelta,
+  };
+}
+
+module.exports = { createTrack, TRACK_POINTS };

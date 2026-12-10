@@ -1,0 +1,24 @@
+# Production override: adds Caddy (automatic HTTPS + WebSocket proxying) in front of the API.
+# Usage:
+#   cp .env.example .env   (set DOMAIN, ACME_EMAIL, POSTGRES_PASSWORD)
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# The game then runs at https://$DOMAIN (race connection upgrades to wss automatically).
+services:
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+volumes:
+  caddy_data:
+  caddy_config:

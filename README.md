@@ -1,0 +1,117 @@
+# FRF Race
+
+A 3D arcade racer: **8 drivers, one identical car model for everyone — you pick the color.**
+Circuit racing with alternate lines, jumps, booster pickups, driftable corners,
+run-off areas and barriers, checkpoint resets, and a lobby → matchmaking →
+race → results flow backed by HTTP APIs (real-time driving goes over the
+multiplayer connection, never HTTP).
+
+## Play it now (web prototype)
+
+No install beyond Node (only used to serve files + run the API):
+
+```powershell
+node server/server.js     # API + game on http://localhost:3000
+npm test                  # API smoke test (guest → ticket → lobby → results)
+```
+
+Serve it over HTTP (browsers block ES-module/CDN imports from `file://`):
+`node server/server.js` above, any static server, or Docker —
+`docker compose up --build` (game + API on :3000, plus PostgreSQL/Redis
+provisioned for the production wiring; the Node API itself needs neither).
+With no API running, the game falls back to a local practice lobby with
+7 rival drivers — same field, same race.
+
+| Folder | What it is |
+|---|---|
+| `index.html`, `style.css`, `game.js` | Playable 3D prototype (three.js): track, physics, AI field, HUD, menus, results, touch controls |
+| `server/` | Zero-dependency Node API + static server + **WebSocket race server** (`race-server.js`, authoritative 30 ticks/s); `node server/test.js` verifies the full flow incl. pairing and live race sync |
+| `backend/dotnet/` | ASP.NET Core (.NET 8) skeleton with the identical REST contract (needs .NET SDK) |
+| `unity/` | Unity/C# port: `CarController`, `RaceManager`, checkpoints, pickups, camera, backend client + setup guide |
+
+## Gameplay in this build
+
+- **Modes:** Circuit (1/2/3/5 laps) · Sprint (1 lap) · Stunt Show (airtime +
+  drift score) · Obstacle Survival (cone obstacles; shields smash through)
+- **Boosters:** ⚡ Boost (3 s speed) · 🛡 Shield (6 s, negates run-off slowdown
+  and obstacle hits) · 🎯 Grip (6 s handling) — pads respawn after 8 s
+- **Track:** closed circuit, start gantry, 7 checkpoint gates, 2 launch ramps,
+  red/white barriers, run-off aprons, grandstand and scenery
+- **Recovery:** get pushed off or stuck → **R** resets to your last checkpoint
+  with a **+2 s penalty**; barriers keep you in the world
+- **Race flow:** name + color → Find Race (guest sign-in → matchmaking ticket →
+  8-driver lobby) → 3-2-1-GO countdown → live position/lap/time/minimap →
+  results table → saved to your profile/history when the API is running
+
+**Controls:** `WASD`/arrows drive · `SPACE` drift · `R` reset · `C` camera ·
+`P`/`Esc` pause · `M` mute. Touch controls appear on mobile.
+
+## Multiplayer architecture (implemented in the web build)
+
+```
+Client ──HTTP──▶ API (auth · matchmaking · lobbies · results · profiles) ──▶ PostgreSQL / Redis (prod)
+   │                    │
+   └── WebSocket ───────▼──▶ Race server (authoritative, 30 ticks/s)  ws://<api-host>/race
+                              simulates every car, validates inputs/pickups/resets/finishes
+```
+
+1. Guest sign-in (`POST /api/v1/auth/guest`) → short-lived token
+2. Matchmaking ticket with region + mode (`POST /api/v1/matchmaking/tickets`, poll GET).
+   The queue **pairs two real players into one lobby/race**; a solo ticket fills with
+   bots after ~6 s so nobody waits forever.
+3. Lobby + race-server connection details (`GET /api/v1/lobbies/{id}`, ticket poll)
+4. Client connects to `/race`, sends `{type:'join', raceId, playerId, slot, laps, …}`.
+   The server runs the countdown, simulates humans + bot field at 30 Hz from client
+   inputs (`{type:'input', gas, brake, left, right, drift}` — plus `{type:'reset'}`),
+   and broadcasts snapshots. Clients predict their own car with identical physics and
+   reconcile against the authoritative copy; everyone else renders from snapshots.
+5. Server determines finish order; the client submits results
+   (`POST /api/v1/races/{raceId}/results`) and the API stores them.
+6. **Reconnects:** if the socket drops mid-race, the client keeps predicting
+   locally and retries the same room (server keeps the racer's slot/progress,
+   clears stale inputs so the car coasts). On rejoin the client blends back to
+   the authoritative position; if the room is gone it falls back to offline bots.
+
+**Try real multiplayer:** run `node server/server.js`, open the game in **two
+browser windows/profiles**, pick the same mode, and press **FIND RACE** in both
+within a few seconds — you race each other (+ bots to fill 8). If the race
+server is unreachable, the game silently falls back to the offline race.
+
+The Unity build mirrors this exactly (see `unity/README.md`): server-side
+`CarController.Drive` consumes network inputs at 30–60 ticks/s, clients
+interpolate remote cars.
+
+## API endpoints
+
+```
+POST   /api/v1/auth/guest
+POST   /api/v1/matchmaking/tickets
+GET    /api/v1/matchmaking/tickets/{ticketId}     DELETE …/tickets/{ticketId}
+GET    /api/v1/lobbies/{lobbyId}
+POST   /api/v1/races/{raceId}/results
+GET    /api/v1/players/{playerId}/profile
+GET    /api/v1/players/{playerId}/race-history
+GET    /api/v1/health
+```
+
+Both backends validate result placements (must be a 1..n permutation with
+positive times) — the server never trusts a client's claimed finish order.
+
+## Status & next steps
+
+Done: playable offline racing **and** real online races (authoritative
+WebSocket race server, lobby pairing, bot fill, reconnect handling,
+**server-verified results** — the API stores the race server's placements, not
+client claims), verified end-to-end with two browser clients racing each
+other. The web build is launch-ready: see **DEPLOY.md** (Docker + automatic
+HTTPS via Caddy, metrics endpoint, privacy/terms pages). Bot pace was tuned
+down (skills 21.5–26.7 m/s, ~32–35 s sprint laps) so a clean human lap is
+competitive; rubber-banding keeps the pack close.
+
+Next, in order: ① replace the placeholder contact addresses in
+`privacy.html`/`terms.html` and launch the web beta · ② swap the in-memory
+API store for PostgreSQL + Redis queues (services already in
+`docker-compose.yml`) · ③ regional race servers and autoscaling by queued
+players · ④ latency hardening under simulated delay · ⑤ (optional) Unity
+scene from `unity/README.md` using the same tuning values, with Fusion **or**
+Netcode dedicated-server transport behind the same input/snapshot contract.
