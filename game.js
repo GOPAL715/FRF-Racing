@@ -1,14 +1,43 @@
 import * as THREE from 'three';
 
-/* ============================== FRF Race — web prototype ==============================
-   Reference implementation of the design: same car for everyone (color choice only),
-   circuit/sprint/stunt/survival modes, boost/shield/grip pickups, checkpoints with
-   reset penalty, barriers + run-off, and lobby/matchmaking/results over HTTP with a
-   realtime-simulated race. The Unity + dedicated-server version mirrors this loop
-   (see unity/ and server/). */
+/* ============================== FRF Race — web client ==============================
+   Same car for everyone (color choice only), circuit/sprint/stunt/survival modes,
+   boost/shield/grip pickups, checkpoints with reset penalty, barriers + run-off,
+   and lobby/matchmaking/results over HTTP with a realtime-simulated race.
+   The Unity + dedicated-server version mirrors this loop (see unity/ and server/).
+
+   Performance rules for this file (kept deliberately, please preserve):
+   - per-frame code allocates nothing (scalar math + reused scratch vectors);
+   - DOM is cached once at boot (el.*) and HUD writes only on value change;
+   - scenery/track decoration is instanced or pre-rendered (minimap base);
+   - pixel ratio steps down automatically if sustained FPS sags (see quality). */
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* Cached DOM refs — looked up ONCE at boot. The frame loop must never call
+   getElementById or allocate: scratch vectors/quaternions below are reused
+   forever (GC churn in per-frame code is the #1 source of hitching). */
+const el = {};
+const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pauseMenu', 'banner', 'countdown',
+  'posBig', 'lapTxt', 'timeTxt', 'cpTxt', 'speedTxt', 'stuntTxt', 'stuntBox', 'fxBoost', 'fxShield', 'fxHandle',
+  'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
+  'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
+  'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
+  'driveOnBtn', 'menuBtn'];
+function cacheDom() {
+  for (const id of DOM_IDS) el[id] = $(id);
+  el.resultsBody = document.querySelector('#resultsTable tbody');
+  el.minimapCtx = el.minimap.getContext('2d');
+}
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m4 = new THREE.Matrix4(), _one = new THREE.Vector3(1, 1, 1);
+
+/* Adaptive quality: if the frame rate sags, step the pixel ratio down
+   (the single biggest mobile GPU cost) — never back up, to avoid oscillation. */
+const quality = { level: 0, fpsEma: 60, lastAdjust: 0 };
+const PIXEL_RATIOS = [Math.min(devicePixelRatio || 1, 1.5), 1.25, 1];
+function applyQuality() { if (renderer) renderer.setPixelRatio(PIXEL_RATIOS[quality.level]); }
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrapDelta = (d, m) => { d = ((d % m) + m) % m; return d > m / 2 ? d - m : d; };
 const fmtTime = s => {
@@ -38,6 +67,7 @@ const state = {
   session: null,               // {playerId, raceId, lobbyId} from API (optional)
   online: false,               // true while connected to the authoritative race server
   muted: false,
+  shake: 0,                    // camera impact shake (decays in updateCamera)
 };
 
 /* ============================== Three.js setup ============================== */
@@ -50,12 +80,12 @@ const clock = new THREE.Clock();
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 function initThree() {
-  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // perf: DPR 2 on hidpi screens is a common lag source
+  applyQuality(); // DPR 2 on hidpi screens is a common lag source — start capped
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  $('game-container').appendChild(renderer.domElement);
+  el['game-container'].appendChild(renderer.domElement);
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8ec9ee);
@@ -114,12 +144,12 @@ function buildTrack() {
   const dashGeo = new THREE.BoxGeometry(0.28, 0.02, 2.6);
   const dashMat = new THREE.MeshBasicMaterial({ color: 0xf5f5f5 });
   const dashes = new THREE.InstancedMesh(dashGeo, dashMat, Math.floor(SAMPLES / 6));
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
   let di = 0;
   for (let i = 0; i < SAMPLES; i += 6) {
-    e.set(0, yawOf(tangents[i]), 0); q.setFromEuler(e);
-    m4.compose(V(samples[i].x, 0.05, samples[i].z), q, V(1, 1, 1));
-    dashes.setMatrixAt(di++, m4);
+    _e.set(0, yawOf(tangents[i]), 0); _q.setFromEuler(_e);
+    _v1.set(samples[i].x, 0.05, samples[i].z);
+    _m4.compose(_v1, _q, _one);
+    dashes.setMatrixAt(di++, _m4);
   }
   trackGroup.add(dashes);
 
@@ -133,10 +163,11 @@ function buildTrack() {
   for (let i = 0; i < SAMPLES; i += 3) {
     const n = normalOf(tangents[i]);
     for (const side of [1, -1]) {
-      e.set(0, yawOf(tangents[i]), 0); q.setFromEuler(e);
-      m4.compose(V(samples[i].x + n.x * side * (ROAD_HALF + 0.7), 0.38,
-                   samples[i].z + n.z * side * (ROAD_HALF + 0.7)), q, V(1, 1, 1));
-      bars.setMatrixAt(bi, m4);
+      _e.set(0, yawOf(tangents[i]), 0); _q.setFromEuler(_e);
+      _v1.set(samples[i].x + n.x * side * (ROAD_HALF + 0.7), 0.38,
+              samples[i].z + n.z * side * (ROAD_HALF + 0.7));
+      _m4.compose(_v1, _q, _one);
+      bars.setMatrixAt(bi, _m4);
       bars.setColorAt(bi, col.setHex((Math.floor(i / 3) + (side > 0 ? 0 : 1)) % 2 ? 0xd7263d : 0xf2f2f2));
       bi++;
     }
@@ -150,6 +181,8 @@ function buildTrack() {
   buildPickups();
   buildObstacles();
   buildScenery();
+  buildPickupRings();
+  renderMinimapBase();
   scene.add(trackGroup);
 }
 
@@ -280,6 +313,27 @@ function buildPickups() {
   }
 }
 
+/* Pooled pickup-collect bursts: expanding fading rings (4 reused meshes,
+   zero allocation on collect). Created once, scene-lifetime. */
+const pickupRings = [];
+function buildPickupRings() {
+  if (pickupRings.length) return;
+  const geo = new THREE.RingGeometry(0.9, 1.25, 28);
+  for (let i = 0; i < 4; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.rotation.x = -Math.PI / 2; mesh.visible = false;
+    scene.add(mesh);
+    pickupRings.push({ mesh, mat, t: 1 });
+  }
+}
+function spawnPickupRing(x, z, color) {
+  const ring = pickupRings.find(r => r.t >= 1) || pickupRings[0];
+  if (!ring) return;
+  ring.t = 0; ring.mat.color.setHex(color); ring.mat.opacity = 0.9;
+  ring.mesh.position.set(x, 0.15, z); ring.mesh.scale.set(1, 1, 1); ring.mesh.visible = true;
+}
+
 function buildObstacles() {
   const coneGeo = new THREE.ConeGeometry(0.75, 1.7, 12);
   const coneMat = new THREE.MeshLambertMaterial({ color: 0xff6a00 });
@@ -345,13 +399,18 @@ function buildScenery() {
   stand.rotation.y = yawOf(tangents[0]) + Math.PI / 2;
   stand.traverse(o => { o.castShadow = true; });
   trackGroup.add(stand);
-  // Clouds (unlit so they stay white against the sky)
+  // Clouds (unlit so they stay white against the sky) — 3 shared geometries,
+  // varied by scale, instead of 56 unique SphereGeometries.
   const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+  const cloudGeos = [new THREE.SphereGeometry(6, 10, 8), new THREE.SphereGeometry(8, 10, 8), new THREE.SphereGeometry(5, 10, 8)];
   for (let i = 0; i < 14; i++) {
     const cl = new THREE.Group();
     for (let j = 0; j < 4; j++) {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(4 + Math.random() * 5, 10, 8), cloudMat);
-      b.position.set(j * 6 - 9, Math.random() * 2, Math.random() * 4); b.scale.y = 0.55; cl.add(b);
+      const b = new THREE.Mesh(cloudGeos[(i + j) % 3], cloudMat);
+      const bs = 0.7 + Math.random() * 0.7;
+      b.position.set(j * 6 - 9, Math.random() * 2, Math.random() * 4);
+      b.scale.set(bs, bs * 0.55, bs);
+      cl.add(b);
     }
     cl.position.set((Math.random() - 0.5) * 520, 55 + Math.random() * 35, (Math.random() - 0.5) * 520);
     trackGroup.add(cl);
@@ -374,6 +433,20 @@ function posFromS(s, lateral = 0) {
   const n = normalOf(tan);
   pos.x += n.x * lateral; pos.z += n.z * lateral; pos.y = 0;
   return { pos, tan, n };
+}
+/** Allocation-free twin of posFromS for per-frame callers: writes into the
+ *  caller's vectors (posOut/tanOut) and returns posOut. Identical math. */
+function posFromSInto(s, lateral, posOut, tanOut) {
+  const wrapped = ((s % trackLen) + trackLen) % trackLen;
+  const f = wrapped / trackLen * SAMPLES;
+  const i = Math.floor(f) % SAMPLES, j = (i + 1) % SAMPLES, t = f - Math.floor(f);
+  const a = samples[i], b = samples[j], ta = tangents[i], tb = tangents[j];
+  posOut.set(a.x + (b.x - a.x) * t, 0, a.z + (b.z - a.z) * t);
+  let tx = ta.x + (tb.x - ta.x) * t, tz = ta.z + (tb.z - ta.z) * t;
+  const inv = 1 / (Math.hypot(tx, tz) || 1); tx *= inv; tz *= inv;
+  tanOut.set(tx, 0, tz);
+  posOut.x += -tz * lateral; posOut.z += tx * lateral; // left normal (-tan.z, tan.x)
+  return posOut;
 }
 function nearestSampleIdx(pos, hintIdx) {
   let best = hintIdx, bestD = Infinity;
@@ -488,6 +561,7 @@ function buildRacers(defs) {
       speedF: 0, stuntScore: 0, rollSm: 0, pitchSm: 0,
       fx: { boostEnd: -1, shieldEnd: -1, handlingEnd: -1 },
       lastRampHit: -10, shieldBreakCd: 0, resetCd: 0,
+      scratchPos: V(0, 0, 0), scratchTan: V(0, 0, 0), // reused every frame by updateAI
     };
     racers.push(r);
     if (r.isPlayer) player = r;
@@ -573,7 +647,7 @@ function toggleMute() {
 function getLaps() {
   if (state.session && state.session.laps) return clamp(state.session.laps, 1, 5); // agreed with the room
   if (state.mode === 'sprint') return 1;
-  return clamp(parseInt($('lapsSelect').value, 10) || 3, 1, 5);
+  return clamp(parseInt(el.lapsSelect.value, 10) || 3, 1, 5);
 }
 let penaltySeconds = 0;
 
@@ -593,23 +667,24 @@ function startRace() {
   state.raceState = 'countdown';
   state.countdownT = 3.6; state.lastCountShown = -1;
   state.raceTime = 0; penaltySeconds = 0;
-  $('menu').classList.add('hidden');
-  $('results').classList.add('hidden');
-  $('pauseMenu').classList.add('hidden');
-  $('hud').classList.remove('hidden');
-  $('stuntBox').classList.toggle('hidden', state.mode !== 'stunt');
-  $('modeTxt').textContent = state.mode.toUpperCase() + ' · ' + getLaps() + (getLaps() === 1 ? ' LAP' : ' LAPS');
+  hudCache.place = -1; hudCache.gateK = -1; // force fresh HUD writes this race
+  el.menu.classList.add('hidden');
+  el.results.classList.add('hidden');
+  el.pauseMenu.classList.add('hidden');
+  el.hud.classList.remove('hidden');
+  el.stuntBox.classList.toggle('hidden', state.mode !== 'stunt');
+  el.modeTxt.textContent = state.mode.toUpperCase() + ' · ' + getLaps() + (getLaps() === 1 ? ' LAP' : ' LAPS');
   const og = scene.getObjectByName('obstacleGroup');
   if (og) og.visible = state.mode === 'survival';
   for (const o of obstacles) { o.mesh.rotation.set(0, 0, 0); }
   updateStandings();
-  $('countdown').classList.remove('hidden');
+  el.countdown.classList.remove('hidden');
 }
 
 function pauseGame() {
   if (state.raceState !== 'racing') return;
   state.prevState = state.raceState; state.raceState = 'paused';
-  $('pauseMenu').classList.remove('hidden');
+  el.pauseMenu.classList.remove('hidden');
   if (engineGain) engineGain.gain.value = 0;
   // Neutral inputs so our server car coasts to a stop while paused (server keeps simulating)
   if (state.online) wsSend({ type: 'input', gas: false, brake: false, left: false, right: false, drift: false });
@@ -617,7 +692,7 @@ function pauseGame() {
 function resumeGame() {
   if (state.raceState !== 'paused') return;
   state.raceState = state.prevState || 'racing';
-  $('pauseMenu').classList.add('hidden');
+  el.pauseMenu.classList.add('hidden');
   clock.getDelta(); // discard paused time
 }
 function quitToMenu() {
@@ -626,8 +701,9 @@ function quitToMenu() {
   // intentionalClose stays true until the next connectRaceWS() — the close event is async
   clearRemoteCars(); lastSnapshot = null; serverId = null;
   state.raceState = 'menu';
-  $('hud').classList.add('hidden'); $('pauseMenu').classList.add('hidden'); $('results').classList.add('hidden');
-  $('menu').classList.remove('hidden');
+  el.hud.classList.add('hidden'); el.pauseMenu.classList.add('hidden'); el.results.classList.add('hidden');
+  el.boostFx.classList.remove('on'); hudCache.vignette = false;
+  el.menu.classList.remove('hidden');
   if (engineGain) engineGain.gain.value = 0;
   buildRacers(currentDefs); // show grid behind menu
 }
@@ -662,8 +738,10 @@ function resetToCheckpoint() {
 function updatePlayer(dt) {
   const r = player; if (!r) return;
   const racing = state.raceState === 'racing';
-  const fwd = V(Math.sin(r.yaw), 0, Math.cos(r.yaw));
-  let speedF = r.vel.dot(fwd);
+  // Scalar forward decomposition — identical math to the old Vector3 version,
+  // but allocates nothing (this runs every frame).
+  let fx = Math.sin(r.yaw), fz = Math.cos(r.yaw);
+  let speedF = r.vel.x * fx + r.vel.z * fz;
   const boosting = state.raceTime < r.fx.boostEnd;
   const shielded = state.raceTime < r.fx.shieldEnd;
   const grippy = state.raceTime < r.fx.handlingEnd;
@@ -671,10 +749,10 @@ function updatePlayer(dt) {
 
   if (!r.airborne) {
     if (racing) {
-      if (keys.gas) r.vel.addScaledVector(fwd, (boosting ? 34 : 21) * dt);
+      if (keys.gas) { const a = (boosting ? 34 : 21) * dt; r.vel.x += fx * a; r.vel.z += fz * a; }
       if (keys.brake) {
-        if (speedF > 1) r.vel.addScaledVector(fwd, -30 * dt);
-        else r.vel.addScaledVector(fwd, -13 * dt); // reverse
+        const a = speedF > 1 ? -30 * dt : -13 * dt; // brake, or reverse
+        r.vel.x += fx * a; r.vel.z += fz * a;
       }
       // Steering (inverted effectiveness when reversing)
       const steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
@@ -684,20 +762,20 @@ function updatePlayer(dt) {
       if (drift) r.stuntScore += dt * 26;
     }
     // Re-decompose velocity: kill lateral slide according to grip (arcade drift feel)
-    const f2 = V(Math.sin(r.yaw), 0, Math.cos(r.yaw));
-    speedF = r.vel.dot(f2);
-    const lat = r.vel.clone().addScaledVector(f2, -speedF);
-    const grip = drift ? 2.0 : (grippy ? 11 : 7);
-    lat.multiplyScalar(Math.exp(-grip * dt));
-    r.vel.copy(f2).multiplyScalar(speedF).add(lat);
+    fx = Math.sin(r.yaw); fz = Math.cos(r.yaw);
+    speedF = r.vel.x * fx + r.vel.z * fz;
+    const gripK = Math.exp(-(drift ? 2.0 : grippy ? 11 : 7) * dt);
+    const latX = (r.vel.x - fx * speedF) * gripK, latZ = (r.vel.z - fz * speedF) * gripK;
+    r.vel.x = fx * speedF + latX; r.vel.z = fz * speedF + latZ;
     // Drag + top speed
-    r.vel.multiplyScalar(Math.exp(-0.28 * dt));
-    speedF = r.vel.dot(f2);
+    const dragK = Math.exp(-0.28 * dt);
+    r.vel.x *= dragK; r.vel.z *= dragK;
+    speedF = r.vel.x * fx + r.vel.z * fz;
     const maxF = boosting ? 49 : 34;
-    if (speedF > maxF) { const over = speedF - maxF; r.vel.addScaledVector(f2, -over * Math.min(1, dt * 3)); speedF = r.vel.dot(f2); }
-    if (speedF < -11) r.vel.addScaledVector(f2, (-11 - speedF) * Math.min(1, dt * 3));
+    if (speedF > maxF) { const over = (speedF - maxF) * Math.min(1, dt * 3); r.vel.x -= fx * over; r.vel.z -= fz * over; speedF = r.vel.x * fx + r.vel.z * fz; }
+    if (speedF < -11) { const over = (-11 - speedF) * Math.min(1, dt * 3); r.vel.x -= fx * over; r.vel.z -= fz * over; }
     // subtle engine braking when no input
-    if (racing && !keys.gas && !keys.brake) r.vel.multiplyScalar(Math.exp(-0.35 * dt));
+    if (racing && !keys.gas && !keys.brake) { const k = Math.exp(-0.35 * dt); r.vel.x *= k; r.vel.z *= k; }
   } else {
     r.vy -= 26 * dt;
     r.y += r.vy * dt;
@@ -728,10 +806,10 @@ function updatePlayer(dt) {
   r.pitchSm += (pitchTarget - r.pitchSm) * smK;
   r.mesh.rotation.x = r.airborne ? clamp(-r.vy * 0.018, -0.3, 0.35) : r.pitchSm;
   r.mesh.rotation.z = r.rollSm;
-  r.speedF = r.vel.dot(V(Math.sin(r.yaw), 0, Math.cos(r.yaw)));
+  r.speedF = r.vel.x * Math.sin(r.yaw) + r.vel.z * Math.cos(r.yaw);
 
-  // Progress along track
-  const pos2d = V(r.mesh.position.x, 0, r.mesh.position.z);
+  // Progress along track (mesh.position doubles as the 2D query point)
+  const pos2d = r.mesh.position;
   const idx = nearestSampleIdx(pos2d, r.lastIdx);
   const dIdx = wrapDelta(idx - r.lastIdx, SAMPLES);
   if (state.raceState === 'racing' || state.raceState === 'countdown') {
@@ -739,9 +817,10 @@ function updatePlayer(dt) {
   }
   r.lastIdx = idx;
 
-  // Lateral position / run-off / barriers
-  const center = samples[idx], n = normalOf(tangents[idx]);
-  const latDist = (pos2d.x - center.x) * n.x + (pos2d.z - center.z) * n.z;
+  // Lateral position / run-off / barriers (scalar normal of the tangent)
+  const center = samples[idx], tanI = tangents[idx];
+  const nx = -tanI.z, nz = tanI.x;
+  const latDist = (pos2d.x - center.x) * nx + (pos2d.z - center.z) * nz;
   const absLat = Math.abs(latDist);
   if (!r.airborne) {
     if (absLat > ROAD_HALF + 0.4 && absLat < RUNOFF_MAX) {
@@ -752,13 +831,13 @@ function updatePlayer(dt) {
     }
     if (absLat > RUNOFF_MAX) {
       const sign = Math.sign(latDist);
-      const clampedX = center.x + n.x * sign * RUNOFF_MAX;
-      const clampedZ = center.z + n.z * sign * RUNOFF_MAX;
-      r.mesh.position.x = clampedX; r.mesh.position.z = clampedZ;
-      const outward = (r.vel.x * n.x + r.vel.z * n.z) * sign;
-      if (outward > 0) r.vel.addScaledVector(n, -outward * sign * 1.4);
+      r.mesh.position.x = center.x + nx * sign * RUNOFF_MAX;
+      r.mesh.position.z = center.z + nz * sign * RUNOFF_MAX;
+      const outward = (r.vel.x * nx + r.vel.z * nz) * sign;
+      if (outward > 0) { const bounce = -outward * sign * 1.4; r.vel.x += nx * bounce; r.vel.z += nz * bounce; }
       if (state.raceTime > r.shieldBreakCd && state.raceState === 'racing') {
         r.shieldBreakCd = state.raceTime + 1.2;
+        state.shake = Math.max(state.shake, shielded ? 0.35 : 1);
         if (shielded) { showBanner('🛡 SHIELD ABSORBED HIT!', 1100); beep(520, 0.12, 0.14); }
         else { showBanner('💥 BARRIER!', 800); beep(120, 0.15, 0.18, 'sawtooth'); }
       }
@@ -811,6 +890,7 @@ function updatePlayer(dt) {
           o.hitCooldown = state.raceTime + 1.2;
           const d = Math.sqrt(d2) || 0.01;
           o.mesh.rotation.z = 1.25;
+          state.shake = Math.max(state.shake, shielded ? 0.4 : 1);
           if (shielded) {
             showBanner('🛡 SMASHED THROUGH!', 1000); beep(500, 0.12, 0.15);
           } else {
@@ -839,6 +919,7 @@ function updatePlayer(dt) {
 
 function collectPickup(p) {
   p.active = false; p.group.visible = false; p.respawnAt = state.raceTime + 8;
+  spawnPickupRing(p.pos.x, p.pos.z, p.color);
   if (p.type === 'boost') player.fx.boostEnd = state.raceTime + 3;
   if (p.type === 'shield') player.fx.shieldEnd = state.raceTime + 6;
   if (p.type === 'handling') player.fx.handlingEnd = state.raceTime + 6;
@@ -863,14 +944,15 @@ function updateAI(dt) {
     r.totalProgress = r.s;
     r.speedF = target;
     const lane = clamp(r.def.lane + Math.sin(r.s * 0.015 + (r.def.phase || 0)) * 1.7, -5, 5);
-    const { pos, tan } = posFromS(r.s, lane);
+    posFromSInto(r.s, lane, r.scratchPos, r.scratchTan);
+    const pos = r.scratchPos;
     // Hop over ramps
     let y = 0, pitch = 0;
     for (const rs of rampS) {
       const rel = wrapDelta(r.s - rs, trackLen);
       if (rel > -2 && rel < 15) { const t = (rel + 2) / 17; y = Math.sin(t * Math.PI) * 2.6; pitch = Math.cos(t * Math.PI) * 0.22; }
     }
-    r.yaw = yawOf(tan);
+    r.yaw = yawOf(r.scratchTan);
     r.mesh.position.set(pos.x, y, pos.z);
     r.mesh.rotation.set(pitch, r.yaw, 0);
     for (const w of r.wheels) w.wheel.rotation.x += target * dt / 0.4;
@@ -888,16 +970,27 @@ function updatePickups(dt) {
     if (!p.active && state.raceTime >= p.respawnAt) { p.active = true; p.group.visible = true; }
     if (p.active) { p.icon.rotation.y += dt * 2.4; p.icon.position.y = 1.7 + Math.sin(t * 3 + p.pos.x) * 0.18; }
   }
+  for (const ring of pickupRings) {
+    if (ring.t >= 1) continue;
+    ring.t = Math.min(1, ring.t + dt / 0.45);
+    const s = 1 + ring.t * 2.6;
+    ring.mesh.scale.set(s, s, s);
+    ring.mat.opacity = 0.9 * (1 - ring.t);
+    if (ring.t >= 1) ring.mesh.visible = false;
+  }
 }
 
+const _sortBuf = []; // reused standings buffer — sorting must not allocate per frame
 function updateStandings() {
-  const sorted = [...racers].sort((a, b) => {
+  _sortBuf.length = 0;
+  for (const r of racers) _sortBuf.push(r);
+  _sortBuf.sort((a, b) => {
     if (a.finished && b.finished) return a.finishTime - b.finishTime;
     if (a.finished) return -1; if (b.finished) return 1;
     return b.totalProgress - a.totalProgress;
   });
-  sorted.forEach((r, i) => r.place = i + 1);
-  return sorted;
+  for (let i = 0; i < _sortBuf.length; i++) _sortBuf[i].place = i + 1;
+  return _sortBuf;
 }
 
 function updateCamera(dt) {
@@ -913,12 +1006,20 @@ function updateCamera(dt) {
   const baseDists = [[9.5, 3.6], [15, 6.5], [5.6, 2.0]][camMode];
   const portraitScale = camera.aspect < 1 ? Math.min(2, 0.95 / camera.aspect) : 1;
   const dists = [baseDists[0] * portraitScale, baseDists[1] * (0.7 + 0.3 * portraitScale)];
-  const fwd = V(Math.sin(player.yaw), 0, Math.cos(player.yaw));
-  const desired = V(p.x - fwd.x * dists[0], p.y + dists[1], p.z - fwd.z * dists[0]);
+  const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+  _v1.set(p.x - fx * dists[0], p.y + dists[1], p.z - fz * dists[0]);
   const k = 1 - Math.exp(-5.5 * dt);
-  camera.position.lerp(desired, k);
-  const look = V(p.x + fwd.x * 7, p.y + 1.4, p.z + fwd.z * 7);
-  camera.lookAt(look);
+  camera.position.lerp(_v1, k);
+  // Impact shake (barrier/obstacle hits): decaying random offset
+  if (state.shake > 0.01) {
+    const s = state.shake * 0.3;
+    camera.position.x += (Math.random() - 0.5) * s;
+    camera.position.y += (Math.random() - 0.5) * s;
+    camera.position.z += (Math.random() - 0.5) * s;
+    state.shake *= Math.exp(-6 * dt);
+  } else state.shake = 0;
+  _v2.set(p.x + fx * 7, p.y + 1.4, p.z + fz * 7);
+  camera.lookAt(_v2);
   // Speed FOV kick while boosting
   const boostingNow = state.raceTime < player.fx.boostEnd && Math.abs(player.speedF) > 18;
   const targetFov = (camera.aspect < 1 ? 74 : 62) + (boostingNow ? 7 : 0);
@@ -930,43 +1031,68 @@ function updateCamera(dt) {
 
 let bannerTimer = null;
 function showBanner(txt, ms = 1200) {
-  const b = $('banner');
+  const b = el.banner;
   b.textContent = txt; b.classList.remove('hidden');
+  b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); // restart CSS pop
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => b.classList.add('hidden'), ms);
 }
 
+/* HUD writes only when a value actually changes (text writes every frame
+   force style/layout work). `hudCache` holds the last-written strings/flags. */
+const hudCache = { place: -1, lap: '', time: '', cp: '', speed: -1, stunt: -1, boost: null, shield: null, grip: null, wrong: null, vignette: null, gateK: -1 };
 function updateHUD() {
   if (!player || state.raceState === 'menu') return;
   const place = player.place || 1;
-  $('posBig').innerHTML = place + '<span class="pos-suffix">' + ORDINAL(place).slice(String(place).length) + '</span>';
-  const lap = clamp(Math.floor(player.totalProgress / trackLen) + 1, 1, getLaps());
-  $('lapTxt').textContent = lap + '/' + getLaps();
-  $('timeTxt').textContent = fmtTime(state.raceTime + penaltySeconds);
-  const cpCount = Math.max(0, player.lastCpCount);
-  $('cpTxt').textContent = (cpCount % 8) + '/8';
-  $('speedTxt').textContent = Math.round(Math.abs(player.speedF) * 3.6);
-  $('stuntTxt').textContent = Math.round(player.stuntScore);
-  const t = state.raceTime;
-  $('fxBoost').classList.toggle('hidden', !(t < player.fx.boostEnd));
-  $('fxShield').classList.toggle('hidden', !(t < player.fx.shieldEnd));
-  $('fxHandle').classList.toggle('hidden', !(t < player.fx.handlingEnd));
-  // Wrong way: moving backwards along track while fast on road
-  const idx = player.lastIdx;
-  const along = player.vel.dot(tangents[idx]);
-  $('wrongWay').classList.toggle('hidden', !(state.raceState === 'racing' && along < -4 && Math.abs(player.speedF) > 6));
-  // Checkpoint gate highlight: next gate glows
-  const nextK = ((Math.floor(Math.max(0, player.totalProgress) / (trackLen / 8)) + 1) % 8);
-  for (const g of checkpointGates) {
-    const on = g.k === nextK;
-    g.mat.opacity = on ? 0.62 + 0.3 * Math.sin(performance.now() * 0.007) : 0.22; // pulse the next gate
-    g.mat.emissive.setHex(on ? 0x1a7a8a : 0x0a4a55);
+  if (place !== hudCache.place) {
+    hudCache.place = place;
+    el.posBig.innerHTML = place + '<span class="pos-suffix">' + ORDINAL(place).slice(String(place).length) + '</span>';
+    el.posBig.classList.remove('bump'); void el.posBig.offsetWidth; el.posBig.classList.add('bump');
   }
+  const lap = clamp(Math.floor(player.totalProgress / trackLen) + 1, 1, getLaps());
+  const lapTxt = lap + '/' + getLaps();
+  if (lapTxt !== hudCache.lap) { hudCache.lap = lapTxt; el.lapTxt.textContent = lapTxt; }
+  const timeTxt = fmtTime(state.raceTime + penaltySeconds);
+  if (timeTxt !== hudCache.time) { hudCache.time = timeTxt; el.timeTxt.textContent = timeTxt; }
+  const cpTxt = (Math.max(0, player.lastCpCount) % 8) + '/8';
+  if (cpTxt !== hudCache.cp) { hudCache.cp = cpTxt; el.cpTxt.textContent = cpTxt; }
+  const speed = Math.round(Math.abs(player.speedF) * 3.6);
+  if (speed !== hudCache.speed) {
+    hudCache.speed = speed; el.speedTxt.textContent = speed;
+    el.speedTxt.classList.toggle('hot', speed >= 110);
+  }
+  const stunt = Math.round(player.stuntScore);
+  if (stunt !== hudCache.stunt) { hudCache.stunt = stunt; el.stuntTxt.textContent = stunt; }
+  const t = state.raceTime;
+  const boostOn = t < player.fx.boostEnd, shieldOn = t < player.fx.shieldEnd, gripOn = t < player.fx.handlingEnd;
+  if (boostOn !== hudCache.boost) { hudCache.boost = boostOn; el.fxBoost.classList.toggle('hidden', !boostOn); }
+  if (shieldOn !== hudCache.shield) { hudCache.shield = shieldOn; el.fxShield.classList.toggle('hidden', !shieldOn); }
+  if (gripOn !== hudCache.grip) { hudCache.grip = gripOn; el.fxHandle.classList.toggle('hidden', !gripOn); }
+  // Boost speed vignette (CSS box-shadow, GPU-cheap)
+  const vignette = boostOn && Math.abs(player.speedF) > 18;
+  if (vignette !== hudCache.vignette) { hudCache.vignette = vignette; el.boostFx.classList.toggle('on', vignette); }
+  // Wrong way: moving backwards along track while fast on road
+  const tanI = tangents[player.lastIdx];
+  const along = player.vel.x * tanI.x + player.vel.z * tanI.z;
+  const wrong = state.raceState === 'racing' && along < -4 && Math.abs(player.speedF) > 6;
+  if (wrong !== hudCache.wrong) { hudCache.wrong = wrong; el.wrongWay.classList.toggle('hidden', !wrong); }
+  // Checkpoint gate highlight: next gate glows/pulses
+  const nextK = ((Math.floor(Math.max(0, player.totalProgress) / (trackLen / 8)) + 1) % 8);
+  const pulse = 0.62 + 0.3 * Math.sin(performance.now() * 0.007);
+  for (const g of checkpointGates) {
+    if (g.k === nextK) { g.mat.opacity = pulse; if (hudCache.gateK !== nextK) g.mat.emissive.setHex(0x1a7a8a); }
+    else { if (g.mat.opacity !== 0.22) g.mat.opacity = 0.22; if (hudCache.gateK === g.k) g.mat.emissive.setHex(0x0a4a55); }
+  }
+  hudCache.gateK = nextK;
 }
 
-function drawMinimap() {
-  const cv = $('minimap'), g = cv.getContext('2d');
-  const W = cv.width, H = cv.height;
+/* The track outline never changes within a race — render it once per track
+   to an offscreen canvas; per-redraw work is just the racer dots. */
+let minimapBase = null;
+function renderMinimapBase() {
+  const cv = el.minimap; if (!cv) return;
+  if (!minimapBase) { minimapBase = document.createElement('canvas'); minimapBase.width = cv.width; minimapBase.height = cv.height; }
+  const g = minimapBase.getContext('2d'), W = cv.width, H = cv.height;
   g.clearRect(0, 0, W, H);
   const toX = x => (x + 140) / 280 * W, toY = z => (z + 140) / 280 * H;
   g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 5; g.beginPath();
@@ -975,8 +1101,15 @@ function drawMinimap() {
     if (i === 0) g.moveTo(toX(s.x), toY(s.z)); else g.lineTo(toX(s.x), toY(s.z));
   }
   g.closePath(); g.stroke();
-  // start marker
   g.fillStyle = '#ffd23f'; g.fillRect(toX(samples[0].x) - 3, toY(samples[0].z) - 3, 6, 6);
+}
+
+function drawMinimap() {
+  const cv = el.minimap, g = el.minimapCtx;
+  const W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  if (minimapBase) g.drawImage(minimapBase, 0, 0);
+  const toX = x => (x + 140) / 280 * W, toY = z => (z + 140) / 280 * H;
   for (const r of racers) {
     const p = r.mesh.position;
     g.beginPath();
@@ -1031,7 +1164,7 @@ function showResults() {
     'Finished ' + ORDINAL(myIdx + 1) + ' in ' + fmtTime(myTime) +
     (penaltySeconds > 0 ? '  (+' + penaltySeconds + 's penalties)' : '') +
     (state.mode === 'stunt' ? '  ·  Stunt score: ' + Math.round(player.stuntScore) : '');
-  const tb = document.querySelector('#resultsTable tbody');
+  const tb = el.resultsBody;
   tb.innerHTML = '';
   rows.forEach((row, i) => {
     const tr = document.createElement('tr');
@@ -1042,7 +1175,7 @@ function showResults() {
       '<td>' + fmtTime(row.time) + '</td><td>' + (state.mode === 'stunt' ? Math.round(row.r.stuntScore || (row.r.isPlayer ? player.stuntScore : 0)) : '—') + '</td>';
     tb.appendChild(tr);
   });
-  $('results').classList.remove('hidden');
+  el.results.classList.remove('hidden');
   submitResult(rows, myTime);
 }
 
@@ -1350,20 +1483,28 @@ function applySnapshot(snap) {
       player.fx.handlingEnd = state.raceTime + (me.fx.grip || 0);
       // Reconcile predicted car toward the authoritative copy.
       // Right after a reconnect, blend smoothly instead of teleporting.
-      // Thresholds widen with simulated lag: at speed v and lag L the server
-      // copy is legitimately ~v*L behind prediction — don't fight prediction.
+      // Thresholds widen with lag: at speed v and lag L the server copy is
+      // legitimately ~v*L behind prediction — don't fight prediction. L is
+      // the simulated lag (?lag=) or, on a real connection, estimated from
+      // the clocks both sides started at GO: raceTime - snap.simTime.
       const dx = me.x - player.mesh.position.x, dz = me.z - player.mesh.position.z;
       const dist = Math.hypot(dx, dz);
       lastServerDelta = dist;
       const spd = Math.abs(player.speedF || 0);
-      const deadband = 4 + (LAG_MS / 1000) * spd * 0.9;
-      const teleportDist = Math.max(15, 15 + (LAG_MS / 1000) * spd * 1.2);
+      const lagS = Math.max(LAG_MS / 1000, clamp((state.raceTime || 0) - (snap.simTime || 0), 0, 1));
+      const deadband = 4 + lagS * spd * 0.9;
+      const teleportDist = Math.max(15, 15 + lagS * spd * 1.2);
       if (reconnectBlend > 0) {
         reconnectBlend -= 1 / 30;
         player.mesh.position.x += dx * 0.18; player.mesh.position.z += dz * 0.18;
       } else if (dist > teleportDist) {
         player.mesh.position.x = me.x; player.mesh.position.z = me.z;
         player.totalProgress = me.progress; player.lastIdx = idxFromS(me.progress);
+        // Resync heading/velocity too — otherwise local physics keeps driving
+        // the old vector and diverges again next frame.
+        if (Number.isFinite(me.yaw)) player.yaw = me.yaw;
+        if (Number.isFinite(me.vx) && Number.isFinite(me.vz)) player.vel.set(me.vx, 0, me.vz);
+        else if (Number.isFinite(me.yaw)) player.vel.set(Math.sin(me.yaw) * (me.speedF || 0), 0, Math.cos(me.yaw) * (me.speedF || 0));
       } else if (dist > deadband) {
         player.mesh.position.x += dx * 0.2; player.mesh.position.z += dz * 0.2;
       }
@@ -1380,11 +1521,17 @@ function applySnapshot(snap) {
       scene.add(grp);
       grp.position.set(r.x, r.y || 0, r.z);
       grp.rotation.y = r.yaw;
-      ent = { grp, wheels: wheelPivots, tx: r.x, ty: r.y || 0, tz: r.z, tyaw: r.yaw };
+      ent = { grp, wheels: wheelPivots, tx: r.x, ty: r.y || 0, tz: r.z, tyaw: r.yaw, vx: 0, vz: 0, snapAt: 0, age0: 0 };
       remoteCars.set(r.id, ent);
     }
-    // Store the authoritative target; updateRemoteVisuals() interpolates toward it
+    // Store the authoritative target; updateRemoteVisuals() chases it with
+    // dead reckoning. Velocity comes from the snapshot (drift-correct);
+    // age0 estimates the snapshot's transit age in server time.
     ent.tx = r.x; ent.ty = r.y || 0; ent.tz = r.z; ent.tyaw = r.yaw;
+    ent.vx = Number.isFinite(r.vx) ? r.vx : Math.sin(r.yaw) * (r.speedF || 0);
+    ent.vz = Number.isFinite(r.vz) ? r.vz : Math.cos(r.yaw) * (r.speedF || 0);
+    ent.snapAt = performance.now();
+    ent.age0 = clamp((state.raceTime || 0) - (snap.simTime || 0), 0, 1);
     const spin = (r.speedF || 0) * (1 / 30) / 0.4;
     for (const w of ent.wheels) w.wheel.rotation.x += spin;
   }
@@ -1400,11 +1547,17 @@ function applySnapshot(snap) {
 function updateRemoteVisuals(dt) {
   if (!remoteCars.size) return;
   const k = 1 - Math.exp(-16 * dt); // ~60 ms smoothing lag — hides 30 Hz step jitter
+  const now = performance.now();
   for (const ent of remoteCars.values()) {
     const p = ent.grp.position;
-    p.x += (ent.tx - p.x) * k;
+    // Dead reckoning: project the (possibly transit-delayed) snapshot forward
+    // by its estimated age so remote cars track realtime instead of trailing
+    // by the full network/simulated lag. Capped so a wrong estimate or a
+    // sudden stop can't fling a car far past its authoritative position.
+    const ageS = Math.min((ent.age0 || 0) + (now - (ent.snapAt || now)) / 1000, 0.5);
+    p.x += (ent.tx + (ent.vx || 0) * ageS - p.x) * k;
     p.y += (ent.ty - p.y) * k;
-    p.z += (ent.tz - p.z) * k;
+    p.z += (ent.tz + (ent.vz || 0) * ageS - p.z) * k;
     ent.grp.rotation.y += wrapDelta(ent.tyaw - ent.grp.rotation.y, Math.PI * 2) * k;
   }
 }
@@ -1420,8 +1573,8 @@ async function relaunchRace() {
   if (ws) { try { ws.close(); } catch (e) {} ws = null; }
   state.online = false; pendingOnlineRace = false;
   clearRemoteCars(); lastSnapshot = null; serverId = null;
-  $('results').classList.add('hidden');
-  $('pauseMenu').classList.add('hidden');
+  el.results.classList.add('hidden');
+  el.pauseMenu.classList.add('hidden');
   showBanner('Finding a new race…', 12000);
   await findRaceOnline();
   showBanner(state.session ? 'Race found — connecting…' : 'Offline race', 2500);
@@ -1431,14 +1584,15 @@ async function relaunchRace() {
 
 /* ============================== Menu wiring ============================== */
 function renderLobby(defs) {
-  const el = $('lobbyList');
-  el.innerHTML = '';
-  defs.forEach(d => {
+  const list = el.lobbyList;
+  list.innerHTML = '';
+  defs.forEach((d, i) => {
     const row = document.createElement('div');
     row.className = 'lobby-row';
+    row.style.animationDelay = (i * 0.06) + 's'; // staggered entrance
     row.innerHTML = '<span class="dot" style="background:#' + d.color.toString(16).padStart(6, '0') + '"></span><span>' + escapeHtml(d.name) + '</span>' +
       (d.isPlayer ? '<span class="you">YOU</span>' : '<span class="ready">READY</span>');
-    el.appendChild(row);
+    list.appendChild(row);
   });
 }
 
@@ -1493,7 +1647,7 @@ function wireMenu() {
   $('restartBtn').addEventListener('click', () => relaunchRace());
   $('quitBtn').addEventListener('click', quitToMenu);
   $('againBtn').addEventListener('click', () => relaunchRace());
-  $('driveOnBtn').addEventListener('click', () => { $('results').classList.add('hidden'); state.raceState = 'racing'; clock.getDelta(); });
+  $('driveOnBtn').addEventListener('click', () => { el.results.classList.add('hidden'); state.raceState = 'racing'; clock.getDelta(); });
   $('menuBtn').addEventListener('click', quitToMenu);
   addEventListener('keydown', ev => {
     if (ev.code === 'Enter' && state.raceState === 'menu' && !$('menu').classList.contains('hidden')) $('findRaceBtn').click();
@@ -1503,24 +1657,32 @@ function wireMenu() {
 /* ============================== Main loop ============================== */
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
+  // Adaptive quality: degrade pixel ratio if sustained FPS is low (one-way)
+  if (rawDt > 0) quality.fpsEma = quality.fpsEma * 0.95 + (1 / rawDt) * 0.05;
+  if (quality.fpsEma < 45 && quality.level < PIXEL_RATIOS.length - 1 && performance.now() - quality.lastAdjust > 2500) {
+    quality.level++; quality.lastAdjust = performance.now(); applyQuality();
+  }
 
   if (state.raceState === 'countdown') {
     state.countdownT -= dt;
     const n = Math.ceil(state.countdownT - 0.6);
-    const el = $('countdown');
+    const cd = el.countdown;
     if (n !== state.lastCountShown && n >= 1) {
       state.lastCountShown = n;
-      el.textContent = n; el.style.color = '#fff';
+      cd.textContent = n; cd.style.color = '#fff';
+      cd.classList.remove('pop'); void cd.offsetWidth; cd.classList.add('pop'); // restart CSS pop
       beep(440, 0.14, 0.16);
     }
     if (state.countdownT <= 0.6 && state.lastCountShown !== 0) {
       state.lastCountShown = 0;
-      el.textContent = 'GO!'; el.style.color = '#7dff9a';
+      cd.textContent = 'GO!'; cd.style.color = '#7dff9a';
+      cd.classList.remove('pop'); void cd.offsetWidth; cd.classList.add('pop');
       beep(880, 0.3, 0.18);
       state.raceState = 'racing';
       state.raceTime = 0;
-      setTimeout(() => el.classList.add('hidden'), 650);
+      setTimeout(() => cd.classList.add('hidden'), 650);
     }
     updatePlayer(dt * 0); // keep wheels/camera settled without driving
     player && (player.mesh.position.y = 0);
@@ -1548,6 +1710,7 @@ function animate() {
 
 /* ============================== Boot ============================== */
 try {
+  cacheDom();
   initGeos();
   initThree();
   buildTrack();
@@ -1573,14 +1736,15 @@ try {
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
+      perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },
     };
   };
   animate();
 } catch (err) {
   console.error(err);
-  const el = $('loadError');
-  if (el) el.classList.remove('hidden');
+  const errEl = $('loadError');
+  if (errEl) errEl.classList.remove('hidden');
 }
 addEventListener('error', ev => {
-  if (!renderer) { const el = $('loadError'); if (el) el.classList.remove('hidden'); }
+  if (!renderer) { const errEl = $('loadError'); if (errEl) errEl.classList.remove('hidden'); }
 });

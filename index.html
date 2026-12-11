@@ -44,18 +44,19 @@
 
     <div id="banner" class="hidden"></div>
     <div id="countdown" class="hidden">3</div>
+    <div id="boostFx" aria-hidden="true"></div>
     <div id="wrongWay" class="hidden">⚠ WRONG WAY ⚠</div>
     <div id="controlsHint">WASD / Arrows drive · SPACE drift · R reset (+2s) · C camera · P pause · M mute</div>
 
     <div id="touchControls">
       <div class="touch-cluster left">
-        <button class="tbtn" data-key="left">◀</button>
-        <button class="tbtn" data-key="right">▶</button>
+        <button class="tbtn" data-key="left" aria-label="Steer left">◀</button>
+        <button class="tbtn" data-key="right" aria-label="Steer right">▶</button>
       </div>
       <div class="touch-cluster right">
-        <button class="tbtn small" data-key="drift">DRIFT</button>
-        <button class="tbtn" data-key="brake">▼</button>
-        <button class="tbtn gas" data-key="gas">▲</button>
+        <button class="tbtn small" data-key="drift" aria-label="Drift">DRIFT</button>
+        <button class="tbtn" data-key="brake" aria-label="Brake">▼</button>
+        <button class="tbtn gas" data-key="gas" aria-label="Accelerate">▲</button>
       </div>
     </div>
   </div>

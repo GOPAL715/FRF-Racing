@@ -49,6 +49,16 @@ With no API running, the game falls back to a local practice lobby with
 **Controls:** `WASD`/arrows drive · `SPACE` drift · `R` reset · `C` camera ·
 `P`/`Esc` pause · `M` mute. Touch controls appear on mobile.
 
+**Performance & smoothness (web client):** the frame loop allocates nothing
+(scalar physics, reused scratch vectors, in-place standings sort), DOM refs
+are cached at boot and HUD text is written only when a value changes, the
+minimap track outline is pre-rendered once per track, scenery/barriers are
+drawn as instanced meshes, and the renderer steps its pixel ratio down
+automatically if sustained FPS sags (check `__frfDebug().perf` in the
+console). Animations (menu/results entrances, countdown/banner pops, boost
+vignette + FOV kick, impact camera shake, pickup bursts) are
+transform/opacity-only and respect `prefers-reduced-motion`.
+
 ## Multiplayer architecture (implemented in the web build)
 
 ```
@@ -76,7 +86,9 @@ Client ──HTTP──▶ API (auth · matchmaking · lobbies · results · pro
    clears stale inputs so the car coasts). On rejoin the client blends back to
    the authoritative position; if the room is gone it falls back to offline bots.
    Simulated lag for testing: append `?lag=200` to the URL (delays inputs and
-   snapshots by 200 ms each way; reconciliation thresholds scale accordingly).
+   snapshots by 200 ms each way; reconciliation thresholds scale accordingly,
+   remote cars dead-reckon from snapshot velocity, and on the server an input
+   stops being trusted ~0.7 s after receipt so a stalled client coasts).
 
 **Try real multiplayer:** run `node server/server.js`, open the game in **two
 browser windows/profiles**, pick the same mode, and press **FIND RACE** in both
@@ -114,10 +126,17 @@ HTTPS via Caddy, metrics endpoint, privacy/terms pages). Bot pace was tuned
 down (skills 21.5–26.7 m/s, ~32–35 s sprint laps) so a clean human lap is
 competitive; rubber-banding keeps the pack close.
 
+Latency hardening (④) is done: the race server expires inputs ~0.7 s after
+receipt (a stalled/half-open client coasts instead of driving blind),
+snapshots carry per-car velocity for client dead reckoning, own-car
+reconciliation estimates real transit delay from `raceTime − simTime` (not
+just simulated lag), oversized WebSocket frames are refused, and
+`server/test.js` covers all of it incl. a 250 ms-delayed-input race.
+
 Next, in order: ① replace the placeholder contact addresses in
 `privacy.html`/`terms.html` and launch the web beta · ② swap the in-memory
 API store for PostgreSQL + Redis queues (services already in
 `docker-compose.yml`) · ③ regional race servers and autoscaling by queued
-players · ④ latency hardening under simulated delay · ⑤ (optional) Unity
-scene from `unity/README.md` using the same tuning values, with Fusion **or**
-Netcode dedicated-server transport behind the same input/snapshot contract.
+players · ④ (optional) Unity scene from `unity/README.md` using the same
+tuning values, with Fusion **or** Netcode dedicated-server transport behind
+the same input/snapshot contract.
