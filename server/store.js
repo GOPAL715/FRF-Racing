@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+/**
+ * FRF Race — persistence layer.
+ *
+ * One async interface, two implementations:
+ *   JsonStore  players/results in a JSON file (zero-dependency default, as before)
+ *   PgStore    PostgreSQL via `pg` (enabled when DATABASE_URL is set)
+ *
+ * Interface (all return Promises):
+ *   createPlayer({playerId, displayName, color, token, createdAt})
+ *   getPlayer(playerId)          -> player|null  (includes token/races/wins)
+ *   recordRace(record)           -> inserts result; bumps player races/wins if known
+ *   getHistory(playerId)         -> [record] newest first
+ *   countPlayers() / countRaces()
+ *   close()
+ *
+ * The HTTP layer (server.js) only ever talks to this interface, so swapping
+ * stores — or running several API instances over one PostgreSQL — is config,
+ * not code. Matchmaking/lobby sharing lives in queue.js (Redis when REDIS_URL
+ * is set, in-memory otherwise).
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const DATA_FILE = path.join(__dirname, 'data.json');
+
+/* ---------------- JSON file store (default) ---------------- */
+class JsonStore {
+  /** @param file path to data.json, or null for pure in-memory (tests) */
+  constructor(file = DATA_FILE) {
+    this.file = file;
+    this.data = { players: {}, races: [], history: {} };
+    if (file) {
+      try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* start empty */ }
+      this.data.players = this.data.players || {};
+      this.data.races = this.data.races || [];
+      this.data.history = this.data.history || {};
+    }
+  }
+  save() {
+    if (!this.file) return;
+    try { fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2)); } catch { /* ephemeral ok */ }
+  }
+  async createPlayer(p) {
+    this.data.players[p.playerId] = { ...p, createdAt: p.createdAt || new Date().toISOString(), races: 0, wins: 0 };
+    this.data.history[p.playerId] = this.data.history[p.playerId] || [];
+    this.save();
+    return this.data.players[p.playerId];
+  }
+  async getPlayer(playerId) { return this.data.players[playerId] || null; }
+  async recordRace(record) {
+    this.data.races.push(record);
+    if (record.playerId && this.data.players[record.playerId]) {
+      const pl = this.data.players[record.playerId];
+      pl.races++; if (record.playerPosition === 1) pl.wins++;
+      (this.data.history[pl.playerId] = this.data.history[pl.playerId] || []).unshift(record);
+    }
+    this.save();
+  }
+  async getHistory(playerId) { return this.data.history[playerId] || []; }
+  async countPlayers() { return Object.keys(this.data.players).length; }
+  async countRaces() { return this.data.races.length; }
+  async close() { /* nothing to release */ }
+}
+
+/* ---------------- PostgreSQL store ---------------- */
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS players (
+  player_id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  color TEXT NOT NULL,
+  token TEXT NOT NULL,
+  races INT NOT NULL DEFAULT 0,
+  wins INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS races (
+  id BIGSERIAL PRIMARY KEY,
+  race_id TEXT NOT NULL,
+  player_id TEXT,
+  player_position INT,
+  duration_ms BIGINT NOT NULL DEFAULT 0,
+  mode TEXT NOT NULL DEFAULT 'circuit',
+  laps INT,
+  penalty_seconds INT NOT NULL DEFAULT 0,
+  stunt_score INT NOT NULL DEFAULT 0,
+  verified BOOLEAN NOT NULL DEFAULT false,
+  placements JSONB NOT NULL DEFAULT '[]'::jsonb,
+  finished_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS races_player_finished_idx ON races(player_id, finished_at DESC, id DESC);
+`;
+
+function rowToPlayer(r) {
+  return {
+    playerId: r.player_id, displayName: r.display_name, color: r.color, token: r.token,
+    races: r.races, wins: r.wins,
+    createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+  };
+}
+function rowToRecord(r) {
+  return {
+    raceId: r.race_id, playerId: r.player_id, playerPosition: r.player_position,
+    durationMs: Number(r.duration_ms), mode: r.mode, laps: r.laps,
+    penaltySeconds: r.penalty_seconds, stuntScore: r.stunt_score, verified: r.verified,
+    placements: r.placements,
+    finishedAt: r.finished_at instanceof Date ? r.finished_at.toISOString() : r.finished_at,
+  };
+}
+
+class PgStore {
+  /** @param connectionString postgres://... (DATABASE_URL) */
+  constructor(connectionString) {
+    const { Pool } = require('pg'); // required lazily: JSON mode needs no deps
+    this.pool = new Pool({ connectionString });
+    // Idempotent schema setup, retried: several instances booting at once can
+    // race CREATE TABLE IF NOT EXISTS (duplicate pg_type entry) — a retry settles it.
+    const setup = async (attempt = 1) => {
+      try { await this.pool.query(SCHEMA); }
+      catch (err) {
+        if (attempt >= 3) throw err;
+        await new Promise(r => setTimeout(r, 300 * attempt));
+        return setup(attempt + 1);
+      }
+    };
+    this.ready = setup();
+    this.ready.catch(err => console.error('[store] PostgreSQL schema setup failed:', err.message));
+  }
+  async createPlayer(p) {
+    await this.ready;
+    const createdAt = p.createdAt || new Date().toISOString();
+    await this.pool.query(
+      'INSERT INTO players (player_id, display_name, color, token, races, wins, created_at) VALUES ($1,$2,$3,$4,0,0,$5)',
+      [p.playerId, p.displayName, p.color, p.token, createdAt]);
+    return this.getPlayer(p.playerId);
+  }
+  async getPlayer(playerId) {
+    await this.ready;
+    const { rows } = await this.pool.query('SELECT * FROM players WHERE player_id = $1', [playerId]);
+    return rows.length ? rowToPlayer(rows[0]) : null;
+  }
+  async recordRace(record) {
+    await this.ready;
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO races (race_id, player_id, player_position, duration_ms, mode, laps,
+           penalty_seconds, stunt_score, verified, placements, finished_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [record.raceId, record.playerId || null, record.playerPosition ?? null,
+         record.durationMs ?? 0, record.mode || 'circuit', record.laps ?? null,
+         record.penaltySeconds ?? 0, record.stuntScore ?? 0, !!record.verified,
+         JSON.stringify(record.placements || []), record.finishedAt || new Date().toISOString()]);
+      if (record.playerId) {
+        await client.query(
+          'UPDATE players SET races = races + 1, wins = wins + $2 WHERE player_id = $1',
+          [record.playerId, record.playerPosition === 1 ? 1 : 0]);
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally { client.release(); }
+  }
+  async getHistory(playerId) {
+    await this.ready;
+    const { rows } = await this.pool.query(
+      'SELECT * FROM races WHERE player_id = $1 ORDER BY finished_at DESC, id DESC LIMIT 100', [playerId]);
+    return rows.map(rowToRecord);
+  }
+  async countPlayers() {
+    await this.ready;
+    const { rows } = await this.pool.query('SELECT count(*)::int AS n FROM players');
+    return rows[0].n;
+  }
+  async countRaces() {
+    await this.ready;
+    const { rows } = await this.pool.query('SELECT count(*)::int AS n FROM races');
+    return rows[0].n;
+  }
+  async close() { await this.pool.end().catch(() => {}); }
+}
+
+/** Default factory: PostgreSQL when DATABASE_URL is set, else the JSON file. */
+function createStoreFromEnv(env = process.env) {
+  if (env.DATABASE_URL) return new PgStore(env.DATABASE_URL);
+  return new JsonStore();
+}
+
+module.exports = { JsonStore, PgStore, createStoreFromEnv, DATA_FILE };

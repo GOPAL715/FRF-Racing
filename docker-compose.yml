@@ -1,8 +1,8 @@
 # FRF Race — local production-style stack.
 #   docker compose up --build        (game + API on http://localhost:3000)
-# The Node reference API persists to server/data.json and runs standalone; the
-# PostgreSQL + Redis services below are provisioned for the production wiring
-# (EF Core backend in backend/dotnet, Redis matchmaking queues) — see README.
+# The API uses PostgreSQL (players/results) and Redis (matchmaking queue)
+# wired below; unset DATABASE_URL/REDIS_URL (plain `node server/server.js`)
+# and it falls back to server/data.json + in-memory matchmaking.
 services:
   api:
     build: .
@@ -10,6 +10,8 @@ services:
       - "3000:3000"
     environment:
       PORT: "3000"
+      DATABASE_URL: postgres://frf:${POSTGRES_PASSWORD:-frf_race_dev}@postgres:5432/frf_race
+      REDIS_URL: redis://redis:6379
     depends_on:
       postgres:
         condition: service_healthy

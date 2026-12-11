@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+/** Persistence integration test: TWO API instances sharing one PostgreSQL
+ *  (players/results) and one Redis (matchmaking queue/lobbies) — the
+ *  multi-instance wiring from roadmap step ②.
+ *
+ *  Requires: DATABASE_URL (or TEST_DATABASE_URL) and REDIS_URL (or
+ *  TEST_REDIS_URL). Without them the test SKIPS (exit 0). Example with the
+ *  repo's docker-compose services:
+ *    docker compose up -d postgres redis
+ *    $env:DATABASE_URL="postgres://frf:frf_race_dev@localhost:5432/frf_race"
+ *    $env:REDIS_URL="redis://localhost:6379"
+ *    node server/test-store.js
+ *  (If host ports 5432/6379 are taken by a native PostgreSQL/Redis, point the
+ *   URLs at throwaway containers instead, e.g. `docker run -p 127.0.0.1:55432:5432`.)
+ *
+ *  Redis test data goes to DB 15 (keys flushed at the end); the test player
+ *  and their races are deleted from PostgreSQL on cleanup.
+ */
+'use strict';
+const { createServer } = require('./server');
+const { PgStore } = require('./store');
+const { RedisBackend } = require('./queue');
+
+const DATABASE_URL = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
+const REDIS_URL = process.env.TEST_REDIS_URL || process.env.REDIS_URL;
+
+function testRedisUrl(url) {
+  if (!url) return url;
+  try {
+    const u = new URL(url);
+    if (!u.pathname || u.pathname === '/') u.pathname = '/15'; // isolate test keys
+    return u.toString();
+  } catch { return url; }
+}
+
+async function main() {
+  if (!DATABASE_URL || !REDIS_URL) {
+    console.log('SKIP: set DATABASE_URL and REDIS_URL (see header) to run the PostgreSQL/Redis test.');
+    return;
+  }
+  const assert = (cond, msg) => { if (!cond) throw new Error('ASSERT FAILED: ' + msg); console.log('  ok:', msg); };
+
+  const storeA = new PgStore(DATABASE_URL), storeB = new PgStore(DATABASE_URL);
+  const backendA = new RedisBackend(testRedisUrl(REDIS_URL)), backendB = new RedisBackend(testRedisUrl(REDIS_URL));
+  const srvA = createServer({ store: storeA, backend: backendA });
+  const srvB = createServer({ store: storeB, backend: backendB });
+  await Promise.all([
+    new Promise(r => srvA.listen(0, '127.0.0.1', r)),
+    new Promise(r => srvB.listen(0, '127.0.0.1', r)),
+  ]);
+  const baseA = 'http://127.0.0.1:' + srvA.address().port;
+  const baseB = 'http://127.0.0.1:' + srvB.address().port;
+  const call = async (base, method, path, body) => {
+    const res = await fetch(base + path, {
+      method, headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, json: await res.json().catch(() => ({})) };
+  };
+
+  let pid = null;
+  try {
+    console.log(`PostgreSQL/Redis test: A=${baseA} B=${baseB} (shared PG + Redis)`);
+
+    const guest = await call(baseA, 'POST', '/api/v1/auth/guest', { displayName: 'PgTester', color: '#2e7bff' });
+    assert(guest.status === 201 && guest.json.playerId, 'guest created via instance A (PostgreSQL insert)');
+    pid = guest.json.playerId;
+
+    const viaB = await call(baseB, 'GET', '/api/v1/players/' + pid + '/profile');
+    assert(viaB.status === 200 && viaB.json.displayName === 'PgTester' && !viaB.json.token,
+      'profile readable via instance B (shared PostgreSQL, token not leaked)');
+
+    const ticket = await call(baseA, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, mode: 'circuit', trackId: 'coast' });
+    assert(ticket.status === 201 && ticket.json.ticketId, 'ticket created via A (Redis queue)');
+
+    let matched = null;
+    for (let i = 0; i < 80 && !matched; i++) {
+      await new Promise(r => setTimeout(r, 300));
+      const t = await call(baseB, 'GET', '/api/v1/matchmaking/tickets/' + ticket.json.ticketId);
+      if (t.json.status === 'matched') matched = t.json;
+    }
+    assert(matched, 'ticket matched by the shared matcher, polled via B');
+
+    const lobby = await call(baseB, 'GET', '/api/v1/lobbies/' + matched.lobbyId);
+    assert(lobby.status === 200 && lobby.json.racers.length === 6 && lobby.json.racers.some(r => r.playerId === pid),
+      'lobby fetched via B (shared Redis), solo field = player + 5 bots');
+
+    const placements = lobby.json.racers.map((r, i) => ({ playerName: r.displayName, position: i + 1, timeMs: 90000 + i * 1000 }));
+    const result = await call(baseB, 'POST', '/api/v1/races/' + matched.raceId + '/results', {
+      playerId: pid, placements, playerPosition: 1, durationMs: 90000, mode: 'circuit', laps: 3,
+    });
+    assert(result.status === 201 && result.json.ok, 'results recorded via B (PostgreSQL insert)');
+
+    const profile = await call(baseA, 'GET', '/api/v1/players/' + pid + '/profile');
+    assert(profile.json.races === 1 && profile.json.wins === 1, 'profile via A shows races=1 wins=1 (shared counters)');
+    const history = await call(baseA, 'GET', '/api/v1/players/' + pid + '/race-history');
+    assert(history.json.history.length === 1 && history.json.history[0].mode === 'circuit' && history.json.history[0].verified === false,
+      'race history via A has the PG record');
+
+    const t2 = await call(baseB, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, mode: 'sprint' });
+    const del = await call(baseA, 'DELETE', '/api/v1/matchmaking/tickets/' + t2.json.ticketId);
+    const gone = await call(baseB, 'GET', '/api/v1/matchmaking/tickets/' + t2.json.ticketId);
+    assert(del.status === 200 && gone.status === 404, 'ticket cancelled via A is gone when polled via B');
+
+    const metrics = await call(baseB, 'GET', '/api/v1/metrics');
+    assert(metrics.status === 200 && metrics.json.players >= 1 && metrics.json.racesRecorded >= 1, 'metrics via B see shared PG counts');
+
+    console.log('\nPOSTGRESQL/REDIS MULTI-INSTANCE TEST PASSED');
+  } finally {
+    srvA.close(); srvB.close();
+    await Promise.allSettled([srvA.closeStores(), srvB.closeStores()]);
+    // cleanup: test player + races, and the isolated test Redis DB
+    try {
+      const { Pool } = require('pg');
+      const pool = new Pool({ connectionString: DATABASE_URL });
+      if (pid) {
+        await pool.query('DELETE FROM races WHERE player_id = $1', [pid]);
+        await pool.query('DELETE FROM players WHERE player_id = $1', [pid]);
+      }
+      await pool.end();
+      const Redis = require('ioredis');
+      const r = new Redis(testRedisUrl(REDIS_URL));
+      await r.flushdb();
+      r.disconnect();
+    } catch (e) { console.error('cleanup warning:', e.message); }
+  }
+}
+
+main().then(() => process.exit(0)).catch(err => { console.error('\nSTORE TEST FAILED:', err.message); process.exit(1); });

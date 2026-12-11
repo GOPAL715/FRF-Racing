@@ -19,15 +19,16 @@ npm test                  # API smoke test (guest → ticket → lobby → resul
 
 Serve it over HTTP (browsers block ES-module/CDN imports from `file://`):
 `node server/server.js` above, any static server, or Docker —
-`docker compose up --build` (game + API on :3000, plus PostgreSQL/Redis
-provisioned for the production wiring; the Node API itself needs neither).
+`docker compose up --build` (game + API on :3000 with PostgreSQL/Redis
+wired in via `DATABASE_URL`/`REDIS_URL`; plain `node server/server.js`
+needs neither and uses the JSON-file store).
 With no API running, the game falls back to a local practice lobby with
 7 rival drivers — same field, same race.
 
 | Folder | What it is |
 |---|---|
 | `index.html`, `style.css`, `game.js` | Playable 3D prototype (three.js): track, physics, AI field, HUD, menus, results, touch controls |
-| `server/` | Zero-dependency Node API + static server + **WebSocket race server** (`race-server.js`, authoritative 30 ticks/s); `node server/test.js` verifies the full flow incl. pairing and live race sync |
+| `server/` | Node API + static server + **WebSocket race server** (`race-server.js`, authoritative 30 ticks/s) + pluggable persistence (`store.js` JSON/PostgreSQL, `queue.js` memory/Redis); `node server/test.js` verifies the full flow incl. pairing and live race sync, `npm run test:store` the multi-instance PG/Redis wiring |
 | `backend/dotnet/` | ASP.NET Core (.NET 8) skeleton with the identical REST contract (needs .NET SDK) |
 | `unity/` | Unity/C# port: `CarController`, `RaceManager`, checkpoints, pickups, camera, backend client + setup guide |
 
@@ -133,10 +134,18 @@ reconciliation estimates real transit delay from `raceTime − simTime` (not
 just simulated lag), oversized WebSocket frames are refused, and
 `server/test.js` covers all of it incl. a 250 ms-delayed-input race.
 
+Persistence (②) is done: `server/store.js` + `server/queue.js` put the API
+behind async interfaces — set `DATABASE_URL` for PostgreSQL players/results
+and `REDIS_URL` for a shared Redis matchmaking queue (leader-elected
+matcher), and multiple API instances can share matchmaking/profiles/results
+(proven by `server/test-store.js`: two instances, one PG + Redis). Unset
+both and the zero-dependency JSON-file + in-memory default runs exactly as
+before. Race *rooms* are still per-instance — pin a race to its instance
+(sticky sessions / single instance) until rooms are shared.
+
 Next, in order: ① replace the placeholder contact addresses in
-`privacy.html`/`terms.html` and launch the web beta · ② swap the in-memory
-API store for PostgreSQL + Redis queues (services already in
-`docker-compose.yml`) · ③ regional race servers and autoscaling by queued
-players · ④ (optional) Unity scene from `unity/README.md` using the same
-tuning values, with Fusion **or** Netcode dedicated-server transport behind
-the same input/snapshot contract.
+`privacy.html`/`terms.html` and launch the web beta · ② regional race
+servers, shared race rooms, and autoscaling by queued players · ③
+(optional) Unity scene from `unity/README.md` using the same tuning values,
+with Fusion **or** Netcode dedicated-server transport behind the same
+input/snapshot contract.

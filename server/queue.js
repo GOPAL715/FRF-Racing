@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+/**
+ * FRF Race — matchmaking backend (tickets, queue, lobbies).
+ *
+ * One async interface, two implementations:
+ *   MemoryBackend  Maps in-process (zero-dependency default, as before)
+ *   RedisBackend   shared state in Redis via `ioredis` (enabled when REDIS_URL
+ *                  is set) — tickets/lobbies are JSON records, the waiting
+ *                  queue is a sorted set scored by creation time, and the
+ *                  matcher runs under a leader lock so N API instances can
+ *                  share one queue without double-matching.
+ *
+ * Interface (all async):
+ *   createTicket(ticket) / getTicket(id) / saveTicket(ticket) / deleteTicket(id)
+ *   queuedTickets()              -> tickets with status 'queued'
+ *   saveLobby(lobby) / getLobby(id)
+ *   runAsLeader(fn)              -> runs fn() iff this instance holds the
+ *                                   matcher lock (memory backend: always)
+ *   close()
+ *
+ * Note: race *rooms* (server/race-server.js) are still per-instance — pin
+ * players to the instance that created their room (sticky sessions) or keep
+ * a single instance until rooms move to Redis/shared state.
+ */
+'use strict';
+const crypto = require('crypto');
+
+const TICKET_TTL_S = 600;   // tickets/lobbies expire; polls happen within seconds
+const LOBBY_TTL_S = 900;
+const LOCK_KEY = 'frf:matcher:leader';
+const LOCK_PX = 4000;       // leader lease; refreshed every matcher tick (~200 ms)
+const EXTEND_LUA = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end";
+const RELEASE_LUA = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+
+const ticketKey = id => 'frf:ticket:' + id;
+const lobbyKey = id => 'frf:lobby:' + id;
+const QUEUE_KEY = 'frf:queue';
+
+/* ---------------- In-memory backend (default) ---------------- */
+class MemoryBackend {
+  constructor() {
+    this.tickets = new Map();
+    this.lobbies = new Map();
+  }
+  async createTicket(t) { this.tickets.set(t.ticketId, t); }
+  async getTicket(id) { return this.tickets.get(id) || null; }
+  async saveTicket(t) { this.tickets.set(t.ticketId, t); }
+  async deleteTicket(id) { this.tickets.delete(id); }
+  async queuedTickets() { return [...this.tickets.values()].filter(t => t.status === 'queued'); }
+  async saveLobby(l) { this.lobbies.set(l.lobbyId, l); }
+  async getLobby(id) { return this.lobbies.get(id) || null; }
+  async runAsLeader(fn) { await fn(); return true; }
+  async close() { /* nothing to release */ }
+}
+
+/* ---------------- Redis backend ---------------- */
+class RedisBackend {
+  /** @param urlOrClient redis:// connection string, or a connected ioredis client */
+  constructor(urlOrClient) {
+    if (typeof urlOrClient === 'string') {
+      const Redis = require('ioredis'); // lazy: memory mode needs no deps
+      this.redis = new Redis(urlOrClient);
+    } else {
+      this.redis = urlOrClient;
+    }
+    this.lockToken = crypto.randomBytes(8).toString('hex');
+    // ioredis surfaces connection problems as 'error' events — log, never crash
+    this.redis.on('error', err => console.error('[queue] redis:', err.message));
+  }
+  async createTicket(t) {
+    const p = this.redis.multi();
+    p.set(ticketKey(t.ticketId), JSON.stringify(t), 'EX', TICKET_TTL_S);
+    p.zadd(QUEUE_KEY, t.createdAt, t.ticketId);
+    await p.exec();
+  }
+  async getTicket(id) {
+    const raw = await this.redis.get(ticketKey(id));
+    return raw ? JSON.parse(raw) : null;
+  }
+  async saveTicket(t) {
+    const p = this.redis.multi();
+    p.set(ticketKey(t.ticketId), JSON.stringify(t), 'EX', TICKET_TTL_S);
+    if (t.status === 'queued') p.zadd(QUEUE_KEY, t.createdAt, t.ticketId);
+    else p.zrem(QUEUE_KEY, t.ticketId);
+    await p.exec();
+  }
+  async deleteTicket(id) {
+    await this.redis.multi().del(ticketKey(id)).zrem(QUEUE_KEY, id).exec();
+  }
+  async queuedTickets() {
+    const ids = await this.redis.zrange(QUEUE_KEY, 0, -1);
+    if (!ids.length) return [];
+    const pipe = this.redis.pipeline();
+    for (const id of ids) pipe.get(ticketKey(id));
+    const results = await pipe.exec();
+    const out = [];
+    results.forEach(([err, raw], i) => {
+      if (err || !raw) return;
+      const t = JSON.parse(raw);
+      if (t.status === 'queued') out.push(t);
+    });
+    return out;
+  }
+  async saveLobby(l) { await this.redis.set(lobbyKey(l.lobbyId), JSON.stringify(l), 'EX', LOBBY_TTL_S); }
+  async getLobby(id) {
+    const raw = await this.redis.get(lobbyKey(id));
+    return raw ? JSON.parse(raw) : null;
+  }
+  async runAsLeader(fn) {
+    let hold = 0;
+    try { hold = await this.redis.eval(EXTEND_LUA, 1, LOCK_KEY, this.lockToken, LOCK_PX); } catch { hold = 0; }
+    if (!hold) {
+      const got = await this.redis.set(LOCK_KEY, this.lockToken, 'NX', 'PX', LOCK_PX);
+      hold = got === 'OK' ? 1 : 0;
+    }
+    if (!hold) return false;
+    await fn();
+    return true;
+  }
+  async close() {
+    try { await this.redis.eval(RELEASE_LUA, 1, LOCK_KEY, this.lockToken); } catch { /* noop */ }
+    try { this.redis.disconnect(); } catch { /* noop */ }
+  }
+}
+
+/** Default factory: Redis when REDIS_URL is set, else in-memory. */
+function createBackendFromEnv(env = process.env) {
+  if (env.REDIS_URL) return new RedisBackend(env.REDIS_URL);
+  return new MemoryBackend();
+}
+
+module.exports = { MemoryBackend, RedisBackend, createBackendFromEnv };

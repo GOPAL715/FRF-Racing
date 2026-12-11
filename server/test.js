@@ -3,11 +3,12 @@
  *  guest -> ticket -> poll -> lobby -> results -> profile/history. Run: node server/test.js */
 'use strict';
 const { createServer } = require('./server');
+const { JsonStore } = require('./store');
+const { MemoryBackend } = require('./queue');
 const { RaceRoom, createTrack, WSConn } = require('./race-server');
 
 async function main() {
-  const store = { players: {}, races: [], history: {} };
-  const server = createServer(store);
+  const server = createServer({ store: new JsonStore(null), backend: new MemoryBackend() });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
   const call = async (method, path, body) => {
@@ -240,6 +241,7 @@ async function main() {
     console.log('\nALL API TESTS PASSED');
   } finally {
     server.close();
+    await server.closeStores();
   }
 }
 

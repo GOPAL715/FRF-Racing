@@ -5,9 +5,14 @@
   "description": "FRF Race — 3D arcade racer prototype (web reference implementation + API server + Unity scripts)",
   "scripts": {
     "start": "node server/server.js",
-    "test": "node server/test.js"
+    "test": "node server/test.js",
+    "test:store": "node server/test-store.js"
   },
   "main": "game.js",
   "keywords": [],
-  "type": "commonjs"
+  "type": "commonjs",
+  "dependencies": {
+    "ioredis": "^6.1.1",
+    "pg": "^8.23.1"
+  }
 }

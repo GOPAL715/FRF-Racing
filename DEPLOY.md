@@ -1,9 +1,11 @@
 # FRF Race — web launch runbook
 
 The web build is the launch product: static game + Node API + authoritative
-WebSocket race server in one zero-dependency process (`server/server.js`).
-Persistence is `server/data.json` (players/results) — fine for a first launch;
-PostgreSQL/Redis in `docker-compose.yml` are provisioned for the next step.
+WebSocket race server in one process (`server/server.js`).
+Persistence is pluggable: `server/data.json` + in-memory matchmaking by
+default, or PostgreSQL (players/results) + Redis (matchmaking queue) when
+`DATABASE_URL`/`REDIS_URL` are set — `docker-compose.yml` wires both in.
+See `server/store.js` / `server/queue.js`; verify with `npm run test:store`.
 
 ## Option A — Docker (recommended, includes HTTPS)
 
@@ -75,19 +77,24 @@ curl https://YOUR-DOMAIN/api/v1/metrics                                  # live 
 
 **Update:** `git pull` then `docker compose ... up -d --build`.
 **Rollback:** `git checkout <previous-tag>` then rebuild as above.
-**Backups:** the data that matters is `server/data.json` (inside the `api`
-container — mount/copy it out on a schedule, or run Option B where it's a
-plain file) and the `pgdata`/`caddy_data` volumes. Back up the whole
-`docker-compose` project directory + volumes.
+**Backups:** JSON mode: `server/data.json` (inside the `api` container —
+mount/copy it out on a schedule, or run Option B where it's a plain file).
+PostgreSQL mode (compose default): `pg_dump` the `frf_race` database (or back
+up the `pgdata` volume). Either way also back up `caddy_data` and the whole
+`docker-compose` project directory.
 **Restart safety:** restarting the API loses in-flight races and ticket queues
-(players auto-reconnect to offline fallback for that race) but guest profiles
-and results persist in `data.json`.
+(players auto-reconnect to offline fallback for that race; with Redis the
+queue survives via ticket TTLs) but guest profiles and results persist
+(`data.json` or PostgreSQL).
 
 ## Scaling hooks (when traffic grows)
 
 - `/api/v1/metrics` exposes rooms/humans/tickets for alerting and autoscaling
-- The race server is per-room in-memory: run multiple API instances behind
-  Caddy only after rooms are pinned/shared via Redis (documented next step in
-  `README.md`) — a single instance comfortably serves the launch audience
-- Move the JSON store to PostgreSQL (schema mirrors `server/server.js`
-  records) before multi-instance operation
+- With `DATABASE_URL` + `REDIS_URL` set, multiple API instances already share
+  players/results (PostgreSQL) and the matchmaking queue/lobbies (Redis,
+  leader-elected matcher) — plain API traffic (auth, tickets, profiles,
+  results) can load-balance freely
+- Race *rooms* are still per-instance in-memory (`server/race-server.js`):
+  a race's WebSocket must land on the instance that created the room (sticky
+  sessions at Caddy, or a single instance for races) until rooms are shared —
+  a single instance comfortably serves the launch audience

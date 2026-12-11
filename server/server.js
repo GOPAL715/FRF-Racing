@@ -5,12 +5,18 @@
  * Implements the HTTP side of the design: guest accounts, matchmaking tickets,
  * lobbies, race results, profiles and race history. These endpoints map 1:1 to
  * the ASP.NET Core skeleton in ../backend/dotnet/ (see README there) — run
- * whichever you prefer. Real-time race simulation runs on the dedicated game
- * server (see ../unity/), NOT over HTTP; this API only hands clients the
- * connection details and records results.
+ * whichever you prefer. Real-time race simulation runs on the dedicated race
+ * server (server/race-server.js), NOT over HTTP; this API only hands clients
+ * the connection details and records results.
+ *
+ * Persistence is pluggable (see store.js / queue.js): JSON file + in-memory
+ * matchmaking by default; set DATABASE_URL for PostgreSQL players/results
+ * and REDIS_URL for a shared Redis matchmaking queue (multiple API instances
+ * can then share matchmaking — race rooms stay per-instance, see queue.js).
  *
  * Run:  node server/server.js        (PORT env to change, default 3000)
- * Test: node server/test.js
+ * Test: node server/test.js          (JSON/memory mode)
+ *       node server/test-store.js    (PostgreSQL + Redis mode, needs the URLs)
  */
 'use strict';
 const http = require('http');
@@ -18,23 +24,16 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { attachRaceServer } = require('./race-server');
+const { createStoreFromEnv } = require('./store');
+const { createBackendFromEnv } = require('./queue');
 
 const ROOT = path.join(__dirname, '..');
-const DATA_FILE = path.join(__dirname, 'data.json');
 const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
 const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f5f5', '#ff6ec7'];
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo field = 1 player + 5 bots (6 total); multiplayer = humans only, never bots
 const TRACK_IDS = ['coast', 'canyon', 'forest'];
 const TICK_RATE = 30; // dedicated race server tick (tune 30-60 in Unity build)
-
-function loadStore() {
-  try { return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
-  catch { return { players: {}, races: [], history: {} }; }
-}
-function saveStore(store) {
-  try { fs.writeFileSync(DATA_FILE, JSON.stringify(store, null, 2)); } catch { /* ephemeral ok */ }
-}
 
 /** Build the 8-driver field for a lobby: the real player(s) + bot rivals. */
 function buildField(playersArr, mode) {
@@ -60,26 +59,27 @@ function buildField(playersArr, mode) {
   return racers;
 }
 
-function createServer(store = loadStore()) {
-  const tickets = new Map();   // ticketId -> ticket
-  const lobbies = new Map();   // lobbyId -> lobby
+function createServer(opts = {}) {
+  const store = opts.store || createStoreFromEnv();      // store.js: JSON file or PostgreSQL
+  const backend = opts.backend || createBackendFromEnv(); // queue.js: memory or Redis
   const rateHits = new Map();  // ip -> [ts]
-  const queue = [];            // queued tickets awaiting a match (see matcher below)
   const SOLO_FILL_MS = 6000;   // start with bots if no second human joins in time
 
-  function makeMatch(group) {
+  async function makeMatch(group) {
     const lobbyId = 'lobby_' + crypto.randomBytes(4).toString('hex');
     const raceId = 'race_' + crypto.randomBytes(6).toString('hex');
     const laps = Math.max(1, Math.min(5, parseInt(group[0].laps, 10) || 3));
     const trackId = TRACK_IDS.includes(group[0].trackId) ? group[0].trackId : 'coast';
-    const racers = buildField(group.map(t => store.players[t.playerId]), group[0].mode);
-    lobbies.set(lobbyId, {
+    const players = await Promise.all(group.map(t => store.getPlayer(t.playerId)));
+    const racers = buildField(group.map((t, i) => players[i] || { playerId: t.playerId, displayName: 'Racer', color: '#ff8c1a' }), group[0].mode);
+    await backend.saveLobby({
       lobbyId, raceId, mode: group[0].mode, region: group[0].region, laps, trackId,
       createdAt: new Date().toISOString(), racers,
     });
     for (const t of group) {
       t.status = 'matched'; t.lobbyId = lobbyId; t.raceId = raceId; t.laps = laps; t.trackId = trackId;
       t.server = { host: 'ws://' + (t.host || 'localhost:3000') + '/race', region: t.region, tickRate: TICK_RATE, protocol: 'websocket' };
+      await backend.saveTicket(t);
     }
   }
 
@@ -87,24 +87,27 @@ function createServer(store = loadStore()) {
   // 3+ humans match immediately as a humans-only race; 2 humans match after a
   // 2.5 s grace window (a third may join); a lone ticket fills with 5 bots
   // after SOLO_FILL_MS. Multiplayer races NEVER contain bots.
-  const matcher = setInterval(() => {
-    const waiting = queue.filter(t => t.status === 'queued');
-    const groups = new Map();
-    for (const t of waiting) {
-      const key = t.mode + '|' + t.region + '|' + (t.trackId || 'coast');
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(t);
-    }
-    for (const group of groups.values()) {
-      if (!group.length) continue;
-      const age = Date.now() - group[0].createdAt;
-      if (group.length >= 3) makeMatch(group.splice(0, Math.min(group.length, RACE_SIZE)));
-      else if (group.length >= 2 && age >= 2500) makeMatch(group.splice(0, group.length));
-      else if (group.length === 1 && age > SOLO_FILL_MS) makeMatch(group.splice(0, 1));
-    }
-    // Prune matched/cancelled tickets from the queue array
-    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].status !== 'queued') queue.splice(i, 1);
-  }, 200);
+  // With Redis the matcher runs under a leader lock (one instance at a time);
+  // with the memory backend it always runs locally.
+  async function matcherTick() {
+    await backend.runAsLeader(async () => {
+      const waiting = await backend.queuedTickets();
+      const groups = new Map();
+      for (const t of waiting) {
+        const key = t.mode + '|' + t.region + '|' + (t.trackId || 'coast');
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(t);
+      }
+      for (const group of groups.values()) {
+        if (!group.length) continue;
+        const age = Date.now() - group[0].createdAt;
+        if (group.length >= 3) await makeMatch(group.splice(0, Math.min(group.length, RACE_SIZE)));
+        else if (group.length >= 2 && age >= 2500) await makeMatch(group.splice(0, group.length));
+        else if (group.length === 1 && age > SOLO_FILL_MS) await makeMatch(group.splice(0, 1));
+      }
+    });
+  }
+  const matcher = setInterval(() => { matcherTick().catch(err => console.error('[matchmaking]', err.message)); }, 200);
   matcher.unref && matcher.unref();
 
   function rateLimited(req) {
@@ -171,16 +174,14 @@ function createServer(store = loadStore()) {
             color: body.color || '#ff8c1a',
             createdAt: new Date().toISOString(),
           };
-          store.players[playerId] = { ...profile, token, races: 0, wins: 0 };
-          store.history[playerId] = store.history[playerId] || [];
-          saveStore(store);
+          await store.createPlayer({ ...profile, token });
           return sendJson(res, 201, { playerId, token, expiresInSec: 3600, profile });
         }
 
         // POST /api/v1/matchmaking/tickets {playerId, region, mode, ...} -> {ticketId}
         if (p === '/api/v1/matchmaking/tickets' && req.method === 'POST') {
           const body = await readBody(req);
-          if (!body.playerId || !store.players[body.playerId])
+          if (!body.playerId || !(await store.getPlayer(body.playerId)))
             return sendJson(res, 401, { error: 'unknown playerId — sign in via POST /api/v1/auth/guest first' });
           const ticketId = 't_' + crypto.randomBytes(6).toString('hex');
           const ticket = {
@@ -190,28 +191,26 @@ function createServer(store = loadStore()) {
             host: (req.headers && req.headers.host) || 'localhost:3000',
             createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
           };
-          tickets.set(ticketId, ticket);
-          queue.push(ticket); // matcher pairs humans together, or fills with bots after SOLO_FILL_MS
+          await backend.createTicket(ticket); // matcher pairs humans together, or fills with bots after SOLO_FILL_MS
           return sendJson(res, 201, { ticketId, status: 'queued' });
         }
 
         // GET /api/v1/matchmaking/tickets/{id}  (poll)  |  DELETE ... (cancel)
         const ticketMatch = p.match(/^\/api\/v1\/matchmaking\/tickets\/([\w-]+)$/);
         if (ticketMatch && req.method === 'GET') {
-          const t = tickets.get(ticketMatch[1]);
+          const t = await backend.getTicket(ticketMatch[1]);
           if (!t) return sendJson(res, 404, { error: 'ticket not found' });
           return sendJson(res, 200, t);
         }
         if (ticketMatch && req.method === 'DELETE') {
-          const t = tickets.get(ticketMatch[1]);
-          if (t) { t.status = 'cancelled'; tickets.delete(t.ticketId); }
+          await backend.deleteTicket(ticketMatch[1]);
           return sendJson(res, 200, { ok: true });
         }
 
         // GET /api/v1/lobbies/{id}
         const lobbyMatch = p.match(/^\/api\/v1\/lobbies\/([\w-]+)$/);
         if (lobbyMatch && req.method === 'GET') {
-          const l = lobbies.get(lobbyMatch[1]);
+          const l = await backend.getLobby(lobbyMatch[1]);
           if (!l) return sendJson(res, 404, { error: 'lobby not found' });
           return sendJson(res, 200, l);
         }
@@ -250,20 +249,14 @@ function createServer(store = loadStore()) {
             verified,
             placements, finishedAt: new Date().toISOString(),
           };
-          store.races.push(record);
-          if (record.playerId && store.players[record.playerId]) {
-            const pl = store.players[record.playerId];
-            pl.races++; if (record.playerPosition === 1) pl.wins++;
-            (store.history[pl.playerId] = store.history[pl.playerId] || []).unshift(record);
-          }
-          saveStore(store);
+          await store.recordRace(record); // also bumps player races/wins + history when the player is known
           return sendJson(res, 201, { ok: true, raceId, verified, playerPosition: record.playerPosition, savedAt: record.finishedAt });
         }
 
         // GET /api/v1/players/{id}/profile
         const profileMatch = p.match(/^\/api\/v1\/players\/([\w-]+)\/profile$/);
         if (profileMatch && req.method === 'GET') {
-          const pl = store.players[profileMatch[1]];
+          const pl = await store.getPlayer(profileMatch[1]);
           if (!pl) return sendJson(res, 404, { error: 'player not found' });
           const { token, ...pub } = pl;
           return sendJson(res, 200, pub);
@@ -273,8 +266,8 @@ function createServer(store = loadStore()) {
         const historyMatch = p.match(/^\/api\/v1\/players\/([\w-]+)\/race-history$/);
         if (historyMatch && req.method === 'GET') {
           const id = historyMatch[1];
-          if (!store.players[id]) return sendJson(res, 404, { error: 'player not found' });
-          return sendJson(res, 200, { playerId: id, history: store.history[id] || [] });
+          if (!(await store.getPlayer(id))) return sendJson(res, 404, { error: 'player not found' });
+          return sendJson(res, 200, { playerId: id, history: await store.getHistory(id) });
         }
 
         if (p === '/api/v1/health') return sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: TICK_RATE });
@@ -284,12 +277,14 @@ function createServer(store = loadStore()) {
           let humansOnline = 0;
           const rooms = server.raceServer ? [...server.raceServer.rooms.values()] : [];
           for (const room of rooms) humansOnline += room.humans().filter(r => r.connected).length;
+          const [players, racesRecorded, queued] = await Promise.all([
+            store.countPlayers(), store.countRaces(), backend.queuedTickets(),
+          ]);
           return sendJson(res, 200, {
             service: 'frf-race-api', tickRate: TICK_RATE,
             uptimeSec: Math.round(process.uptime()),
-            players: Object.keys(store.players).length,
-            racesRecorded: store.races.length,
-            ticketsQueued: queue.filter(t => t.status === 'queued').length,
+            players, racesRecorded,
+            ticketsQueued: queued.length,
             raceRooms: rooms.length, humansOnline,
           });
         }
@@ -325,6 +320,8 @@ function createServer(store = loadStore()) {
   });
 
   server.store = store;
+  server.backend = backend;
+  server.closeStores = async () => { await store.close().catch(() => {}); await backend.close().catch(() => {}); };
   server.raceServer = attachRaceServer(server); // ws://<host>/race — authoritative 30 Hz race sim
   return server;
 }
