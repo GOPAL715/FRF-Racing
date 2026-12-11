@@ -15,7 +15,7 @@
  *   {type:'welcome', id, phase, humans}
  *   {type:'starting'}                       (countdown begins — sync your GO)
  *   {type:'state', tick, simTime, phase, racers:[{id,name,color,x,z,y,yaw,
- *     speedF,progress,place,finished,finishTime,fx:{boost,shield,grip}}],
+ *     speedF,vx,vz,progress,place,finished,finishTime,fx:{boost,shield,grip}}],
  *     events:[{type:'pickup'|'finished', ...}]}
  *
  * Room lifecycle: waiting -> countdown (3 s, cars locked) -> racing ->
@@ -30,6 +30,16 @@ const { createTrack } = require('./track');
 const TICK_HZ = 30;
 const DT = 1 / TICK_HZ;
 const COUNTDOWN_S = 3.0; // matches the client's 3-2-1-GO (its timer shows GO at 3.0 s)
+// Latency hardening: a human's last input is trusted for at most this many
+// ticks (~0.73 s at 30 Hz) after receipt. Legit clients send at ~20 Hz (plus
+// on-change), so delayed-but-continuous inputs never hit the limit; a stalled
+// or half-open connection instead coasts to a stop rather than driving blind.
+const INPUT_STALE_TICKS = 22;
+const EMPTY_INPUT = Object.freeze({ gas: false, brake: false, left: false, right: false, drift: false });
+// Largest single WebSocket frame / assembled fragmented message we accept —
+// client messages are a few hundred bytes; anything far bigger is abuse.
+const MAX_PAYLOAD_BYTES = 16384;
+const MAX_FRAG_BYTES = 65536;
 const ROAD_HALF = 7, RUNOFF_MAX = 15.5;
 const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
 const BOT_COLORS = [0x2e7bff, 0xff2e4d, 0x2ee66b, 0xb44dff, 0x22d3ee, 0xf5f5f5, 0xff6ec7];
@@ -48,6 +58,7 @@ class WSConn {
     this.socket = socket;
     this.buf = Buffer.alloc(0);
     this.fragments = [];
+    this.fragBytes = 0;
     this.closed = false;
     this.onmessage = null;
     this.onclose = null;
@@ -74,6 +85,7 @@ class WSConn {
     let len = b[1] & 0x7f, off = 2;
     if (len === 126) { if (b.length < off + 2) return null; len = b.readUInt16BE(off); off += 2; }
     else if (len === 127) { if (b.length < off + 8) return null; len = Number(b.readBigUInt64BE(off)); off += 8; }
+    if (len > MAX_PAYLOAD_BYTES) { this.buf = Buffer.alloc(0); this.close(); return null; }
     let mask = null;
     if (masked) { if (b.length < off + 4) return null; mask = b.subarray(off, off + 4); off += 4; }
     if (b.length < off + len) return null;
@@ -87,10 +99,13 @@ class WSConn {
     if (op === 0xA) return;                                     // pong
     if (op === 0x8) { this.close(); return; }                   // close
     if (op === 0x0 || op === 0x1 || op === 0x2) {
+      this.fragBytes += payload.length;
+      if (this.fragBytes > MAX_FRAG_BYTES) { this.close(); return; }
       this.fragments.push(payload);
       if (!fin) return;
       const full = Buffer.concat(this.fragments).toString('utf8');
       this.fragments = [];
+      this.fragBytes = 0;
       this.onmessage && this.onmessage(full);
     }
   }
@@ -144,6 +159,14 @@ class RaceRoom {
 
   humans() { return [...this.racers.values()].filter(r => !r.isBot); }
 
+  /** Store a human's latest input and restart its freshness budget. Inputs
+   *  older than INPUT_STALE_TICKS are ignored by stepHuman (see constant). */
+  setInput(r, input) {
+    const i = input || {};
+    r.input = { gas: !!i.gas, brake: !!i.brake, left: !!i.left, right: !!i.right, drift: !!i.drift };
+    r.inputAgeTicks = 0;
+  }
+
   addHuman(conn, msg) {
     const id = String(msg.playerId || ('p_' + crypto.randomBytes(4).toString('hex')));
     const existing = this.racers.get(id);
@@ -154,7 +177,7 @@ class RaceRoom {
     if (slot < 0 || slot > 7 || usedSlots.has(slot)) { slot = 0; while (usedSlots.has(slot)) slot++; }
     const { startS, lane } = gridSlot(slot);
     const r = this.newRacer({ id, name: (msg.name || 'Racer').toString().slice(0, 20), color: parseInt(String(msg.color || '#ff8c1a').replace('#', ''), 16) || 0xff8c1a, isBot: false, startS, lane, slot });
-    r.conn = conn; r.connected = true; r.input = { gas: false, brake: false, left: false, right: false, drift: false };
+    r.conn = conn; r.connected = true; this.setInput(r, EMPTY_INPUT);
     this.racers.set(id, r);
     if (this.humans().length >= 2 && !this.twoHumansAt) this.twoHumansAt = Date.now();
     this.broadcast({ type: 'lobby', humans: this.humans().length, racers: this.roster() });
@@ -174,7 +197,7 @@ class RaceRoom {
       finished: false, finishTime: Infinity, place: 0, speedF: 0,
       fx: { boostEnd: -1, shieldEnd: -1, handlingEnd: -1 },
       penalty: 0, skill: def.skill || 28, phase: def.phase || 0,
-      lastRampHit: -10, connected: !!def.isBot,
+      lastRampHit: -10, connected: !!def.isBot, inputAgeTicks: 0,
     };
   }
 
@@ -259,7 +282,8 @@ class RaceRoom {
   }
 
   stepHuman(r) {
-    const inp = r.input || {};
+    r.inputAgeTicks = (r.inputAgeTicks || 0) + 1;
+    const inp = r.inputAgeTicks > INPUT_STALE_TICKS ? EMPTY_INPUT : (r.input || EMPTY_INPUT);
     const t = this.track, now = this.simTime;
     const boosting = now < r.fx.boostEnd, shielded = now < r.fx.shieldEnd, grippy = now < r.fx.handlingEnd;
     let fx = Math.sin(r.yaw), fz = Math.cos(r.yaw);
@@ -403,6 +427,7 @@ class RaceRoom {
         id: r.id, name: r.name, color: r.color, isBot: r.isBot, connected: r.isBot || r.connected,
         x: +r.x.toFixed(2), z: +r.z.toFixed(2), y: +r.y.toFixed(2),
         yaw: +r.yaw.toFixed(3), speedF: +r.speedF.toFixed(1),
+        vx: +r.vx.toFixed(2), vz: +r.vz.toFixed(2),
         progress: +r.progress.toFixed(1), place: r.place,
         finished: r.finished, finishTime: r.finished ? +r.finishTime.toFixed(3) : null,
         fx: {
@@ -466,9 +491,7 @@ function attachRaceServer(httpServer, opts = {}) {
       }
       if (!room || !me) return;
       if (msg.type === 'input') {
-        me.input = {
-          gas: !!msg.gas, brake: !!msg.brake, left: !!msg.left, right: !!msg.right, drift: !!msg.drift,
-        };
+        room.setInput(me, msg);
       } else if (msg.type === 'reset') {
         room.applyReset(me);
       }
@@ -478,7 +501,7 @@ function attachRaceServer(httpServer, opts = {}) {
         me.connected = false;
         // Clear stale inputs so the car coasts to a stop instead of driving on blind;
         // the racer keeps its slot/progress and can rejoin with the same playerId.
-        me.input = { gas: false, brake: false, left: false, right: false, drift: false };
+        room.setInput(me, EMPTY_INPUT);
       }
     };
   });

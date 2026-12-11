@@ -3,7 +3,7 @@
  *  guest -> ticket -> poll -> lobby -> results -> profile/history. Run: node server/test.js */
 'use strict';
 const { createServer } = require('./server');
-const { RaceRoom, createTrack } = require('./race-server');
+const { RaceRoom, createTrack, WSConn } = require('./race-server');
 
 async function main() {
   const store = { players: {}, races: [], history: {} };
@@ -102,7 +102,7 @@ async function main() {
       let captured = null;
       const room = new RaceRoom(track, 'race_unit', { mode: 'sprint', laps: 1, onResults: (id, res) => { captured = res; } });
       const me = room.addHuman({ send: () => {}, close: () => {} }, { playerId: pid, name: 'Tester', color: '#ff2e4d', slot: 0 });
-      me.input = { gas: true, brake: false, left: false, right: false, drift: false };
+      room.setInput(me, { gas: true, brake: false, left: false, right: false, drift: false });
       let now = Date.now(); room.firstJoinAt = now - 6000;
       const wrapPi = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
       let lastProg = me.progress, stallSteps = 0;
@@ -113,9 +113,12 @@ async function main() {
           const tan = track.tangents[idx], n = track.normalOf(tan), c = track.samples[idx];
           const lat = (me.x - c.x) * n.x + (me.z - c.z) * n.z;
           const err = wrapPi(track.yawOf(tan) + Math.max(-0.5, Math.min(0.5, lat * 0.055)) - me.yaw);
-          me.input.left = err > 0.05; me.input.right = err < -0.05;
-          me.input.gas = Math.abs(err) < 0.7;
-          me.input.brake = Math.abs(err) > 0.55 && me.speedF > 15;
+          room.setInput(me, {
+            left: err > 0.05, right: err < -0.05,
+            gas: Math.abs(err) < 0.7,
+            brake: Math.abs(err) > 0.55 && me.speedF > 15,
+            drift: false,
+          });
           if (Math.abs(me.progress - lastProg) < 0.01) { if (++stallSteps > 180) { room.applyReset(me); stallSteps = 0; } } else stallSteps = 0;
           lastProg = me.progress;
         }
@@ -134,6 +137,35 @@ async function main() {
         'API stores SERVER placements, ignoring client claims (verified)');
       const metrics = await call('GET', '/api/v1/metrics');
       assert(metrics.status === 200 && metrics.json.service === 'frf-race-api' && typeof metrics.json.uptimeSec === 'number', 'metrics endpoint responds');
+    }
+
+    // --- Latency hardening: stale inputs expire; oversized WS frames refused ---
+    {
+      const mkRoom = () => {
+        const room = new RaceRoom(createTrack(), 'race_stale', { mode: 'sprint', laps: 1 });
+        const r = room.addHuman({ send: () => {}, close: () => {} }, { playerId: pid, name: 'Stale', color: '#ffffff', slot: 0 });
+        room.firstJoinAt = Date.now() - 6000; // solo room starts counting down immediately
+        let now = Date.now();
+        for (let i = 0; i < 400 && room.phase !== 'racing'; i++) { now += 33; room.step(now); }
+        assert(room.phase === 'racing', 'stale-input fixture reached racing');
+        return { room, r, tick: (n, input) => { for (let i = 0; i < n; i++) { if (input) room.setInput(r, input); now += 33; room.step(now); } } };
+      };
+      const GAS = { gas: true, brake: false, left: false, right: false, drift: false };
+      const fresh = mkRoom();
+      fresh.tick(30, GAS); // refreshed every tick, like a healthy client
+      const stale = mkRoom();
+      stale.tick(1, GAS); stale.tick(89, null); // one input, then silence (stalled client)
+      assert(fresh.r.speedF > 8, 'continuously-refreshed input accelerates the car');
+      assert(stale.r.inputAgeTicks > 22, 'unrefreshed input ages past the stale threshold');
+      assert(stale.r.speedF < fresh.r.speedF * 0.6, 'stale gas is ignored — car coasts down instead of driving blind');
+      stale.room.setInput(stale.r, GAS);
+      assert(stale.r.inputAgeTicks === 0, 'fresh input resets the staleness budget');
+
+      const fakeSocket = { ended: false, destroyed: false, on: () => {}, write: () => {}, end: function () { this.ended = true; } };
+      const conn = new WSConn(fakeSocket);
+      let serverClosed = false; conn.onclose = () => { serverClosed = true; };
+      conn.feed(Buffer.from([0x81, 126, 0x4e, 0x20])); // text frame declaring 20000 bytes (> 16 KiB cap)
+      assert(serverClosed && fakeSocket.ended, 'oversized WS frame refused (payload cap)');
     }
 
     // --- WebSocket race: two clients join, server simulates, both see each other ---
@@ -183,6 +215,23 @@ async function main() {
     const soloState = solo.states[solo.states.length - 1];
     assert(soloState && soloState.racers.length === 6 && soloState.racers.filter(r => r.isBot).length === 5, 'solo field = 1 human + 5 bots');
     solo.ws.close();
+
+    // --- Simulated latency: inputs delayed 250 ms still drive (no false staleness) ---
+    const laggy = await wsJoin({ type: 'join', raceId: 'race_lag_ws', playerId: pid, name: 'Laggy', color: '#22d3ee', mode: 'sprint', laps: 1 });
+    const lagTimer = setInterval(() => {
+      setTimeout(() => { if (laggy.ws.readyState === 1) laggy.ws.send(JSON.stringify({ type: 'input', gas: true, left: false, right: false, brake: false, drift: false })); }, 250);
+    }, 100);
+    let lagMoved = false;
+    const lagStart = Date.now();
+    while (Date.now() - lagStart < 20000 && !lagMoved) {
+      await new Promise(r => setTimeout(r, 300));
+      const st = laggy.states[laggy.states.length - 1];
+      const me = st && st.phase === 'racing' ? st.racers.find(r => r.id === pid) : null;
+      if (me && me.progress > 20 && Number.isFinite(me.vx)) lagMoved = true;
+    }
+    clearInterval(lagTimer);
+    assert(lagMoved, 'car progresses with 250 ms-delayed inputs; snapshots carry velocity for dead reckoning');
+    laggy.ws.close();
 
     const home = await fetch(base + '/');
     const html = await home.text();
