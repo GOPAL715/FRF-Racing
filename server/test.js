@@ -372,6 +372,22 @@ async function main() {
     const alice = await wsJoin({ type: 'join', raceId: mB.raceId, playerId: gB.json.playerId, token: gB.json.token, name: 'Bee', color: '#2e7bff', mode: 'circuit', laps: 3, slot: 0 });
     const bob = await wsJoin({ type: 'join', raceId: mB.raceId, playerId: gC.json.playerId, token: gC.json.token, name: 'Cee', color: '#2ee66b', mode: 'circuit', laps: 3, slot: 1 });
     assert(alice.welcome && bob.welcome, 'both WS clients welcomed into the race room');
+
+    // --- Quick-chat: preset indices relayed room-wide; invalid dropped ---
+    {
+      const aliceChats = [], bobChats = [];
+      alice.ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.type === 'chat') aliceChats.push(m); });
+      bob.ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.type === 'chat') bobChats.push(m); });
+      alice.ws.send(JSON.stringify({ type: 'chat', preset: 2 }));
+      await new Promise(r => setTimeout(r, 800));
+      assert(bobChats.some(m => m.preset === 2 && m.name === 'Bee'), 'quick-chat preset relayed to roommate');
+      assert(aliceChats.some(m => m.preset === 2), 'quick-chat echoed to sender');
+      const beforeChats = bobChats.length;
+      alice.ws.send(JSON.stringify({ type: 'chat', preset: 99 }));
+      alice.ws.send(JSON.stringify({ type: 'chat', preset: 'hi' }));
+      await new Promise(r => setTimeout(r, 800));
+      assert(bobChats.length === beforeChats, 'invalid quick-chat presets dropped by server');
+    }
     const drive = setInterval(() => {
       for (const c of [alice, bob]) if (c.ws.readyState === 1) c.ws.send(JSON.stringify({ type: 'input', gas: true, left: false, right: false, brake: false, drift: false }));
     }, 100);
