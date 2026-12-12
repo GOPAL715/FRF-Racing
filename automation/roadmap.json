@@ -417,8 +417,9 @@
     {
       "id": "gamepad-support",
       "title": "Gamepad support (Web Gamepad API: sticks/triggers/buttons, offline + online)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "key-rebinding",

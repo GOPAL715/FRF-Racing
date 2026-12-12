@@ -649,7 +649,42 @@ function resetGrid() {
 }
 
 /* ============================== Input ============================== */
-const keys = { gas: false, brake: false, left: false, right: false, drift: false };
+const keys = { gas: false, brake: false, left: false, right: false, drift: false }; // effective input (kb OR gamepad), refreshed per frame
+const kb = { gas: false, brake: false, left: false, right: false, drift: false }; // keyboard/touch/autopilot source state
+const pad = { gas: false, brake: false, left: false, right: false, drift: false, connected: false };
+const padPrevButtons = [];
+/** Poll the first connected gamepad (standard mapping): left stick steers,
+ *  RT/A gas, LT/B brake, RB drift; edge-triggered Y camera, X reset,
+ *  Start pause, Back mute. Merges into `keys` (kb remains the source). */
+function pollGamepad() {
+  let gp = null;
+  try {
+    const list = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const g of list) if (g && g.connected) { gp = g; break; }
+  } catch (e) { /* gamepad API optional */ }
+  pad.connected = !!gp;
+  if (!gp) {
+    pad.gas = pad.brake = pad.left = pad.right = pad.drift = false;
+  } else {
+    const ax = gp.axes[0] || 0, ax2 = gp.axes[2] || 0;
+    const steer = Math.abs(ax) > Math.abs(ax2) ? ax : ax2;
+    pad.left = steer < -0.25; pad.right = steer > 0.25;
+    const rt = gp.buttons[7] ? gp.buttons[7].value : 0, lt = gp.buttons[6] ? gp.buttons[6].value : 0;
+    pad.gas = rt > 0.2 || !!(gp.buttons[0] && gp.buttons[0].pressed);
+    pad.brake = lt > 0.2 || !!(gp.buttons[1] && gp.buttons[1].pressed);
+    pad.drift = !!(gp.buttons[5] && gp.buttons[5].pressed);
+    const edge = i => !!(gp.buttons[i] && gp.buttons[i].pressed) && !padPrevButtons[i];
+    if (edge(3) && (state.raceState === 'racing' || state.raceState === 'countdown')) { camMode = (camMode + 1) % 3; showBanner(['CHASE CAM', 'FAR CAM', 'LOW CAM'][camMode], 900); }
+    if (edge(2) && state.raceState === 'racing') resetToCheckpoint();
+    if (edge(9)) { if (state.raceState === 'racing') pauseGame(); else if (state.raceState === 'paused') resumeGame(); }
+    if (edge(8)) toggleMute();
+    gp.buttons.forEach((b, i) => { padPrevButtons[i] = !!b.pressed; });
+  }
+  for (const f of ['gas', 'brake', 'left', 'right', 'drift']) {
+    const v = kb[f] || pad[f];
+    if (keys[f] !== v) { keys[f] = v; inputDirty = true; }
+  }
+}
 let inputDirty = true; // send inputs immediately on change when online, else at ~20 Hz
 const KEYMAP = {
   KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake',
@@ -667,7 +702,7 @@ addEventListener('keydown', ev => {
       showBanner('👀 Following ' + (next.id === serverId ? 'You' : next.name), 1200);
     }
   }
-  if (KEYMAP[ev.code]) { keys[KEYMAP[ev.code]] = true; inputDirty = true; ev.preventDefault(); }
+  if (KEYMAP[ev.code]) { kb[KEYMAP[ev.code]] = true; inputDirty = true; ev.preventDefault(); }
   if (ev.code === 'KeyR' && state.raceState === 'racing') resetToCheckpoint();
   if (ev.code === 'KeyC' && (state.raceState === 'racing' || state.raceState === 'countdown')) { camMode = (camMode + 1) % 3; showBanner(['CHASE CAM', 'FAR CAM', 'LOW CAM'][camMode], 900); }
   if (ev.code === 'KeyM') toggleMute();
@@ -676,11 +711,11 @@ addEventListener('keydown', ev => {
     else if (state.raceState === 'paused') resumeGame();
   }
 });
-addEventListener('keyup', ev => { if (KEYMAP[ev.code]) { keys[KEYMAP[ev.code]] = false; inputDirty = true; } });
+addEventListener('keyup', ev => { if (KEYMAP[ev.code]) { kb[KEYMAP[ev.code]] = false; inputDirty = true; } });
 document.querySelectorAll('.tbtn').forEach(btn => {
   const k = btn.dataset.key;
-  const on = ev => { ev.preventDefault(); keys[k] = true; btn.classList.add('held'); };
-  const off = ev => { ev.preventDefault(); keys[k] = false; btn.classList.remove('held'); };
+  const on = ev => { ev.preventDefault(); kb[k] = true; btn.classList.add('held'); };
+  const off = ev => { ev.preventDefault(); kb[k] = false; btn.classList.remove('held'); };
   btn.addEventListener('pointerdown', on);
   btn.addEventListener('pointerup', off);
   btn.addEventListener('pointerleave', off);
@@ -1234,9 +1269,9 @@ function applyAutoDrive() {
   const p = player.mesh.position;
   const lat = (p.x - c.x) * n.x + (p.z - c.z) * n.z;
   const err = wrapDelta(yawOf(tan) + clamp(lat * 0.055, -0.5, 0.5) - player.yaw, Math.PI * 2);
-  keys.left = err > 0.05; keys.right = err < -0.05;
-  keys.gas = Math.abs(err) < 0.7;
-  keys.brake = Math.abs(err) > 0.55 && Math.abs(player.speedF || 0) > 15;
+  kb.left = err > 0.05; kb.right = err < -0.05;
+  kb.gas = Math.abs(err) < 0.7;
+  kb.brake = Math.abs(err) > 0.55 && Math.abs(player.speedF || 0) > 15;
 }
 
 function recordGhostRun(dt) {
@@ -2266,6 +2301,7 @@ function animate() {
   if (!quality.manual && quality.fpsEma < 45 && quality.level < PIXEL_RATIOS.length - 1 && performance.now() - quality.lastAdjust > 2500) {
     quality.level++; quality.lastAdjust = performance.now(); applyQuality();
   }
+  pollGamepad(); // merge gamepad into effective keys before any physics reads them
 
   if (state.raceState === 'countdown') {
     state.countdownT -= dt;
@@ -2369,7 +2405,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen,
+      state: state.raceState, trackLen, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
