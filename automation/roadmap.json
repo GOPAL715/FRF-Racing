@@ -214,10 +214,11 @@
     {
       "id": "request-logging",
       "title": "Structured JSON request logging with request ids",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "ws-backpressure",
