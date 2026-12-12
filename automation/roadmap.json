@@ -152,6 +152,19 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "spectator-ui",
+      "title": "Spectator UI: list live rooms (GET /rooms) and watch via spectate join",
+      "status": "done",
+      "notes": "Server lists registry rooms (auth required); menu Watch races picker joins direct WS with spectate:true (works via relay too), client shows banner + hidden own car. Verify in browser smoke (join own live race as spectator).",
+      "doneAt": "2026-12-12"
+    },
+    {
+      "id": "spectator-ui",
+      "title": "Spectator UI flow: GET /rooms picker + watch live race from the menu",
+      "status": "todo",
+      "notes": "Menu Watch races lists registry rooms; click joins via WS spectate (same-origin or ticket host, relay-compatible). Also: abandoned racing rooms (no humans/spectators for 60s) are now torn down instead of simulating forever."
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",

@@ -501,13 +501,14 @@ function attachRaceServer(httpServer, opts = {}) {
       if (!rm || !pkt) return;
       if (pkt.kind === 'join') {
         const rc = relayConnFor(raceId, pkt.connId);
-        const r = rm.addHuman(rc, pkt.msg || {});
-        if (!r && pkt.msg && pkt.msg.spectate) {
+        const existingRacer = pkt.msg && pkt.msg.playerId ? rm.racers.get(String(pkt.msg.playerId)) : null;
+        if (pkt.msg && pkt.msg.spectate && !(existingRacer && existingRacer.connected)) {
           rm.addSpectator(rc, pkt.connId);
           rc.send({ type: 'welcome', spectator: true, id: null, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
           if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
           return;
         }
+        const r = rm.addHuman(rc, pkt.msg || {});
         if (!r) { rc.send({ type: 'error', error: 'room full' }); rc.close(); return; }
         rc.send({ type: 'welcome', id: r.id, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
         if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
@@ -640,13 +641,16 @@ function attachRaceServer(httpServer, opts = {}) {
           }
           if (relay) ensureOwnerRelay(raceId).catch(err => console.error('[race-server] relay subscribe failed:', err.message));
         }
-        me = room.addHuman(conn, msg);
-        if (!me && msg.spectate) {
+        // Explicit spectate joins spectate (unless reclaiming a *connected*
+        // racer slot); otherwise normal admission (8-human cap).
+        const existingRacer = msg.playerId ? room.racers.get(String(msg.playerId)) : null;
+        if (msg.spectate && !(existingRacer && existingRacer.connected)) {
           room.addSpectator(conn, conn);
           conn.send({ type: 'welcome', spectator: true, id: null, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
           if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
           return;
         }
+        me = room.addHuman(conn, msg);
         if (!me) { conn.send({ type: 'error', error: 'room full' }); conn.close(); return; }
         conn.send({ type: 'welcome', id: me.id, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
         if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
@@ -700,8 +704,11 @@ function attachRaceServer(httpServer, opts = {}) {
     const now = Date.now();
     for (const [id, room] of [...rooms.entries()]) {
       room.step(now);
-      const anyConn = room.humans().some(r => r.connected);
-      if ((room.phase === 'finished' && !anyConn) || (room.phase === 'waiting' && !anyConn && now - room.firstJoinAt > 60000)) {
+      const anyConn = room.humans().some(r => r.connected) || room.spectators.size > 0;
+      if (!anyConn && !room._noConnSince) room._noConnSince = now;
+      else if (anyConn) room._noConnSince = 0;
+      const abandoned = !anyConn && room._noConnSince && now - room._noConnSince > 60000;
+      if ((room.phase === 'finished' && !anyConn) || (room.phase === 'waiting' && !anyConn && now - room.firstJoinAt > 60000) || abandoned) {
         rooms.delete(id);
         if (relay) {
           Promise.resolve(relay.publish(stateChannel(id), { connId: null, msg: { type: 'closed' } })).catch(() => {});

@@ -450,6 +450,19 @@ function createServer(opts = {}) {
           return sendJson(res, 200, { trackId, entries });
         }
 
+        // GET /api/v1/rooms — live race rooms from the shared registry (spectator picker)
+        if (p === '/api/v1/rooms') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const rooms = await backend.listRooms().catch(() => []);
+          return sendJson(res, 200, {
+            rooms: rooms.map(r => ({
+              raceId: r.raceId, trackId: r.trackId || null, mode: r.mode || null,
+              laps: r.laps || null, instanceId: r.instanceId || null, createdAt: r.createdAt || null,
+            })),
+          });
+        }
+
         if (p === '/api/v1/health') return sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: TICK_RATE, instanceId, region: instanceRegion });
 
         // GET /api/v1/ready — readiness probe for load balancers (store + queue)

@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1479,6 +1479,34 @@ async function showLeaderboard() {
   }
 }
 
+async function showWatchList() {
+  const box = el.watchBox;
+  box.classList.toggle('hidden');
+  if (box.classList.contains('hidden')) return;
+  try {
+    const data = await apiFetch('/api/v1/rooms');
+    box.innerHTML = '<b>👀 Live races — click to watch</b><br>' + (data.rooms && data.rooms.length
+      ? data.rooms.map(r => '<div class="watch-row" data-race="' + escapeHtml(r.raceId) + '">🏁 ' + escapeHtml(r.trackId || '?') + ' · ' + escapeHtml(r.mode || '?') + ' · ' + (r.laps || '?') + ' laps</div>').join('')
+      : 'No live races right now.');
+  } catch (e) {
+    box.innerHTML = '<b>👀 Live races</b><br>Unavailable (API offline or sign in first).';
+  }
+}
+
+async function joinSpectate(raceId) {
+  const playerId = localStorage.getItem('frf_playerId');
+  if (!playerId || !localStorage.getItem('frf_token')) {
+    showBanner('Sign in by starting any race first', 1800);
+    return;
+  }
+  intentionalClose = false;
+  state.session = { raceId, playerId, lobbyId: null, laps: null, trackId: null, wsUrl: null, tickRate: 30, slot: 0 };
+  state._spectator = true; // sendJoin includes spectate:true; welcome confirms/denies
+  const ok = await connectRaceWS();
+  if (!ok) { state._spectator = false; showBanner('⚠ Could not join that race', 1800); return; }
+  startRace();
+}
+
 async function showHistory() {
   const box = $('historyBox');
   box.classList.toggle('hidden');
@@ -1553,7 +1581,7 @@ function raceWSUrl() {
 }
 function sendJoin(inst) {
   inst.send(JSON.stringify({
-    type: 'join', raceId: state.session.raceId, playerId: state.session.playerId, token: localStorage.getItem('frf_token') || '',
+    type: 'join', raceId: state.session.raceId, playerId: state.session.playerId, token: localStorage.getItem('frf_token') || '', spectate: !!state._spectator,
     name: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'),
     mode: state.mode, laps: getLaps(), trackId: state.trackId, slot: state.session.slot ?? 0,
   }));
@@ -1579,7 +1607,7 @@ function attachWSHandlers(inst, mode, done) {
         }
         return;
       }
-      if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; if (m.phase === 'racing') state._midRaceJoin = true; if (m.spectator) { state._spectator = true; showBanner('👀 SPECTATING', 1800); } done && done(true); }
+      if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; if (m.phase === 'racing') state._midRaceJoin = true; state._spectator = !!m.spectator; if (m.spectator) showBanner('👀 SPECTATING', 1800); done && done(true); }
     } else if (m.type === 'starting') {
       state.online = true; pendingOnlineRace = true; done && done(true);
     } else if (m.type === 'state') {
@@ -1867,6 +1895,11 @@ function wireMenu() {
   $('helpBtn').addEventListener('click', () => $('helpPanel').classList.toggle('hidden'));
   $('historyBtn').addEventListener('click', showHistory);
   $('boardBtn').addEventListener('click', showLeaderboard);
+  $('watchBtn').addEventListener('click', showWatchList);
+  el.watchBox.addEventListener('click', ev => {
+    const row = ev.target.closest('.watch-row');
+    if (row) joinSpectate(row.dataset.race);
+  });
   $('resumeBtn').addEventListener('click', resumeGame);
   $('restartBtn').addEventListener('click', () => relaunchRace());
   $('quitBtn').addEventListener('click', quitToMenu);
@@ -1975,7 +2008,7 @@ try {
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
       state: state.raceState, trackLen,
-      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
+      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
       perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },

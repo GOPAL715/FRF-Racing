@@ -273,6 +273,10 @@ async function main() {
     const late = await wsJoin({ type: 'join', raceId: mB.raceId, playerId: gD.json.playerId, token: gD.json.token, name: 'Dee', color: '#b44dff', mode: 'circuit', laps: 3, slot: 2 });
     assert(late.welcome && late.welcome.phase === 'racing', 'late joiner welcomed mid-race (phase=racing)');
     late.ws.close();
+    const roomsList = await call('GET', '/api/v1/rooms', undefined, tok);
+    assert(roomsList.status === 200 && roomsList.json.rooms.some(r => r.raceId === mB.raceId), 'rooms endpoint lists the live race (spectator picker source)');
+    const roomsNoTok = await call('GET', '/api/v1/rooms');
+    assert(roomsNoTok.status === 401, 'rooms endpoint requires a token (401)');
     alice.ws.close(); bob.ws.close();
 
     // --- Solo WS: one human alone -> bots fill after the wait window ---
