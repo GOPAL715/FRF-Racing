@@ -82,6 +82,11 @@ const memStore = {
     return true;
   },
   async raceCount() { return mem.races.length; },
+  async racesByTrack() {
+    const out = {};
+    for (const r of mem.races) { const k = r.trackId || 'unknown'; out[k] = (out[k] || 0) + 1; }
+    return out;
+  },
   async pushHistory(pid, rec) {
     if (!mem.history.has(pid)) mem.history.set(pid, []);
     mem.history.get(pid).unshift(rec);
@@ -155,6 +160,12 @@ const redisStore = {
     return true;
   },
   async raceCount() { return Number(await redisCmd('LLEN', 'frf:races')); },
+  async racesByTrack() {
+    const all = ((await redisCmd('LRANGE', 'frf:races', 0, -1)) || []).map(x => JSON.parse(x));
+    const out = {};
+    for (const r of all) { const k = r.trackId || 'unknown'; out[k] = (out[k] || 0) + 1; }
+    return out;
+  },
   async pushHistory(pid, rec) { await redisCmd('LPUSH', 'frf:history:' + pid, JSON.stringify(rec)); },
   async getHistory(pid) { return ((await redisCmd('LRANGE', 'frf:history:' + pid, 0, -1)) || []).map(x => JSON.parse(x)); },
   async getLeaderboard(trackId, limit = 10, offset = 0) {

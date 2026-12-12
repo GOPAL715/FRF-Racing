@@ -191,14 +191,19 @@ function createServer(opts = {}) {
     ]);
     const registered = await backend.listRooms().catch(() => []);
     const roomsByInstance = {};
-    for (const r of registered) { const k = r.instanceId || 'unknown'; roomsByInstance[k] = (roomsByInstance[k] || 0) + 1; }
+    const roomsByTrack = {};
+    for (const r of registered) {
+      const k = r.instanceId || 'unknown'; roomsByInstance[k] = (roomsByInstance[k] || 0) + 1;
+      const tk = r.trackId || 'unknown'; roomsByTrack[tk] = (roomsByTrack[tk] || 0) + 1;
+    }
+    const racesByTrack = await store.racesByTrack().catch(() => ({}));
     return {
       service: 'frf-race-api', tickRate: TICK_RATE, instanceId, region: instanceRegion,
       uptimeSec: Math.round(process.uptime()),
       players, racesRecorded,
       ticketsQueued: queued.length,
       raceRooms: rooms.length, humansOnline,
-      registeredRooms: registered.length, roomsByInstance,
+      registeredRooms: registered.length, roomsByInstance, roomsByTrack, racesByTrack,
       // Autoscaling signals: scale out when tickets queue or utilization
       // stays high; scale in only after drain (SIGTERM closes cleanly).
       maxHumansPerInstance,
@@ -227,6 +232,16 @@ function createServer(opts = {}) {
     ];
     for (const [inst, n] of Object.entries(m.roomsByInstance)) {
       lines.push(`frf_rooms_by_instance{instance="${promLabel(inst)}",region="${promLabel(m.region)}"} ${n}`);
+    }
+    lines.push('# HELP frf_rooms_by_track Registered rooms by track (all instances reporting here)');
+    lines.push('# TYPE frf_rooms_by_track gauge');
+    for (const [track, n] of Object.entries(m.roomsByTrack || {})) {
+      lines.push(`frf_rooms_by_track{instance="${promLabel(m.instanceId)}",region="${promLabel(m.region)}",track="${promLabel(track)}"} ${n}`);
+    }
+    lines.push('# HELP frf_races_by_track Races recorded by track');
+    lines.push('# TYPE frf_races_by_track gauge');
+    for (const [track, n] of Object.entries(m.racesByTrack || {})) {
+      lines.push(`frf_races_by_track{instance="${promLabel(m.instanceId)}",region="${promLabel(m.region)}",track="${promLabel(track)}"} ${n}`);
     }
     return lines.join('\n') + '\n';
   }

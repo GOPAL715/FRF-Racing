@@ -228,6 +228,8 @@ async function main() {
       const promRes = await fetch(base + '/api/v1/metrics/prometheus');
       const promText = await promRes.text();
       assert(promRes.status === 200 && (promRes.headers.get('content-type') || '').includes('text/plain') && promText.includes('frf_players{instance="') && promText.includes('# TYPE frf_rooms_by_instance gauge') && promText.includes('frf_tick_ms{'), 'prometheus metrics exposed (text exposition)');
+      assert(promText.includes('# HELP frf_rooms_by_track') && promText.includes('# HELP frf_races_by_track'), 'prometheus exposes by-track series');
+      assert(metrics.json.racesByTrack && typeof metrics.json.racesByTrack === 'object' && metrics.json.roomsByTrack && typeof metrics.json.roomsByTrack === 'object', 'metrics JSON includes by-track counts');
       const ready = await call('GET', '/api/v1/ready');
       assert(ready.status === 200 && ready.json.ok === true && ready.json.checks.store === true && ready.json.checks.matchmaking === true, 'readiness probe ok (store + matchmaking)');
       const origLog = console.log; const capturedLogs = [];

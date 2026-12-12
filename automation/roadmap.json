@@ -359,10 +359,11 @@
     {
       "id": "metrics-by-track",
       "title": "Metrics by track/mode (frf_rooms_by_track, races by track) + dashboard panels",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "jwt-key-rotation",
