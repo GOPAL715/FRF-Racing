@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1605,6 +1605,30 @@ function saveLocalHistory(record) {
   } catch (e) {}
 }
 
+async function authWithPassword(mode) {
+  const email = el.loginEmail.value.trim();
+  const password = el.loginPass.value;
+  if (!email || !password) { showBanner('Enter email + password', 1400); return; }
+  try {
+    const body = mode === 'register'
+      ? { email, password, displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0') }
+      : { email, password };
+    const auth = await apiFetch('/api/v1/auth/' + mode, { method: 'POST', body: JSON.stringify(body) });
+    localStorage.setItem('frf_playerId', auth.playerId);
+    if (auth.token) localStorage.setItem('frf_token', auth.token);
+    el.loginPass.value = '';
+    if (auth.profile && auth.profile.displayName) {
+      state.playerName = auth.profile.displayName;
+      $('nameInput').value = state.playerName;
+    }
+    currentDefs = defaultDefs(); renderLobby(currentDefs);
+    refreshProfile().catch(() => {});
+    showBanner(mode === 'register' ? '✔ Account created' : '✔ Signed in', 1600);
+  } catch (e) {
+    showBanner(mode === 'register' ? '⚠ Register failed (email taken or weak password)' : '⚠ Sign-in failed (check email/password)', 2000);
+  }
+}
+
 async function refreshProfile() {
   const box = el.profileBox;
   if (!box) return;
@@ -2109,6 +2133,8 @@ function wireMenu() {
     if (ev.target.id === 'boardNext' && boardCount >= BOARD_PAGE_SIZE) { boardPage++; loadBoardPage().catch(() => {}); }
   });
   $('watchBtn').addEventListener('click', showWatchList);
+  $('loginBtn').addEventListener('click', () => authWithPassword('login'));
+  $('registerBtn').addEventListener('click', () => authWithPassword('register'));
   $('settingsBtn').addEventListener('click', () => { syncSettingsUI(); el.settingsMenu.classList.remove('hidden'); });
   $('settingsClose').addEventListener('click', () => el.settingsMenu.classList.add('hidden'));
   $('qualitySelect').addEventListener('change', ev => { settings.quality = ev.target.value; applyQualitySetting(); saveSettings(); });
