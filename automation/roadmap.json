@@ -255,8 +255,9 @@
     {
       "id": "architecture-diagram",
       "title": "Architecture SVG diagram in README",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "offline-ghost",

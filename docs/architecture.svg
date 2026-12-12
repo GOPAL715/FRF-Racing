@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" font-family="Segoe UI, system-ui, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8fa3d9"/>
+    </marker>
+    <style>
+      .box { fill:#16213c; stroke:#41548c; stroke-width:1.5; rx:12; }
+      .title { fill:#eef2ff; font-size:17px; font-weight:700; }
+      .sub { fill:#9fb4ef; font-size:12px; }
+      .lbl { fill:#c4d2f7; font-size:12px; }
+      .arr { stroke:#8fa3d9; stroke-width:1.8; fill:none; marker-end:url(#arr); }
+    </style>
+  </defs>
+
+  <!-- Browser client -->
+  <rect class="box" x="30" y="150" width="230" height="150" rx="12"/>
+  <text class="title" x="145" y="185" text-anchor="middle">Browser Client</text>
+  <text class="sub" x="145" y="207" text-anchor="middle">game.js · three.js</text>
+  <text class="sub" x="145" y="226" text-anchor="middle">predict own car · interpolate remotes</text>
+  <text class="sub" x="145" y="245" text-anchor="middle">dead reckoning · adaptive quality</text>
+  <text class="sub" x="145" y="272" text-anchor="middle">same car for everyone — pick a color</text>
+
+  <!-- API server -->
+  <rect class="box" x="360" y="40" width="240" height="130" rx="12"/>
+  <text class="title" x="480" y="75" text-anchor="middle">API Server</text>
+  <text class="sub" x="480" y="97" text-anchor="middle">server.js · guest auth (JWT/opaque)</text>
+  <text class="sub" x="480" y="116" text-anchor="middle">matchmaking · lobbies · results</text>
+  <text class="sub" x="480" y="135" text-anchor="middle">leaderboard · metrics · ready</text>
+  <text class="sub" x="480" y="156" text-anchor="middle">per-region matcher leaders</text>
+
+  <!-- Race server -->
+  <rect class="box" x="360" y="290" width="240" height="140" rx="12"/>
+  <text class="title" x="480" y="325" text-anchor="middle">Race Server (owner)</text>
+  <text class="sub" x="480" y="347" text-anchor="middle">race-server.js · authoritative 30 Hz</text>
+  <text class="sub" x="480" y="366" text-anchor="middle">inputs in → snapshots (vx/vz) out</text>
+  <text class="sub" x="480" y="385" text-anchor="middle">stale-input expiry · admission caps</text>
+  <text class="sub" x="480" y="404" text-anchor="middle">adaptive snapshot shedding</text>
+
+  <!-- PostgreSQL -->
+  <rect class="box" x="700" y="40" width="230" height="120" rx="12"/>
+  <text class="title" x="815" y="75" text-anchor="middle">PostgreSQL</text>
+  <text class="sub" x="815" y="97" text-anchor="middle">players · races · leaderboard</text>
+  <text class="sub" x="815" y="116" text-anchor="middle">verified results (deduped)</text>
+  <text class="sub" x="815" y="135" text-anchor="middle">JSON file fallback when unset</text>
+
+  <!-- Redis -->
+  <rect class="box" x="700" y="290" width="230" height="140" rx="12"/>
+  <text class="title" x="815" y="325" text-anchor="middle">Redis</text>
+  <text class="sub" x="815" y="347" text-anchor="middle">matchmaking queue · lobbies</text>
+  <text class="sub" x="815" y="366" text-anchor="middle">room registry + ownership leases</text>
+  <text class="sub" x="815" y="385" text-anchor="middle">relay pub/sub for proxied clients</text>
+  <text class="sub" x="815" y="404" text-anchor="middle">per-region matcher leader locks</text>
+
+  <!-- Arrows -->
+  <path class="arr" d="M260,185 L360,120"/>
+  <text class="lbl" x="268" y="140">HTTPS · Bearer token</text>
+  <text class="lbl" x="268" y="156">tickets · results · profile</text>
+
+  <path class="arr" d="M260,275 L360,345"/>
+  <text class="lbl" x="262" y="322">WebSocket /race</text>
+  <text class="lbl" x="262" y="338">inputs ↑ · snapshots ↓</text>
+
+  <path class="arr" d="M600,100 L700,100"/>
+  <text class="lbl" x="618" y="90">SQL</text>
+
+  <path class="arr" d="M600,360 L700,360"/>
+  <text class="lbl" x="606" y="350">pub/sub relay</text>
+
+  <path class="arr" d="M815,290 L815,160"/>
+  <text class="lbl" x="798" y="230">shared state</text>
+  <text class="lbl" x="798" y="246">instances scale out</text>
+
+  <path class="arr" d="M600,395 L700,130" stroke-dasharray="5,4"/>
+  <text class="lbl" x="640" y="300">auto-record verified results</text>
+</svg>
