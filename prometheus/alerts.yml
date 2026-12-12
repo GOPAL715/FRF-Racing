@@ -1,0 +1,27 @@
+groups:
+  - name: frf-race
+    rules:
+      - alert: FrfQueueBacklog
+        expr: sum(frf_tickets_queued) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FRF matchmaking queue stuck"
+          description: "Tickets have been queued for >10m. Scale out API/race instances, or check matcher/leader logs (Redis) if only one instance is running."
+      - alert: FrfHighUtilization
+        expr: max(frf_utilization) > 0.7
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FRF instance utilization high"
+          description: "An instance is above 70% of MAX_HUMANS_PER_INSTANCE for >10m. Scale out, or raise the cap if tick duration is healthy."
+      - alert: FrfTickSaturation
+        expr: max(frf_tick_ms) > 33
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "FRF race tick over budget"
+          description: "Authoritative tick batch EWMA exceeds the 33ms (30Hz) budget for >5m — the instance is CPU/lock saturated; move rooms to a fresh instance."

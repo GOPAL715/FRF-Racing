@@ -99,6 +99,14 @@ queue survives via ticket TTLs) but guest profiles and results persist
   tick duration, rooms-by-instance and race throughput, with instance+region
   template variables. All dashboard queries are cross-checked against the
   live exposition (every `frf_*` series it references is emitted)
+- Local observability stack (optional profile):
+  `docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile observability up -d`
+  adds Prometheus (:9090, config in `prometheus/prometheus.yml`, alerts in
+  `prometheus/alerts.yml` — queue backlog / high utilization / tick
+  saturation) and Grafana (:3001, `admin`/`admin` dev default — change it)
+  with the dashboard + Prometheus datasource auto-provisioned. Verified
+  end-to-end: target `up`, `frf_*` series flowing, rules group loaded,
+  dashboard served at uid `frf-race`
 - With `DATABASE_URL` + `REDIS_URL` set, multiple API instances already share
   players/results (PostgreSQL) and the matchmaking queue/lobbies (Redis,
   leader-elected matcher) — plain API traffic (auth, tickets, profiles,

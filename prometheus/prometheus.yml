@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - "/etc/prometheus/alerts.yml"
+
+scrape_configs:
+  - job_name: frf-race
+    metrics_path: /api/v1/metrics/prometheus
+    static_configs:
+      # Compose service name for the single-instance stack. When running
+      # multiple API instances, replace with one target per instance
+      # (host:port of each), e.g. api-eu:3000, api-us:3000.
+      - targets: ["api:3000"]
+        labels:
+          service: frf-race
