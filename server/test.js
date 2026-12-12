@@ -489,6 +489,11 @@ async function main() {
     assert(js304.status === 304, 'static revalidation with matching ETag returns 304');
     const jsPlain = await fetch(base + '/game.js', { headers: { 'Accept-Encoding': 'identity' } });
     assert(!jsPlain.headers.get('content-encoding'), 'no gzip when client sends identity encoding');
+    const manifestRes = await fetch(base + '/manifest.webmanifest');
+    const manifest = await manifestRes.json().catch(() => ({}));
+    assert(manifestRes.status === 200 && manifest.name === 'FRF Race' && manifest.display === 'standalone', 'webmanifest served and valid');
+    const iconRes = await fetch(base + '/icon.svg');
+    assert(iconRes.status === 200 && (iconRes.headers.get('content-type') || '').includes('image/svg+xml'), 'svg icon served');
 
     console.log('\nALL API TESTS PASSED');
   } finally {

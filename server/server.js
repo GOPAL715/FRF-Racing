@@ -500,7 +500,7 @@ function createServer(opts = {}) {
       fs.readFile(file, (err, data) => {
         if (err) { res.writeHead(404); return res.end('not found'); }
         const ext = path.extname(file).toLowerCase();
-        const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.md': 'text/plain; charset=utf-8' }[ext] || 'application/octet-stream';
+        const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml' }[ext] || 'application/octet-stream';
         // ETag revalidation (Cache-Control stays no-cache: browsers revalidate
         // every load so deploys land instantly, but unchanged files cost a
         // 304 instead of a full re-download) + gzip for larger text assets.
