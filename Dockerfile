@@ -3,7 +3,7 @@
 # without them the server runs on the JSON file + in-memory matchmaking.
 FROM node:24-alpine
 WORKDIR /app
-COPY package.json package-lock.json index.html style.css game.js privacy.html terms.html ./
+COPY package.json package-lock.json index.html style.css game.js privacy.html terms.html manifest.webmanifest icon.svg ./
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY server/ ./server/
 RUN rm -f server/data.json && mkdir -p server
