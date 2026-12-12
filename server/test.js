@@ -156,6 +156,29 @@ async function main() {
     const wLobby = await call('GET', '/api/v1/lobbies/' + wMatched.lobbyId, undefined, gw.json.token);
     assert(wLobby.json.weather === 'rain', 'lobby carries room weather');
 
+    // --- Custom tracks online: validated points via ticket -> lobby ---
+    {
+      const gc = await call('POST', '/api/v1/auth/guest', { displayName: 'Customizer', color: '#ffffff' });
+      const square = [[0, 80], [60, 30], [40, -50], [-30, -70], [-70, -10], [-40, 50]];
+      const ct = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gc.json.playerId, mode: 'circuit', trackId: 'custom', trackPoints: square, trackName: 'Square GP' }, gc.json.token);
+      assert(ct.status === 201, 'custom ticket created');
+      const ctState = await call('GET', '/api/v1/matchmaking/tickets/' + ct.json.ticketId, undefined, gc.json.token);
+      assert(ctState.json.trackId === 'custom' && Array.isArray(ctState.json.trackPoints) && ctState.json.trackPoints.length === 6, 'ticket carries validated custom points');
+      let cm = null;
+      for (let i = 0; i < 40 && !cm; i++) {
+        await new Promise(r => setTimeout(r, 250));
+        const x = await call('GET', '/api/v1/matchmaking/tickets/' + ct.json.ticketId, undefined, gc.json.token);
+        if (x.json.status === 'matched') cm = x.json;
+      }
+      assert(cm, 'custom ticket matched (solo bot-fill)');
+      const cLobby = await call('GET', '/api/v1/lobbies/' + cm.lobbyId, undefined, gc.json.token);
+      assert(cLobby.json.trackId === 'custom' && cLobby.json.trackPoints.length === 6 && cLobby.json.trackName === 'Square GP', 'lobby carries custom track points + name');
+      const badPt = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gc.json.playerId, mode: 'circuit', trackId: 'custom', trackPoints: [[0, 0], [1, 1], [2, 2]] }, gc.json.token);
+      const badPtState = await call('GET', '/api/v1/matchmaking/tickets/' + badPt.json.ticketId, undefined, gc.json.token);
+      assert(badPtState.json.trackId === 'coast', 'invalid custom points fall back to coast');
+      await call('DELETE', '/api/v1/matchmaking/tickets/' + badPt.json.ticketId, undefined, gc.json.token);
+    }
+
     const cancel = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid }, tok);
     const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId, undefined, tok);
     assert(del.status === 200, 'ticket can be cancelled');
@@ -360,6 +383,8 @@ async function main() {
       assert(stale.r.speedF < fresh.r.speedF * 0.6, 'stale gas is ignored — car coasts down instead of driving blind');
       stale.room.setInput(stale.r, GAS);
       assert(stale.r.inputAgeTicks === 0, 'fresh input resets the staleness budget');
+      const custTrack = createTrack('custom', [[0, 80], [60, 30], [40, -50], [-30, -70], [-70, -10], [-40, 50]]);
+      assert(custTrack.id === 'custom' && custTrack.trackLen > 300, 'server samples custom track (len ' + Math.round(custTrack.trackLen) + 'm)');
 
       // --- Rematch: all finished humans voting restarts the room (run :r1) ---
       {

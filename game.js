@@ -152,7 +152,6 @@ function applyAtmosphere() {
   if (sunLight) { sunLight.color.set(w.sun !== undefined ? w.sun : pal.sun); sunLight.intensity = w.sunI !== undefined ? w.sunI : pal.sunI; }
   if (hemiLight) hemiLight.intensity = w.hemiI !== undefined ? w.hemiI : pal.hemiI;
 }
-
 function buildTrack() {
   const def = getTrackDef(state.trackId) || TRACK_DEFS[0];
   trackGroup = new THREE.Group();
@@ -2022,9 +2021,15 @@ async function raceFromTicket(playerId, ticketId, setStatus) {
   state.session = {
     playerId, raceId: matched.raceId, lobbyId: matched.lobbyId,
     laps: matched.laps || null, trackId: matched.trackId || lobby.trackId || null,
+    trackPoints: lobby.trackPoints || null,
     tickRate: (matched.server && matched.server.tickRate) || 30,
     wsUrl: (matched.server && matched.server.host) || null, // race host from our ticket — pin the socket to that instance
   };
+  if (state.session.trackId === 'custom' && lobby.trackPoints) {
+    // Adopt the room's custom geometry locally so switchTrack can build it.
+    customTrackDef = { id: 'custom', name: lobby.trackName || 'Custom Track', palette: { ...TRACK_DEFS[0].palette }, points: lobby.trackPoints };
+    if (el.customTrackOpt) { el.customTrackOpt.hidden = false; el.customTrackOpt.textContent = '🛠 ' + customTrackDef.name; }
+  }
   currentDefs = lobby.racers.map(r => ({
     name: r.displayName, color: parseInt(r.color.replace('#', ''), 16),
     isPlayer: r.playerId === playerId, skill: r.skill || 27, lane: r.lane, phase: Math.random() * 6,
@@ -2083,9 +2088,10 @@ async function findRaceOnline() {
     setStatus('Searching for a race in region "' + $('regionSelect').value + '"…');
     const ticket = await apiFetch('/api/v1/matchmaking/tickets', {
       method: 'POST',
-      body: JSON.stringify({ playerId, region: $('regionSelect').value, mode: state.mode, laps: getLaps(), trackId: state.trackId, weather: state.weather, displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'), ...(state._roomCode ? { code: state._roomCode } : {}) }),
+      body: JSON.stringify({ playerId, region: $('regionSelect').value, mode: state.mode, laps: getLaps(), trackId: state.trackId, weather: state.weather, displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'), ...(state._roomCode ? { code: state._roomCode } : {}), ...(state.trackId === 'custom' && customTrackDef ? { trackPoints: customTrackDef.points, trackName: customTrackDef.name } : {}) }),
     });
     await raceFromTicket(playerId, ticket.ticketId, setStatus);
+
     btn.disabled = false;
     return true;
   } catch (e) {
@@ -2535,6 +2541,7 @@ function sendJoin(inst) {
     name: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'), weather: state.weather,
     decal: garage.decal, accent: garage.accent,
     mode: state.mode, laps: getLaps(), trackId: state.trackId, slot: state.session.slot ?? 0,
+    trackPoints: state.session.trackPoints || undefined,
   }));
 }
 
@@ -2858,6 +2865,7 @@ function wireMenu() {
     try { localStorage.setItem('frf_weather', state.weather); } catch (e) {}
     applyAtmosphere();
   });
+  if (customTrackDef && el.customTrackOpt) { el.customTrackOpt.hidden = false; el.customTrackOpt.textContent = '🛠 ' + (customTrackDef.name || 'My track'); }
   $('nameInput').addEventListener('input', ev => {
     state.playerName = ev.target.value.trim() || 'You';
     currentDefs = defaultDefs(); renderLobby(currentDefs);

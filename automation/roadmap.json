@@ -522,10 +522,11 @@
     {
       "id": "custom-track-online",
       "title": "Custom tracks online: validated points via ticket/lobby, server-side sampling, shared-room races",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "drift-king",
