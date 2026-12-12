@@ -29,6 +29,7 @@ const { createTrack } = require('./track');
 
 const TICK_HZ = 30;
 const DT = 1 / TICK_HZ;
+const MAX_HUMANS_PER_ROOM = 8; // matches the lobby field cap (server.js RACE_SIZE)
 const COUNTDOWN_S = 3.0; // matches the client's 3-2-1-GO (its timer shows GO at 3.0 s)
 // Latency hardening: a human's last input is trusted for at most this many
 // ticks (~0.73 s at 30 Hz) after receipt. Legit clients send at ~20 Hz (plus
@@ -171,6 +172,10 @@ class RaceRoom {
     const id = String(msg.playerId || ('p_' + crypto.randomBytes(4).toString('hex')));
     const existing = this.racers.get(id);
     if (existing) { existing.conn = conn; existing.connected = true; return existing; }
+    // Admission cap: lobbies hold at most 8 humans, and direct WS joins must
+    // not bypass that (grid slots are allocated per human). Reconnects of
+    // existing racers above are always allowed.
+    if (this.humans().length >= MAX_HUMANS_PER_ROOM) return null;
     // Preferred grid slot comes from the lobby order; fall back to first free slot.
     const usedSlots = new Set([...this.racers.values()].map(x => x.slot));
     let slot = Number.isInteger(msg.slot) ? msg.slot : -1;
@@ -479,6 +484,7 @@ function attachRaceServer(httpServer, opts = {}) {
       if (pkt.kind === 'join') {
         const rc = relayConnFor(raceId, pkt.connId);
         const r = rm.addHuman(rc, pkt.msg || {});
+        if (!r) { rc.send({ type: 'error', error: 'room full' }); rc.close(); return; }
         rc.send({ type: 'welcome', id: r.id, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
         if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
       } else if (pkt.kind === 'input') {
@@ -535,6 +541,8 @@ function attachRaceServer(httpServer, opts = {}) {
     }
   }
   const tickMs = Math.round(1000 / TICK_HZ);
+  const maxRooms = opts.maxRooms || 256; // admission cap per instance (DoS/limit guard)
+  let tickMsEma = 0; // EWMA of stepAllRooms duration — saturation signal for metrics
 
   httpServer.on('upgrade', (req, socket) => {
     let url;
@@ -563,6 +571,7 @@ function attachRaceServer(httpServer, opts = {}) {
         }
         const raceId = String(msg.raceId || 'room-' + crypto.randomBytes(3).toString('hex'));
         room = rooms.get(raceId);
+        if (!room && rooms.size >= maxRooms) { conn.send({ type: 'error', error: 'server full' }); conn.close(); return; }
         if (!room && relay) {
           // Not ours: claim ownership (short lease, refreshed while alive),
           // or proxy this client to the instance that owns the race.
@@ -586,6 +595,7 @@ function attachRaceServer(httpServer, opts = {}) {
           if (relay) ensureOwnerRelay(raceId).catch(err => console.error('[race-server] relay subscribe failed:', err.message));
         }
         me = room.addHuman(conn, msg);
+        if (!me) { conn.send({ type: 'error', error: 'room full' }); conn.close(); return; }
         conn.send({ type: 'welcome', id: me.id, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
         if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
         return;
@@ -661,7 +671,10 @@ function attachRaceServer(httpServer, opts = {}) {
     if (steps > 3) steps = 3;
     lastTickAt += steps * tickMs;
     if (now - lastTickAt > tickMs * 3) lastTickAt = now;
+    const tickStart = performance.now();
     for (let s = 0; s < steps; s++) stepAllRooms();
+    const tickDur = performance.now() - tickStart;
+    tickMsEma = tickMsEma === 0 ? tickDur : tickMsEma * 0.9 + tickDur * 0.1;
     // Ownership lease + registry heartbeat every ~30 s for owned rooms.
     if (relay && claimTokens.size && now - lastClaimRefreshAt > 30000) {
       lastClaimRefreshAt = now;
@@ -678,6 +691,7 @@ function attachRaceServer(httpServer, opts = {}) {
 
   return {
     rooms, track,
+    get tickMsEma() { return tickMsEma; },
     getRoomResults: raceId => resultsStore.get(raceId) || null,
     recordResults,
     close: () => {

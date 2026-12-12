@@ -75,6 +75,7 @@ function createServer(opts = {}) {
     catch (e) { console.error('[server] ignoring invalid REGION_HOSTS JSON:', e.message); regionHosts = {}; }
   }
   const maxHumansPerInstance = opts.maxHumansPerInstance || parseInt(process.env.MAX_HUMANS_PER_INSTANCE, 10) || 64;
+  const maxRoomsPerInstance = opts.maxRoomsPerInstance || parseInt(process.env.MAX_ROOMS_PER_INSTANCE, 10) || 256;
   // AUTH_SECRET set -> signed JWT guest tokens (expiry enforced, stateless);
   // unset -> opaque stored tokens (zero-config dev). See auth.js.
   const authSecret = opts.authSecret ?? process.env.AUTH_SECRET ?? '';
@@ -184,6 +185,7 @@ function createServer(opts = {}) {
       // stays high; scale in only after drain (SIGTERM closes cleanly).
       maxHumansPerInstance,
       utilization: Math.round((humansOnline / Math.max(1, maxHumansPerInstance)) * 100) / 100,
+      tickMsEma: server.raceServer ? Math.round(server.raceServer.tickMsEma * 10) / 10 : 0,
     };
   }
   const promLabel = v => String(v).replace(/[^A-Za-z0-9_-]/g, '_');
@@ -198,6 +200,7 @@ function createServer(opts = {}) {
       ...gauge('frf_humans_online', 'Humans connected to rooms on this instance', m.humansOnline),
       ...gauge('frf_registered_rooms', 'Rooms in the shared registry (all instances)', m.registeredRooms),
       ...gauge('frf_utilization', 'humansOnline / maxHumansPerInstance on this instance', m.utilization),
+      ...gauge('frf_tick_ms', 'EWMA duration of one authoritative tick batch (ms)', m.tickMsEma),
       ...gauge('frf_uptime_seconds', 'Process uptime', m.uptimeSec),
       '# HELP frf_rooms_by_instance Registered rooms by hosting instance',
       '# TYPE frf_rooms_by_instance gauge',
@@ -480,6 +483,7 @@ function createServer(opts = {}) {
     onRoomHeartbeat: (raceId, info) => backend.registerRoom(raceId, { ...info, instanceId }),
     onRoomClosed: raceId => backend.unregisterRoom(raceId),
     instanceId,
+    maxRooms: maxRoomsPerInstance,
     // Cross-instance room relay over Redis pub/sub (backend.publish exists
     // only on RedisBackend): first claimer owns the sim, others proxy.
     relay: typeof backend.publish === 'function' ? backend : null,

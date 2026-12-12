@@ -182,7 +182,7 @@ async function main() {
       assert(metrics.status === 200 && metrics.json.service === 'frf-race-api' && typeof metrics.json.uptimeSec === 'number', 'metrics endpoint responds');
       const promRes = await fetch(base + '/api/v1/metrics/prometheus');
       const promText = await promRes.text();
-      assert(promRes.status === 200 && (promRes.headers.get('content-type') || '').includes('text/plain') && promText.includes('frf_players{instance="') && promText.includes('# TYPE frf_rooms_by_instance gauge'), 'prometheus metrics exposed (text exposition)');
+      assert(promRes.status === 200 && (promRes.headers.get('content-type') || '').includes('text/plain') && promText.includes('frf_players{instance="') && promText.includes('# TYPE frf_rooms_by_instance gauge') && promText.includes('frf_tick_ms{'), 'prometheus metrics exposed (text exposition)');
       const ready = await call('GET', '/api/v1/ready');
       assert(ready.status === 200 && ready.json.ok === true && ready.json.checks.store === true && ready.json.checks.matchmaking === true, 'readiness probe ok (store + matchmaking)');
     }
@@ -289,6 +289,42 @@ async function main() {
       assert(oldProf.status === 401, 'pre-rotation token rejected after refresh (401)');
       const newProf = await call('GET', '/api/v1/players/' + pid + '/profile', undefined, rr.json.token);
       assert(newProf.status === 200, 'profile readable with rotated token');
+    }
+
+    // --- Admission limits: 8 humans per room, bounded rooms per instance ---
+    {
+      const fakeConn = { send: () => {}, close: () => {} };
+      const capRoom = new RaceRoom(createTrack(), 'race_cap', { mode: 'sprint', laps: 1 });
+      for (let i = 0; i < 8; i++) capRoom.addHuman(fakeConn, { playerId: 'cap_' + i, name: 'C' + i, slot: i });
+      const ninth = capRoom.addHuman(fakeConn, { playerId: 'cap_9', name: 'Ninth', slot: 0 });
+      assert(ninth === null && capRoom.humans().length === 8, 'room admits at most 8 humans (9th rejected)');
+      const again = capRoom.addHuman(fakeConn, { playerId: 'cap_0', name: 'C0', slot: 0 });
+      assert(again && again.id === 'cap_0', 'existing player can rejoin a full room (reconnect)');
+
+      const capSrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), maxRoomsPerInstance: 1, instanceId: 'cap1' });
+      await new Promise(r => capSrv.listen(0, '127.0.0.1', r));
+      const capBase = 'http://127.0.0.1:' + capSrv.address().port;
+      const cg = await (await fetch(capBase + '/api/v1/auth/guest', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: 'Cap', color: '#ffffff' }),
+      })).json();
+      const tryJoin = raceId => new Promise(resolve => {
+        const ws = new WebSocket(capBase.replace('http', 'ws') + '/race');
+        let settled = false;
+        const done = v => { if (!settled) { settled = true; clearTimeout(to); try { ws.close(); } catch { /* noop */ } resolve(v); } };
+        const to = setTimeout(() => done('timeout'), 6000);
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'join', raceId, playerId: cg.playerId, token: cg.token, name: 'Cap', mode: 'sprint', laps: 1 }));
+        ws.onmessage = e => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'welcome') done('welcome');
+          if (m.type === 'error') done('error:' + m.error);
+        };
+        ws.onerror = () => done('ws-error');
+      });
+      assert(await tryJoin('race_cap1') === 'welcome', 'first room admitted under instance room cap');
+      assert(await tryJoin('race_cap2') === 'error:server full', 'second room rejected at instance room cap (server full)');
+      capSrv.close();
+      await capSrv.closeStores();
     }
 
     const home = await fetch(base + '/');
