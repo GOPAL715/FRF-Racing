@@ -423,8 +423,9 @@
     {
       "id": "key-rebinding",
       "title": "Key rebinding in Settings (persisted KEYMAP overrides)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "impact-sparks",

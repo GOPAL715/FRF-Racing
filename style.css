@@ -54,6 +54,8 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 .fld input[type=text], .fld input[type=email], .fld input[type=password], .fld select { width:100%; margin-top:5px; padding:10px 12px; font-size:16px; border-radius:9px; border:1px solid #41548c; background:rgba(10,16,38,.85); color:#fff; outline:none; }
 .fld input:focus { border-color:#ff8c1a; }
 .fld-row { display:flex; gap:12px; } .fld-row .fld { flex:1; }
+.keybind-row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 0; font-size:14px; }
+.keybind-btn { min-width:96px; }
 #swatches { display:flex; gap:9px; margin-top:8px; flex-wrap:wrap; }
 .swatch { width:36px; height:36px; border-radius:10px; border:3px solid transparent; cursor:pointer; padding:0; }
 .swatch.selected { border-color:#fff; transform:scale(1.14); box-shadow:0 0 0 2px #ff8c1a; }
