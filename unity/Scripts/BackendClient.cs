@@ -9,18 +9,32 @@ using UnityEngine.Networking;
 /// submit results. Driving inputs never go over HTTP; they travel on the
 /// realtime connection to the dedicated race server.
 /// Point apiBaseUrl at your deployment (localhost:3000 for local dev).
+///
+/// Realtime contract (mirrors server/race-server.js + game.js):
+///  - connect the socket straight to TicketResponse.server.host (ws:// or
+///    wss:// + the instance that matched you — it pins the race to that host);
+///  - send {type:"input", gas, brake, left, right, drift} (and {type:"reset"});
+///    the server expires an input ~0.7 s after receipt, so keep sending;
+///  - snapshots carry per-car x/z/yaw/speedF/vx/vz — dead-reckon remote cars
+///    with vx/vz, predict your own car, reconcile against snapshots;
+///  - results are server-verified: the API stores the race server's own
+///    placements (shared store), so a Unity race must run on the dedicated
+///    server sim and submit through POST /races/{id}/results as below.
 /// </summary>
 public class BackendClient : MonoBehaviour
 {
     public string apiBaseUrl = "http://localhost:3000";
     public float ticketPollInterval = 0.45f;
-    public float ticketPollTimeout = 6f;
+    // Solo tickets bot-fill after ~6 s and 2-human matches after a 2.5 s grace
+    // window (see server/server.js matcher) — poll generously, like game.js.
+    public float ticketPollTimeout = 20f;
 
     [Serializable] public class GuestRequest { public string displayName; public string color = "#ff8c1a"; }
     [Serializable] public class GuestResponse { public string playerId; public string token; public int expiresInSec; }
-    [Serializable] public class TicketRequest { public string playerId; public string region = "auto"; public string mode = "circuit"; }
-    [Serializable] public class TicketResponse { public string ticketId; public string status; public string lobbyId; public string raceId; }
-    [Serializable] public class LobbyRacer { public string playerId; public string displayName; public string color; public float skill; public float lane; }
+    [Serializable] public class TicketRequest { public string playerId; public string region = "auto"; public string mode = "circuit"; public int laps = 3; public string trackId = "coast"; public string displayName; public string color = "#ff8c1a"; }
+    [Serializable] public class ServerInfo { public string host; public string region; public int tickRate; public string protocol; }
+    [Serializable] public class TicketResponse { public string ticketId; public string status; public string lobbyId; public string raceId; public int laps; public string trackId; public ServerInfo server; }
+    [Serializable] public class LobbyRacer { public string playerId; public string displayName; public string color; public float skill; public float lane; public bool isBot; }
     [Serializable] public class LobbyResponse { public string lobbyId; public string raceId; public string mode; public LobbyRacer[] racers; }
     [Serializable] public class Placement { public string playerName; public int position; public long timeMs; }
     [Serializable] public class ResultRequest { public string playerId; public Placement[] placements; public int playerPosition; public long durationMs; public string mode; public int laps; public float penaltySeconds; }
@@ -38,10 +52,10 @@ public class BackendClient : MonoBehaviour
         }, ok => done?.Invoke(ok));
     }
 
-    public IEnumerator FindRace(string region, string mode, Action<LobbyResponse, TicketResponse> done)
+    public IEnumerator FindRace(string region, string mode, Action<LobbyResponse, TicketResponse> done, int laps = 3, string trackId = "coast", string displayName = null, string colorHex = "#ff8c1a")
     {
         if (string.IsNullOrEmpty(PlayerId)) { done?.Invoke(null, null); yield break; }
-        var body = JsonUtility.ToJson(new TicketRequest { playerId = PlayerId, region = region, mode = mode });
+        var body = JsonUtility.ToJson(new TicketRequest { playerId = PlayerId, region = region, mode = mode, laps = laps, trackId = trackId, displayName = displayName, color = colorHex });
         TicketResponse ticket = null;
         yield return Post("/api/v1/matchmaking/tickets", body, json => ticket = JsonUtility.FromJson<TicketResponse>(json), _ => { });
 

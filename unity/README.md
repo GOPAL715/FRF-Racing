@@ -27,11 +27,14 @@ scene-tested. Follow the checklist below once Unity is available.
    - Each pad: `BoosterPickup`, type Boost/Shield/Handling.
    - Camera: `CameraFollow` targeting the local car.
    - `BackendClient` with `apiBaseUrl` pointing at your API (localhost:3000 dev).
-   - Grid placer: spawn 8 cars two-abreast behind the line, set
-     `raceStartProgress` = −14, −14, −21, −21, … (as in `buildRacers` in `game.js`).
+   - Grid placer: spawn the lobby field two-abreast behind the line, set
+     `raceStartProgress` = −14, −14, −21, −21, … (as in `buildRacers` in
+     `game.js`). Field rules match the web build: **solo = the player + 5
+     bots (6 total); multiplayer = only the connected humans (2–8), never
+     bots.**
 5. **Menus/HUD:** re-skin the web HUD (position, lap, time, speed, effect
    chips, countdown, results table) with uGUI/TextMeshPro; logic mirrors
-   `wait` — see `RaceManager.GetStandings()` and `BackendClient`.
+   `RaceManager.GetStandings()` and `BackendClient`.
 
 ## Multiplayer decision (do this after the offline build feels right)
 
@@ -40,15 +43,22 @@ Pick **one** of these and prototype with 4–8 clients before committing:
 | Option | Fit |
 |---|---|
 | **Photon Fusion** (hosted) | Fastest to a working lobby; check dedicated-server + platform support for your targets. |
-| **Netcode for GameObjects + dedicated server build** | Full control; you run one server process per race (headless build), clients send `NetworkInput` (throttle/steer/brake/handbrake), server runs `CarController.Drive`, validates pickups/checkpoints, broadcasts state at **30–60 ticks/s**. Clients interpolate remote cars (and predict the local car). |
+| **Netcode for GameObjects + dedicated server build** | Full control; you run one server process per race (headless build), clients send `NetworkInput` (throttle/steer/brake/handbrake), server runs `CarController.Drive`, validates pickups/checkpoints, broadcasts state at **30–60 ticks/s**. Clients predict the local car and dead-reckon remote cars. |
 
 Either way: **server is authoritative** for movement, collisions, boosts and
 results; HTTP (`BackendClient`) is only for guest auth, matchmaking tickets,
 lobby lookup and result submission — exactly the flow in the web prototype.
+Match the web implementation's realtime details (`server/race-server.js`):
+inputs **expire ~0.7 s after receipt** server-side (a stalled client coasts
+instead of driving blind), snapshots carry per-car `vx/vz` for dead
+reckoning, and own-car reconciliation widens its deadband with estimated
+transit delay. Connect the socket to `ticket.server.host` from the matched
+ticket — the client pins straight to the instance that matched it.
 
 ## What is already decided (match these, don't reinvent per-platform)
 
-- 8 racers, identical car stats for everyone, color-only differentiation.
+- Field: solo = player + 5 bots (6); multiplayer = humans only (2–8). Identical
+  car stats for everyone, color-only differentiation.
 - Modes: Circuit / Sprint / Stunt Show / Survival.
 - Pickups: Boost 3 s · Shield 6 s · Grip 6 s, 8 s respawn.
 - Run-off slows you; barriers at the edge bounce you back; **R** resets to the
@@ -57,7 +67,7 @@ lobby lookup and result submission — exactly the flow in the web prototype.
 
 ## Backend parity
 
-`../server/server.js` (zero-dependency Node, runs today) and
+`../server/server.js` (Node, runs today) and
 `../backend/dotnet/Program.cs` (ASP.NET Core .NET 8 scaffold) implement the
 identical REST contract:
 
@@ -69,8 +79,16 @@ GET    /api/v1/lobbies/{lobbyId}
 POST   /api/v1/races/{raceId}/results
 GET    /api/v1/players/{playerId}/profile
 GET    /api/v1/players/{playerId}/race-history
+GET    /api/v1/metrics                    (rooms by instance, queue depth, …)
 ```
 
-Production hardening (next phase): PostgreSQL for profiles/results, Redis for
-matchmaking queues + lobby state, JWT bearer auth, regional dedicated-server
-allocation behind the ticket response, and OpenTelemetry dashboards.
+Persistence in the Node server is pluggable and env-gated (`../server/store.js`,
+`../server/queue.js`): PostgreSQL for players/results + verified race records,
+Redis for the matchmaking queue, lobbies and a race-room registry — multiple
+API instances share all of it; unset `DATABASE_URL`/`REDIS_URL` and it runs on
+the JSON file + in-memory backend. Results submitted for server-run races are
+**verified**: the API stores the race server's placements from the shared
+store, ignoring client claims. Still to do (next phase): JWT bearer auth,
+regional dedicated-server allocation behind the ticket response (today the
+ticket's `server.host` already pins the client to its matching instance), and
+OpenTelemetry dashboards.
