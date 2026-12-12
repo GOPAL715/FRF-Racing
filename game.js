@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -35,7 +35,7 @@ const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m4 = new THREE.Matri
 
 /* Adaptive quality: if the frame rate sags, step the pixel ratio down
    (the single biggest mobile GPU cost) — never back up, to avoid oscillation. */
-const quality = { level: 0, fpsEma: 60, lastAdjust: 0 };
+const quality = { level: 0, fpsEma: 60, lastAdjust: 0, manual: false };
 const PIXEL_RATIOS = [Math.min(devicePixelRatio || 1, 1.5), 1.25, 1];
 function applyQuality() { if (renderer) renderer.setPixelRatio(PIXEL_RATIOS[quality.level]); }
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -639,8 +639,36 @@ function beep(freq = 440, dur = 0.12, vol = 0.16, type = 'square') {
     o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + dur);
   } catch (e) {}
 }
+/* Persisted settings (localStorage): quality cap, default camera, mute. */
+const settings = { quality: 'auto', cam: 0, muted: false };
+function loadSettings() {
+  try { Object.assign(settings, JSON.parse(localStorage.getItem('frf_settings') || '{}')); } catch (e) {}
+  if (['auto', 'high', 'balanced', 'low'].includes(settings.quality)) applyQualitySetting();
+  state.muted = !!settings.muted;
+  camMode = clamp(parseInt(settings.cam, 10) || 0, 0, 2);
+}
+function saveSettings() {
+  try { localStorage.setItem('frf_settings', JSON.stringify(settings)); } catch (e) {}
+}
+function applyQualitySetting() {
+  const map = { high: 0, balanced: 1, low: 2 };
+  if (settings.quality === 'auto') {
+    quality.manual = false;
+  } else {
+    quality.manual = true;
+    quality.level = map[settings.quality];
+    applyQuality();
+  }
+}
+function syncSettingsUI() {
+  if (el.qualitySelect) el.qualitySelect.value = settings.quality;
+  if (el.camSelect) el.camSelect.value = String(settings.cam);
+  if (el.muteToggle) el.muteToggle.textContent = state.muted ? '🔇 MUTED' : '🔊 SOUND ON';
+}
+
 function toggleMute() {
   state.muted = !state.muted;
+  settings.muted = state.muted; saveSettings(); syncSettingsUI();
   showBanner(state.muted ? '🔇 MUTED' : '🔊 SOUND ON', 900);
   if (engineGain) engineGain.gain.value = 0;
 }
@@ -1913,6 +1941,15 @@ function wireMenu() {
   $('historyBtn').addEventListener('click', showHistory);
   $('boardBtn').addEventListener('click', showLeaderboard);
   $('watchBtn').addEventListener('click', showWatchList);
+  $('settingsBtn').addEventListener('click', () => { syncSettingsUI(); el.settingsMenu.classList.remove('hidden'); });
+  $('settingsClose').addEventListener('click', () => el.settingsMenu.classList.add('hidden'));
+  $('qualitySelect').addEventListener('change', ev => { settings.quality = ev.target.value; applyQualitySetting(); saveSettings(); });
+  $('camSelect').addEventListener('change', ev => {
+    settings.cam = parseInt(ev.target.value, 10) || 0;
+    camMode = settings.cam; saveSettings();
+    showBanner(['CHASE CAM', 'FAR CAM', 'LOW CAM'][camMode], 900);
+  });
+  $('muteToggle').addEventListener('click', () => { toggleMute(); syncSettingsUI(); });
   el.watchBox.addEventListener('click', ev => {
     const row = ev.target.closest('.watch-row');
     if (row) joinSpectate(row.dataset.race);
@@ -1935,7 +1972,7 @@ function animate() {
   const dt = Math.min(rawDt, 0.05);
   // Adaptive quality: degrade pixel ratio if sustained FPS is low (one-way)
   if (rawDt > 0) quality.fpsEma = quality.fpsEma * 0.95 + (1 / rawDt) * 0.05;
-  if (quality.fpsEma < 45 && quality.level < PIXEL_RATIOS.length - 1 && performance.now() - quality.lastAdjust > 2500) {
+  if (!quality.manual && quality.fpsEma < 45 && quality.level < PIXEL_RATIOS.length - 1 && performance.now() - quality.lastAdjust > 2500) {
     quality.level++; quality.lastAdjust = performance.now(); applyQuality();
   }
 
@@ -1987,6 +2024,7 @@ function animate() {
 /* ============================== Boot ============================== */
 try {
   cacheDom();
+  loadSettings();
   initGeos();
   initThree();
   buildTrack();

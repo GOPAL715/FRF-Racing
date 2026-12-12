@@ -119,6 +119,7 @@
         <button id="historyBtn" class="link-btn">My race history</button>
         <button id="boardBtn" class="link-btn">🏆 Leaderboard</button>
         <button id="watchBtn" class="link-btn">👀 Watch races</button>
+        <button id="settingsBtn" class="link-btn">⚙ Settings</button>
         <a class="link-btn" href="privacy.html" target="_blank" rel="noopener">Privacy</a>
         <a class="link-btn" href="terms.html" target="_blank" rel="noopener">Terms</a>
       </div>
@@ -136,6 +137,30 @@
         <span class="pick-shield">🛡 Shield</span> smash through trouble · <span class="pick-handle">🎯 Grip</span> handling boost.<br>
         Run-off areas slow you down and barriers bounce you back. Stuck? Press <kbd>R</kbd>.
       </div>
+    </div>
+  </div>
+
+  <!-- ============ SETTINGS ============ -->
+  <div id="settingsMenu" class="overlay hidden">
+    <div class="overlay-panel">
+      <h2>SETTINGS</h2>
+      <label class="fld">GRAPHICS QUALITY
+        <select id="qualitySelect">
+          <option value="auto">Auto (adaptive)</option>
+          <option value="high">High</option>
+          <option value="balanced">Balanced</option>
+          <option value="low">Low</option>
+        </select>
+      </label>
+      <label class="fld">DEFAULT CAMERA
+        <select id="camSelect">
+          <option value="0">Chase</option>
+          <option value="1">Far</option>
+          <option value="2">Low</option>
+        </select>
+      </label>
+      <button id="muteToggle" class="ghost-btn">🔊 SOUND ON</button>
+      <button id="settingsClose" class="primary-btn">DONE</button>
     </div>
   </div>
 
