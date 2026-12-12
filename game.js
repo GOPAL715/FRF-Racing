@@ -51,10 +51,10 @@ const CAR_COLORS = [0xff8c1a, 0x2e7bff, 0xff2e4d, 0x2ee66b, 0xffd23f, 0xb44dff, 
 const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon']; // 5 bots fill a solo race; multiplayer races have no bots
 // Track layouts (must match server/track.js TRACK_DEFS). Points are [x,z] metres.
 const TRACK_DEFS = [
-  { id: 'coast', name: 'Coast Circuit', points: [[0, 125], [58, 98], [88, 42], [55, -4], [88, -62], [46, -108], [2, -88], [-46, -112], [-88, -58], [-56, -10], [-88, 46], [-56, 94]] },
-  { id: 'canyon', name: 'Canyon GP', points: [[0, 120], [65, 95], [95, 45], [60, 5], [85, -45], [45, -95], [75, -120], [5, -85], [-55, -115], [-90, -60], [-45, -15], [-85, 35], [-55, 90], [-15, 110]] },
-  { id: 'forest', name: 'Forest Ring', points: [[0, 125], [60, 110], [95, 60], [75, 5], [100, -55], [55, -95], [15, -125], [-45, -110], [-85, -65], [-65, -10], [-95, 40], [-70, 95], [-25, 120]] },
-  { id: 'harbor', name: 'Harbor GP', points: [[0, 125], [70, 105], [105, 55], [80, 10], [105, -45], [60, -85], [95, -115], [20, -95], [-35, -120], [-85, -80], [-60, -25], [-95, 35], [-70, 90], [-25, 115]] },
+  { id: 'coast', name: 'Coast Circuit', palette: { sky: 0x8ec9ee, fog: [140, 420], ground: 0x5da244, sun: 0xfff2d9, sunI: 2.4, hemiI: 0.95 }, points: [[0, 125], [58, 98], [88, 42], [55, -4], [88, -62], [46, -108], [2, -88], [-46, -112], [-88, -58], [-56, -10], [-88, 46], [-56, 94]] },
+  { id: 'canyon', name: 'Canyon GP', palette: { sky: 0xf2b879, fog: [120, 380], ground: 0xb0854f, sun: 0xffd9a0, sunI: 2.6, hemiI: 0.85 }, points: [[0, 120], [65, 95], [95, 45], [60, 5], [85, -45], [45, -95], [75, -120], [5, -85], [-55, -115], [-90, -60], [-45, -15], [-85, 35], [-55, 90], [-15, 110]] },
+  { id: 'forest', name: 'Forest Ring', palette: { sky: 0x7fb2d9, fog: [90, 320], ground: 0x3f7a34, sun: 0xe8f4d8, sunI: 2.0, hemiI: 0.8 }, points: [[0, 125], [60, 110], [95, 60], [75, 5], [100, -55], [55, -95], [15, -125], [-45, -110], [-85, -65], [-65, -10], [-95, 40], [-70, 95], [-25, 120]] },
+  { id: 'harbor', name: 'Harbor GP', palette: { sky: 0x35406e, fog: [80, 300], ground: 0x4a6b4f, sun: 0xffb37a, sunI: 1.5, hemiI: 0.65 }, points: [[0, 125], [70, 105], [105, 55], [80, 10], [105, -45], [60, -85], [95, -115], [20, -95], [-35, -120], [-85, -80], [-60, -25], [-95, 35], [-70, 90], [-25, 115]] },
 ];
 const ROAD_HALF = 7;          // road half width (m)
 const RUNOFF_MAX = 15.5;      // barrier line
@@ -73,6 +73,7 @@ const state = {
 
 /* ============================== Three.js setup ============================== */
 let renderer, scene, camera, curve, trackLen, segLen, samples = [], tangents = [], curveFactor = [];
+let sunLight = null, hemiLight = null, groundMat = null; // per-track atmosphere refs
 let carGroups = [], racers = [], player = null;
 let pickups = [], obstacles = [], rampS = [], checkpointGates = [];
 let trackGroup = null, clouds = [], groundBuilt = false;
@@ -103,7 +104,9 @@ function initThree() {
   sun.shadow.camera.top = 190; sun.shadow.camera.bottom = -190;
   sun.shadow.camera.far = 520;
   scene.add(sun);
-  scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x4a7a3a, 0.95));
+  sunLight = sun;
+  hemiLight = new THREE.HemisphereLight(0xbfe3ff, 0x4a7a3a, 0.95);
+  scene.add(hemiLight);
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -131,10 +134,22 @@ function buildTrack() {
 
   // Ground (persistent across tracks)
   if (!groundBuilt) {
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), new THREE.MeshLambertMaterial({ color: 0x5da244 }));
+    groundMat = new THREE.MeshLambertMaterial({ color: 0x5da244 });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), groundMat);
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
     scene.add(ground);
     groundBuilt = true;
+  }
+
+  // Per-track atmosphere (sky/fog/ground/sun) — Coast stays the bright default;
+  // Canyon golden-hour, Forest softer green, Harbor dusk.
+  if (def.palette) {
+    const pal = def.palette;
+    scene.background.set(pal.sky);
+    if (scene.fog) { scene.fog.color.set(pal.sky); scene.fog.near = pal.fog[0]; scene.fog.far = pal.fog[1]; }
+    if (groundMat) groundMat.color.set(pal.ground);
+    if (sunLight) { sunLight.color.set(pal.sun); sunLight.intensity = pal.sunI; }
+    if (hemiLight) hemiLight.intensity = pal.hemiI;
   }
 
   // Run-off apron + road ribbons
