@@ -463,8 +463,9 @@
     {
       "id": "stats-page",
       "title": "Player stats page: level/XP bar, career totals, per-track bests, achievements grid",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "garage",

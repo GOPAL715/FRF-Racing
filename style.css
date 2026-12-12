@@ -77,6 +77,14 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 #boardBox { margin-top:10px; font-size:13px; color:#c4d2f7; line-height:1.6; background:rgba(10,16,38,.8); border:1px solid #2b3a66; border-radius:10px; padding:10px 13px; }
 #boardBox table { width:100%; border-collapse:collapse; } #boardBox td { padding:2px 6px; text-align:left; }
 #boardBox .lb-me { color:#ffd23f; font-weight:700; }
+#statsBox { margin-top:10px; font-size:13px; color:#c4d2f7; line-height:1.6; background:rgba(10,16,38,.8); border:1px solid #2b3a66; border-radius:10px; padding:10px 13px; }
+#statsBox table { width:100%; border-collapse:collapse; } #statsBox td { padding:2px 6px; text-align:left; }
+.xp-bar { height:10px; border-radius:5px; background:#1b2748; border:1px solid #2b3a66; overflow:hidden; margin:4px 0 2px; }
+.xp-fill { height:100%; background:linear-gradient(90deg,#ff8c1a,#ffd23f); }
+.ach-grid { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.ach-item { flex:1 1 46%; font-size:11px; line-height:1.35; border:1px solid #2b3a66; border-radius:8px; padding:5px 8px; background:rgba(10,16,38,.6); }
+.ach-on { border-color:#ffd23f; color:#ffe9a8; }
+.ach-off { opacity:.55; }
 #watchBox { margin-top:10px; font-size:13px; color:#c4d2f7; line-height:1.6; background:rgba(10,16,38,.8); border:1px solid #2b3a66; border-radius:10px; padding:10px 13px; }
 #watchBox .watch-row { cursor:pointer; padding:2px 6px; border-radius:6px; }
 #watchBox .watch-row:hover { color:#ffd23f; background:rgba(255,140,26,.12); }
