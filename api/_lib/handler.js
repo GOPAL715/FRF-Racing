@@ -159,6 +159,9 @@ async function liveQueue(s) {
 
 /* ---------------- routes ---------------- */
 
+const handleVersion = wrap(async (req, res) =>
+  sendJson(res, 200, { version: require('../../package.json').version, commit: process.env.GIT_SHA || null, runtime: 'vercel-serverless', tickRate: 30 }));
+
 const handleHealth = wrap(async (req, res) =>
   sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: 30, runtime: 'vercel-serverless' }));
 
@@ -287,10 +290,10 @@ const handlePostResults = wrap(async (req, res) => {
   const raceId = req.query.raceId;
   const placements = Array.isArray(body.placements) ? body.placements : [];
   const positions = placements.map(x => x.position).sort((a, b) => a - b);
-  const valid = placements.length >= 1 &&
+  const valid = placements.length >= 1 && placements.length <= 64 &&
     positions.every((pos, i) => pos === i + 1) &&
     placements.every(x => Number.isFinite(x.timeMs) && x.timeMs > 0);
-  if (!valid) return sendJson(res, 400, { error: 'placements must be a 1..n permutation with positive timeMs' });
+  if (!valid) return sendJson(res, 400, { error: 'placements must be a 1..n permutation (n<=64) with positive timeMs' });
   const record = {
     raceId, playerId: body.playerId || me.playerId,
     playerPosition: body.playerPosition ?? null,
@@ -359,6 +362,6 @@ const handleLeaderboard = wrap(async (req, res) => {
 });
 
 module.exports = {
-  handleHealth, handleMetrics, handleGuest, handleRefresh, handleCreateTicket, handleTicketById,
+  handleHealth, handleVersion, handleMetrics, handleGuest, handleRefresh, handleCreateTicket, handleTicketById,
   handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory, handleLeaderboard,
 };

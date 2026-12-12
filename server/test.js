@@ -24,6 +24,8 @@ async function main() {
     console.log('FRF Race API test against', base);
     const health = await call('GET', '/api/v1/health');
     assert(health.status === 200 && health.json.ok, 'health');
+    const ver = await call('GET', '/api/v1/version');
+    assert(ver.status === 200 && ver.json.version === '1.0.0' && ver.json.runtime === 'node', 'version endpoint reports package version');
 
     const guest = await call('POST', '/api/v1/auth/guest', { displayName: 'Tester', color: '#ff2e4d' });
     assert(guest.status === 201 && guest.json.playerId && guest.json.token, 'guest auth issues token');
@@ -60,6 +62,8 @@ async function main() {
 
     const invalid = await call('POST', '/api/v1/races/x/results', { playerId: pid, placements: [{ position: 2, timeMs: 1 }, { position: 2, timeMs: 2 }] }, tok);
     assert(invalid.status === 400, 'invalid placements rejected');
+    const tooMany = await call('POST', '/api/v1/races/x/results', { playerId: pid, placements: Array.from({ length: 100 }, (_, i) => ({ position: i + 1, timeMs: 1000 + i })) }, tok);
+    assert(tooMany.status === 400, 'placements over cap rejected (400)');
 
     const profile = await call('GET', '/api/v1/players/' + pid + '/profile', undefined, tok);
     assert(profile.status === 200 && profile.json.displayName === 'Tester' && !profile.json.token, 'profile (token not leaked)');

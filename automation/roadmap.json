@@ -294,6 +294,15 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "release-hardening",
+      "title": "Release hardening: placements cap, /version endpoint, 1.0.0 + CHANGELOG",
+      "status": "done",
+      "verify": [
+        "node server/test.js"
+      ],
+      "doneAt": "2026-12-12"
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",

@@ -35,6 +35,7 @@ const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo field = 1 player + 5 bots (6 total); multiplayer = humans only, never bots
 const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor'];
+const PKG_VERSION = require('../package.json').version;
 const TICK_RATE = 30; // dedicated race server tick (tune 30-60 in Unity build)
 const clampInt = (v, dflt, lo, hi) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt; };
 
@@ -402,10 +403,10 @@ function createServer(opts = {}) {
           } else {
             placements = Array.isArray(body.placements) ? body.placements : [];
             const positions = placements.map(x => x.position).sort((a, b) => a - b);
-            const valid = placements.length >= 1 &&
+            const valid = placements.length >= 1 && placements.length <= 64 &&
               positions.every((pos, i) => pos === i + 1) &&
               placements.every(x => Number.isFinite(x.timeMs) && x.timeMs > 0);
-            if (!valid) return sendJson(res, 400, { error: 'placements must be a 1..n permutation with positive timeMs' });
+            if (!valid) return sendJson(res, 400, { error: 'placements must be a 1..n permutation (n<=64) with positive timeMs' });
           }
           const record = {
             raceId, playerId: body.playerId || me.playerId,
@@ -479,6 +480,8 @@ function createServer(opts = {}) {
             })),
           });
         }
+
+        if (p === '/api/v1/version') return sendJson(res, 200, { version: PKG_VERSION, commit: process.env.GIT_SHA || null, runtime: 'node', tickRate: TICK_RATE, instanceId, region: instanceRegion });
 
         if (p === '/api/v1/health') return sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: TICK_RATE, instanceId, region: instanceRegion });
 
