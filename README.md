@@ -148,6 +148,9 @@ npm run automation -- status   # roadmap + git ahead/behind
 npm run automation -- sync     # pull/push gate only
 npm run automation -- next     # sync, then pick the next item (asks first if it needs input)
 npm run automation -- done <id> # run the item's verify commands, mark done on success
+npm run automation -- branch <id>  # sync, then create/checkout feat/<id> for a phase
+npm run automation -- land <id>    # verify, commit, push feat/<id>, back to main (merge manually)
+npm run automation -- batch-status # phases + their feat branches at a glance
 ```
 
 ## Status & next steps

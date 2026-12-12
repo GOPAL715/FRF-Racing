@@ -14,6 +14,10 @@
  *                                           on success mark it done in roadmap.json
  *   node automation/automation.mjs answer <id> <text...>  record a needsInput answer
  *   node automation/automation.mjs defer <id>             park an item (skipped by next)
+ *   node automation/automation.mjs branch <id>            sync, then create+checkout feat/<id>
+ *   node automation/automation.mjs land <id> [message]    verify, mark done, commit, push the
+ *                                   feat/<id> branch, return to main (merge stays manual)
+ *   node automation/automation.mjs batch-status           roadmap phases + their feat branches
  *
  * Failure policy: if pull/push fails (e.g. expired GitHub credential), the
  * script STOPS and asks before doing anything else. In a non-interactive
@@ -66,6 +70,26 @@ async function stopAndAsk(reason) {
   process.exit(2);
 }
 
+/** Push a ref, bypassing the credential helper when FRF_GIT_TOKEN is set
+ *  (e.g. read from the OS credential store) — needed where GCM/askpass hangs
+ *  on refresh. Updates the local tracking ref after URL pushes to main. */
+function pushRef(refName) {
+  const envToken = process.env.FRF_GIT_TOKEN || '';
+  if (envToken) {
+    const urlRes = git(['remote', 'get-url', 'origin']);
+    const base = urlRes.ok ? urlRes.out.split('\n')[0].trim() : '';
+    const tokenUrl = base.startsWith('https://github.com/')
+      ? 'https://x-access-token:' + envToken + '@github.com' + base.slice('https://github.com'.length)
+      : '';
+    if (tokenUrl) {
+      const res = git(['push', tokenUrl, refName], 90000);
+      if (res.ok && refName === 'main') git(['update-ref', 'refs/remotes/origin/main', 'HEAD']); // URL pushes don't update tracking ref
+      return res;
+    }
+  }
+  return git(['push', 'origin', refName], 90000);
+}
+
 async function sync() {
   const dirty = git(['status', '--porcelain']);
   if (dirty.ok && dirty.out) {
@@ -95,21 +119,7 @@ async function sync() {
   const n = ahead.ok ? parseInt(ahead.out, 10) : 0;
   if (n > 0) {
     console.log(`sync: pushing ${n} commit(s)…`);
-    // FRF_GIT_TOKEN (e.g. read from the OS credential store) bypasses the
-    // credential helper — needed where GCM/askpass hangs on refresh.
-    const envToken = process.env.FRF_GIT_TOKEN || '';
-    let push;
-    if (envToken) {
-      const urlRes = git(['remote', 'get-url', 'origin']);
-      const base = urlRes.ok ? urlRes.out.split('\n')[0].trim() : '';
-      const tokenUrl = base.startsWith('https://github.com/')
-        ? 'https://x-access-token:' + envToken + '@github.com' + base.slice('https://github.com'.length)
-        : '';
-      push = tokenUrl ? git(['push', tokenUrl, 'main'], 90000) : git(['push', 'origin', 'main'], 90000);
-      if (push.ok && tokenUrl) git(['update-ref', 'refs/remotes/origin/main', 'HEAD']); // URL pushes don't update tracking ref
-    } else {
-      push = git(['push', 'origin', 'main'], 90000);
-    }
+    const push = pushRef('main');
     if (!push.ok && !(await stopAndAsk('push failed (expired credential?):\n' + push.out))) return;
     if (push.ok) console.log('  pushed');
   } else {
@@ -201,6 +211,78 @@ function defer(id) {
   console.log(`deferred ${id} (record an answer, then it can be undeferred by editing roadmap.json status back to todo)`);
 }
 
+/** Phase work on its own branch: sync main first, then create/checkout feat/<id>. */
+async function branch(id) {
+  if (!id) { console.error('usage: node automation/automation.mjs branch <phase-id>'); process.exit(1); }
+  const r = loadRoadmap();
+  const item = r.items.find(i => i.id === id);
+  if (!item) { console.error('unknown item: ' + id); process.exit(1); }
+  await sync();
+  const name = 'feat/' + id;
+  const exists = git(['rev-parse', '--verify', '--quiet', 'refs/heads/' + name]);
+  const co = exists.ok ? git(['checkout', name]) : git(['checkout', '-b', name]);
+  if (!co.ok) { console.error('STOPPED — checkout failed:\n' + co.out); process.exit(2); }
+  console.log(`\nOn ${name} — ${item.title}`);
+  if (item.needsInput && !r.answers[id]) console.log('  needsInput: ' + item.needsInput + ' (answer via: node automation/automation.mjs answer ' + id + ' <text>)');
+  console.log('Implement, then: node automation/automation.mjs land ' + id + ' "<commit message>"');
+}
+
+/** Verify -> mark done -> commit -> push feat branch -> back to main (merge stays manual). */
+async function land(id, message) {
+  if (!id) { console.error('usage: node automation/automation.mjs land <phase-id> [message...]'); process.exit(1); }
+  const r = loadRoadmap();
+  const item = r.items.find(i => i.id === id);
+  if (!item) { console.error('unknown item: ' + id); process.exit(1); }
+  const name = 'feat/' + id;
+  const cur = git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  if (!cur.ok || cur.out !== name) {
+    console.error(`STOPPED — expected branch ${name}, currently on ${cur.ok ? cur.out : '?'} (run: node automation/automation.mjs branch ${id})`);
+    process.exit(2);
+  }
+  const verify = item.verify === undefined ? ['node server/test.js'] : item.verify;
+  for (const cmd of verify) {
+    console.log('verify: ' + cmd);
+    try {
+      execFileSync(cmd, { cwd: ROOT, stdio: 'inherit', shell: true, timeout: 900000 });
+    } catch {
+      console.error(`VERIFY FAILED: ${cmd} — ${id} stays on ${name} for fixing (re-run land after)`);
+      process.exit(1);
+    }
+  }
+  item.status = 'done';
+  delete item.blocker;
+  item.doneAt = new Date().toISOString().slice(0, 10);
+  saveRoadmap(r);
+
+  git(['add', '-A']);
+  const staged = git(['diff', '--cached', '--name-only']);
+  if (!staged.ok || !staged.out) { console.error('STOPPED — nothing to commit (no changes besides roadmap?)'); process.exit(2); }
+  const msg = message && message.trim() ? message.trim() : `phase(${id}): ${item.title}`;
+  const cm = git(['commit', '-m', msg]);
+  if (!cm.ok) { console.error('STOPPED — commit failed:\n' + cm.out); process.exit(2); }
+  console.log('committed on ' + name);
+
+  const push = pushRef(name);
+  if (!push.ok && !(await stopAndAsk('push of ' + name + ' failed:\n' + push.out))) return;
+  if (push.ok) console.log('pushed ' + name + ' (merge manually when ready)');
+
+  git(['checkout', 'main']);
+  git(['branch', '-D', name]); // remote branch preserved for review/merge
+  console.log(`\nLanded ${id} on ${name} (local branch removed, remote kept). Back on main.`);
+}
+
+function batchStatus() {
+  const r = loadRoadmap();
+  const branches = git(['branch', '-a']);
+  const list = branches.ok ? branches.out : '';
+  console.log('Phase branches (local/remote):');
+  const feat = list.split('\n').map(s => s.trim().replace(/^\*\s*/, '')).filter(s => s.includes('feat/'));
+  if (!feat.length) console.log('  (none yet)');
+  for (const b of feat) console.log('  ' + b);
+  console.log('');
+  showStatus(r);
+}
+
 const cmd = process.argv[2] || 'status';
 if (cmd === 'status') showStatus(loadRoadmap());
 else if (cmd === 'sync') await sync();
@@ -208,4 +290,7 @@ else if (cmd === 'next') await next();
 else if (cmd === 'done') await done(process.argv[3]);
 else if (cmd === 'answer') answer(process.argv[3], process.argv.slice(4).join(' ').trim());
 else if (cmd === 'defer') defer(process.argv[3]);
-else { console.error('usage: node automation/automation.mjs <status|sync|next|done <id>|answer <id> <text>|defer <id>>'); process.exit(1); }
+else if (cmd === 'branch') await branch(process.argv[3]);
+else if (cmd === 'land') await land(process.argv[3], process.argv.slice(4).join(' '));
+else if (cmd === 'batch-status') batchStatus();
+else { console.error('usage: node automation/automation.mjs <status|sync|next|done <id>|answer <id> <text>|defer <id>|branch <id>|land <id> [msg]|batch-status>'); process.exit(1); }

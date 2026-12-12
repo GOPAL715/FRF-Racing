@@ -166,6 +166,119 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "automation-batch",
+      "title": "Phase batching in automation (branch/land/batch-status commands)",
+      "status": "done",
+      "verify": [
+        "node --check automation/automation.mjs"
+      ],
+      "doneAt": "2026-12-12"
+    },
+    {
+      "id": "settings-modal",
+      "title": "Settings modal: persisted quality cap, mute, default camera",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "lap-delta-banner",
+      "title": "TT lap-delta banner vs best lap at line crossing",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "spectator-follow-cam",
+      "title": "Spectator follow-leader camera",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "finish-confetti",
+      "title": "Finish-line confetti burst (pooled points, all modes)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "guest-cap",
+      "title": "Per-IP guest creation cap on POST /auth/guest",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "request-logging",
+      "title": "Structured JSON request logging with request ids",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "ws-backpressure",
+      "title": "WS slow-client backpressure: drop snapshots beyond 256KB buffered",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "daily-challenge",
+      "title": "Daily challenge preset (date-seeded track/mode in menu)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "ci-workflow",
+      "title": "GitHub Actions CI: syntax + full suites on push/PR",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "readme-screenshots",
+      "title": "README screenshots captured via browser automation (docs/img)",
+      "status": "todo",
+      "verify": [
+        "node automation/capture-screenshots.mjs"
+      ]
+    },
+    {
+      "id": "architecture-diagram",
+      "title": "Architecture SVG diagram in README",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "offline-ghost",
+      "title": "Offline-race ghost: record/replay best offline run (generalizes TT ghost)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "leaderboard-pagination",
+      "title": "Leaderboard pagination (offset server-side both backends + UI pager)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "pwa-lite",
+      "title": "PWA-lite: webmanifest, theme-color, icons",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "rooms-enrichment",
+      "title": "Rooms enrichment: phase + human/spectator counts via heartbeat info",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",
