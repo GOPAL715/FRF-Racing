@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1368,6 +1368,11 @@ function onPlayerFinish() {
   }
   if (player) spawnConfetti(player.mesh.position.x, player.mesh.position.y + 1.5, player.mesh.position.z);
   if (engineGain) engineGain.gain.value = 0;
+  if (state._daily) {
+    try { localStorage.setItem('frf_daily_' + state._daily, '1'); } catch (e) {}
+    state._daily = null;
+    renderDaily();
+  }
   beep(880, 0.15, 0.15); setTimeout(() => beep(1174, 0.2, 0.15), 140);
   setTimeout(showResults, 900);
 }
@@ -1606,6 +1611,35 @@ async function joinSpectate(raceId) {
   const ok = await connectRaceWS();
   if (!ok) { state._spectator = false; showBanner('⚠ Could not join that race', 1800); return; }
   startRace();
+}
+
+/* Daily challenge: date-seeded track/mode/laps preset (same for everyone
+   today, different tomorrow). Completion is remembered per date on-device. */
+function dailyChallenge() {
+  const now = new Date();
+  const seedStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  let h = 0;
+  for (const ch of seedStr) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const track = TRACK_DEFS[h % TRACK_DEFS.length];
+  const modes = ['circuit', 'sprint', 'stunt', 'survival', 'timetrial'];
+  const mode = modes[Math.floor(h / 7) % modes.length];
+  const laps = mode === 'sprint' ? 1 : [1, 2, 3, 5][Math.floor(h / 13) % 4];
+  return { seedStr, trackId: track.id, trackName: track.name, mode, laps };
+}
+function renderDaily() {
+  const d = dailyChallenge();
+  const done = localStorage.getItem('frf_daily_' + d.seedStr) ? ' ✓ completed' : '';
+  el.dailyLine.innerHTML = '📅 Daily: <b>' + escapeHtml(d.trackName) + '</b> · ' + d.mode + ' · ' + d.laps + (d.laps === 1 ? ' lap' : ' laps') + done + ' <button id="dailyPlay" class="link-btn">Play ▸</button>';
+}
+function playDaily() {
+  const d = dailyChallenge();
+  state.mode = d.mode;
+  document.querySelectorAll('.mode-card').forEach(c => c.classList.toggle('selected', c.dataset.mode === d.mode));
+  $('lapsSelect').value = String(d.laps);
+  $('lapsSelect').disabled = d.mode === 'sprint';
+  if (d.trackId !== state.trackId) { $('trackSelect').value = d.trackId; switchTrack(d.trackId); }
+  state._daily = d.seedStr;
+  $('findRaceBtn').click();
 }
 
 async function showHistory() {
@@ -1982,6 +2016,7 @@ function wireMenu() {
       document.querySelectorAll('.mode-card').forEach(c => c.classList.remove('selected'));
       card.classList.add('selected');
       state.mode = card.dataset.mode;
+      state._daily = null; // manual mode pick abandons the daily preset
       $('lapsSelect').disabled = state.mode === 'sprint';
       if (state.mode === 'sprint') $('lapsSelect').value = '1';
       if (state.mode === 'stunt' && $('lapsSelect').value === '1') $('lapsSelect').value = '2';
@@ -2017,6 +2052,7 @@ function wireMenu() {
     showBanner(['CHASE CAM', 'FAR CAM', 'LOW CAM'][camMode], 900);
   });
   $('muteToggle').addEventListener('click', () => { toggleMute(); syncSettingsUI(); });
+  el.dailyLine.addEventListener('click', ev => { if (ev.target.id === 'dailyPlay') playDaily(); });
   el.watchBox.addEventListener('click', ev => {
     const row = ev.target.closest('.watch-row');
     if (row) joinSpectate(row.dataset.race);
@@ -2100,6 +2136,7 @@ try {
   buildRacers(currentDefs);
   wireMenu();
   renderLobby(currentDefs);
+  renderDaily();
   refreshProfile().catch(() => {}); // returning player sees their stats in the menu
   // Small read-only debug handle (used by automated drive tests / troubleshooting)
   window.__frfDropWS = () => { try { ws && ws.close(); } catch (e) {} }; // test hook: simulate a connection drop
