@@ -25,7 +25,7 @@ async function main() {
     const health = await call('GET', '/api/v1/health');
     assert(health.status === 200 && health.json.ok, 'health');
     const ver = await call('GET', '/api/v1/version');
-    assert(ver.status === 200 && ver.json.version === '1.0.0' && ver.json.runtime === 'node', 'version endpoint reports package version');
+    assert(ver.status === 200 && ver.json.version === '1.1.0' && ver.json.runtime === 'node', 'version endpoint reports package version');
 
     const guest = await call('POST', '/api/v1/auth/guest', { displayName: 'Tester', color: '#ff2e4d' });
     assert(guest.status === 201 && guest.json.playerId && guest.json.token, 'guest auth issues token');
@@ -88,6 +88,19 @@ async function main() {
     assert(lbPage0.json.entries.length === 1 && lbPage0.json.entries[0].playerId === pid && lbPage0.json.entries[0].timeMs === 90000, 'leaderboard page 1 (limit=1) returns fastest entry');
     const lbPage1 = await call('GET', '/api/v1/leaderboard?trackId=coast&limit=1&offset=1');
     assert(lbPage1.json.entries.length === 1 && lbPage1.json.entries[0].playerId === g2nd.json.playerId && lbPage1.json.entries[0].timeMs === 95000, 'leaderboard page 2 (offset=1) returns second entry');
+
+    // --- Mode filter: sprint results are separate from circuit results ---
+    const g3rd = await call('POST', '/api/v1/auth/guest', { displayName: 'Sprinter', color: '#b44dff' });
+    const lbSprintPost = await call('POST', '/api/v1/races/' + matched.raceId + '_lbs/results', {
+      playerId: g3rd.json.playerId, placements, playerPosition: 1, durationMs: 80000, mode: 'sprint', laps: 1, trackId: 'coast',
+    }, g3rd.json.token);
+    assert(lbSprintPost.status === 201, 'sprint leaderboard entry recorded');
+    const lbSprint = await call('GET', '/api/v1/leaderboard?trackId=coast&mode=sprint');
+    assert(lbSprint.status === 200 && lbSprint.json.mode === 'sprint' && lbSprint.json.entries.length === 1 && lbSprint.json.entries[0].playerId === g3rd.json.playerId && lbSprint.json.entries[0].timeMs === 80000, 'leaderboard mode=sprint returns only sprint entries');
+    const lbCircuit = await call('GET', '/api/v1/leaderboard?trackId=coast&mode=circuit');
+    assert(lbCircuit.status === 200 && lbCircuit.json.entries.every(e => e.playerId !== g3rd.json.playerId), 'leaderboard mode=circuit excludes sprint-only player');
+    const lbModeBad = await call('GET', '/api/v1/leaderboard?trackId=coast&mode=nope');
+    assert(lbModeBad.status === 400, 'leaderboard rejects unknown mode (400)');
 
     const cancel = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid }, tok);
     const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId, undefined, tok);

@@ -92,10 +92,10 @@ const memStore = {
     mem.history.get(pid).unshift(rec);
   },
   async getHistory(pid) { return mem.history.get(pid) || []; },
-  async getLeaderboard(trackId, limit = 10, offset = 0) {
+  async getLeaderboard(trackId, limit = 10, offset = 0, mode = null) {
     const best = new Map();
     for (const r of mem.races) {
-      if (r.trackId !== trackId || !r.playerId || !(r.durationMs > 0)) continue;
+      if (r.trackId !== trackId || (mode && r.mode !== mode) || !r.playerId || !(r.durationMs > 0)) continue;
       const cur = best.get(r.playerId);
       if (!cur || r.durationMs < cur.timeMs) best.set(r.playerId, {
         playerId: r.playerId,
@@ -168,11 +168,11 @@ const redisStore = {
   },
   async pushHistory(pid, rec) { await redisCmd('LPUSH', 'frf:history:' + pid, JSON.stringify(rec)); },
   async getHistory(pid) { return ((await redisCmd('LRANGE', 'frf:history:' + pid, 0, -1)) || []).map(x => JSON.parse(x)); },
-  async getLeaderboard(trackId, limit = 10, offset = 0) {
+  async getLeaderboard(trackId, limit = 10, offset = 0, mode = null) {
     const all = ((await redisCmd('LRANGE', 'frf:races', 0, -1)) || []).map(x => JSON.parse(x));
     const best = new Map();
     for (const r of all) {
-      if (r.trackId !== trackId || !r.playerId || !(r.durationMs > 0)) continue;
+      if (r.trackId !== trackId || (mode && r.mode !== mode) || !r.playerId || !(r.durationMs > 0)) continue;
       const cur = best.get(r.playerId);
       if (!cur || r.durationMs < cur.timeMs) best.set(r.playerId, {
         playerId: r.playerId, displayName: 'Racer',

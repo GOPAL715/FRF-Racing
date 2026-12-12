@@ -101,10 +101,10 @@ class JsonStore {
     return true;
   }
   async getHistory(playerId) { return this.data.history[playerId] || []; }
-  async getLeaderboard(trackId, limit = 10, offset = 0) {
+  async getLeaderboard(trackId, limit = 10, offset = 0, mode = null) {
     const best = new Map();
     for (const r of this.data.races) {
-      if (r.trackId !== trackId || !r.playerId || !(r.durationMs > 0)) continue;
+      if (r.trackId !== trackId || (mode && r.mode !== mode) || !r.playerId || !(r.durationMs > 0)) continue;
       const cur = best.get(r.playerId);
       if (!cur || r.durationMs < cur.timeMs) best.set(r.playerId, {
         playerId: r.playerId,
@@ -286,17 +286,17 @@ class PgStore {
       'SELECT * FROM races WHERE player_id = $1 ORDER BY finished_at DESC, id DESC LIMIT 100', [playerId]);
     return rows.map(rowToRecord);
   }
-  async getLeaderboard(trackId, limit = 10, offset = 0) {
+  async getLeaderboard(trackId, limit = 10, offset = 0, mode = null) {
     await this.ready;
     const { rows } = await this.pool.query(
       `SELECT player_id, display_name, time_ms, race_id, finished_at FROM (
          SELECT DISTINCT ON (r.player_id) r.player_id, p.display_name,
                 r.duration_ms AS time_ms, r.race_id, r.finished_at
          FROM races r LEFT JOIN players p ON p.player_id = r.player_id
-         WHERE r.track_id = $1 AND r.duration_ms > 0 AND r.player_id IS NOT NULL
+         WHERE r.track_id = $1 AND ($4::text IS NULL OR r.mode = $4) AND r.duration_ms > 0 AND r.player_id IS NOT NULL
          ORDER BY r.player_id, r.duration_ms ASC
        ) best ORDER BY time_ms ASC, finished_at ASC LIMIT $2 OFFSET $3`,
-      [trackId, limit, offset]);
+      [trackId, limit, offset, mode]);
     return rows.map(r => ({
       playerId: r.player_id, displayName: r.display_name || 'Racer',
       timeMs: Number(r.time_ms), raceId: r.race_id,

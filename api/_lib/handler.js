@@ -29,6 +29,7 @@ const BOT_LANES = [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8];
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo = player + 5 bots; multiplayer = connected humans only, never bots
 const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor'];
+const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetrial'];
 const SOLO_FILL_MS = 6000;
 const startedAt = Date.now();
 
@@ -399,8 +400,10 @@ const handleLeaderboard = wrap(async (req, res) => {
   const limit = Number.isFinite(n) ? Math.max(1, Math.min(50, n)) : 10;
   const o = parseInt(req.query && req.query.offset, 10);
   const offset = Number.isFinite(o) ? Math.max(0, Math.min(100000, o)) : 0;
+  const modeParam = (req.query && req.query.mode) || null;
+  if (modeParam && !MODES.includes(modeParam)) return sendJson(res, 400, { error: 'unknown mode — expected one of ' + MODES.join(', ') });
   const s = await store();
-  return sendJson(res, 200, { trackId, entries: await s.getLeaderboard(trackId, limit, offset) });
+  return sendJson(res, 200, { trackId, mode: modeParam, entries: await s.getLeaderboard(trackId, limit, offset, modeParam) });
 });
 
 module.exports = {

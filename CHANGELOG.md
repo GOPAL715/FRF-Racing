@@ -2,6 +2,33 @@
 
 All notable changes to FRF Race. Dates use the development timeline (Dec 2026).
 
+## 1.1.0 — 2026-12-12
+
+Second feature release, built as a phase batch (one branch per phase,
+merged together). Everything from 1.0.0 carries over.
+
+### Added
+- Leaderboard mode filter: `GET /api/v1/leaderboard?trackId=coast&mode=sprint`
+  (validated against circuit/sprint/stunt/survival/elimination/timetrial;
+  response echoes the active `mode`, null when unfiltered) — all stores
+  (JSON, PostgreSQL, Vercel in-memory/Redis)
+- Named accounts: register/login with scrypt-hashed passwords, account
+  tokens on both backends, plus login/register client UI
+- Private rooms with join codes (matchmaker groups coded tickets, no
+  bot-fill for coded rooms; create/join UI)
+- Per-track atmosphere palettes (sky/fog/ground/sun per circuit: Coast
+  bright default, Canyon golden hour, Forest softer green, Harbor dusk)
+- Synth SFX pack (WebAudio, no assets): skid loop, barrier/impact thuds,
+  landing burst
+- Metrics by track: `frf_rooms_by_track` + `frf_races_by_track` Prometheus
+  series and Grafana dashboard panels
+- JWT key rotation: `kid`-tagged tokens, previous-secret verify grace via
+  `AUTH_SECRET_PREVIOUS`/`AUTH_KID_PREVIOUS`
+- Spectator follow: Tab cycles the followed racer while spectating
+- Time Trial checkpoint split deltas vs ghost pace (green/red banner)
+- Committed Vercel handler tests (opaque + JWT modes) wired into CI
+- Dotnet skeleton parity: leaderboard/version/PATCH endpoints, placements cap
+
 ## 1.0.0 — 2026-12-12
 
 First complete release: playable offline **and** real online racing, from

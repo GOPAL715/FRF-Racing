@@ -406,10 +406,11 @@
     {
       "id": "release-1.1",
       "title": "Leaderboard mode filter + 1.1.0 release sweep (changelog/version)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "post-launch-scale",
