@@ -14,6 +14,7 @@
  *   updateProfile(playerId, {displayName?, color?}) -> updated player|null
  *   recordRace(record)           -> inserts result; bumps player races/wins if known
  *   getLeaderboard(trackId, limit) -> [{playerId, displayName, timeMs, raceId, finishedAt}] best per player
+ *   racesByTrack()               -> {trackId: count} (metrics)
  *   getHistory(playerId)         -> [record] newest first
  *   countPlayers() / countRaces()
  *   saveVerifiedResult(record)   -> authoritative placements from a race-server
@@ -115,6 +116,11 @@ class JsonStore {
   async getVerifiedResult(raceId) { return this.data.verified[raceId] || null; }
   async countPlayers() { return Object.keys(this.data.players).length; }
   async countRaces() { return this.data.races.length; }
+  async racesByTrack() {
+    const out = {};
+    for (const r of this.data.races) { const k = r.trackId || 'unknown'; out[k] = (out[k] || 0) + 1; }
+    return out;
+  }
   async close() { /* nothing to release */ }
 }
 
@@ -301,6 +307,13 @@ class PgStore {
     await this.ready;
     const { rows } = await this.pool.query('SELECT count(*)::int AS n FROM races');
     return rows[0].n;
+  }
+  async racesByTrack() {
+    await this.ready;
+    const { rows } = await this.pool.query('SELECT COALESCE(track_id, $1) AS track_id, count(*)::int AS n FROM races GROUP BY track_id', ['unknown']);
+    const out = {};
+    for (const r of rows) out[r.track_id] = r.n;
+    return out;
   }
   async close() { await this.pool.end().catch(() => {}); }
 }
