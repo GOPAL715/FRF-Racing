@@ -145,6 +145,13 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "best-lap-tracking",
+      "title": "Time Trial best-lap tracking (per-lap timing, on-device best, results summary)",
+      "status": "done",
+      "notes": "Lap times measured between progress wraps (penalty-aware), best lap saved per track+laps; test hooks __frfAutoDrive/__frfSeek let the browser smoke complete a lap and verify best/best-lap/ghost saving.",
+      "doneAt": "2026-12-12"
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",

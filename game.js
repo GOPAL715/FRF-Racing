@@ -562,6 +562,7 @@ function buildRacers(defs) {
       speedF: 0, stuntScore: 0, rollSm: 0, pitchSm: 0,
       fx: { boostEnd: -1, shieldEnd: -1, handlingEnd: -1 },
       lastRampHit: -10, shieldBreakCd: 0, resetCd: 0,
+      _lapIdx: Math.floor(startS / trackLen), _lapStartTime: 0, _lapStartPenalty: 0, _lapTiming: false,
       scratchPos: V(0, 0, 0), scratchTan: V(0, 0, 0), // reused every frame by updateAI
     };
     racers.push(r);
@@ -870,6 +871,25 @@ function updatePlayer(dt) {
       r.lastCheckpointS = Math.max(r.startS, cpCount * cpLen);
       showBanner('🚩 CHECKPOINT', 900); beep(880, 0.1, 0.12, 'triangle');
     }
+    // Lap timing (Time Trial best lap): crossing progress 0 arms the clock;
+    // each subsequent wrap completes a lap (penalty-aware).
+    const lapNow = Math.floor(r.totalProgress / trackLen);
+    if (lapNow > (r._lapIdx || 0)) {
+      if (state.mode === 'timetrial') {
+        if (lapNow === 0) {
+          r._lapTiming = true; r._lapStartTime = state.raceTime; r._lapStartPenalty = penaltySeconds;
+        } else if (r._lapTiming) {
+          const lapTime = state.raceTime - r._lapStartTime + (penaltySeconds - r._lapStartPenalty);
+          const bkey = 'frf_bestlap_' + state.trackId + '_' + getLaps();
+          const prevBest = parseFloat(localStorage.getItem(bkey) || '0');
+          if (lapTime > 0 && (!prevBest || lapTime < prevBest)) {
+            try { localStorage.setItem(bkey, String(lapTime)); } catch (e) {}
+          }
+          r._lapStartTime = state.raceTime; r._lapStartPenalty = penaltySeconds;
+        }
+      }
+      r._lapIdx = lapNow;
+    }
     if (!r.finished && r.totalProgress >= getLaps() * trackLen) {
       r.finished = true;
       r.finishTime = state.raceTime + penaltySeconds;
@@ -1027,6 +1047,20 @@ function updateGhost() {
   const spin = Math.hypot(b.x - a.x, b.z - a.z) * f / 0.4 * 0.06;
   for (const w of ghost.wheels) w.wheel.rotation.x += spin;
 }
+/* Test hook (automated drive tests): simple tangent-following autopilot. */
+let autoDrive = false;
+function applyAutoDrive() {
+  if (!autoDrive || !player || state.raceState !== 'racing') return;
+  const idx = nearestSampleIdx(player.mesh.position, player.lastIdx);
+  const tan = tangents[idx], n = normalOf(tan), c = samples[idx];
+  const p = player.mesh.position;
+  const lat = (p.x - c.x) * n.x + (p.z - c.z) * n.z;
+  const err = wrapDelta(yawOf(tan) + clamp(lat * 0.055, -0.5, 0.5) - player.yaw, Math.PI * 2);
+  keys.left = err > 0.05; keys.right = err < -0.05;
+  keys.gas = Math.abs(err) < 0.7;
+  keys.brake = Math.abs(err) > 0.55 && Math.abs(player.speedF || 0) > 15;
+}
+
 function recordTimeTrial(dt) {
   ttRecordTimer += dt;
   if (ttRecordTimer < 0.2 || !player) return;
@@ -1246,7 +1280,7 @@ function showResults() {
     'Finished ' + ORDINAL(myIdx + 1) + ' in ' + fmtTime(myTime) +
     (penaltySeconds > 0 ? '  (+' + penaltySeconds + 's penalties)' : '') +
     (state.mode === 'stunt' ? '  ·  Stunt score: ' + Math.round(player.stuntScore) : '') +
-    (state.mode === 'timetrial' ? '  ·  Best ' + fmtTime(parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || Infinity) : '');
+    (state.mode === 'timetrial' ? '  ·  Best ' + fmtTime(parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || Infinity) + '  ·  Best lap ' + fmtTime(parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || Infinity) : '');
   const tb = el.resultsBody;
   tb.innerHTML = '';
   rows.forEach((row, i) => {
@@ -1878,6 +1912,7 @@ function animate() {
     player && (player.mesh.position.y = 0);
   } else if (state.raceState === 'racing' || state.raceState === 'finished') {
     state.raceTime += dt;
+    applyAutoDrive();
     updatePlayer(dt);
     // After player finishes, let the rest of the field keep rolling behind results.
     // Online, the field is simulated by the server — only send inputs + predict.
@@ -1912,6 +1947,21 @@ try {
   refreshProfile().catch(() => {}); // returning player sees their stats in the menu
   // Small read-only debug handle (used by automated drive tests / troubleshooting)
   window.__frfDropWS = () => { try { ws && ws.close(); } catch (e) {} }; // test hook: simulate a connection drop
+  window.__frfAutoDrive = on => { autoDrive = !!on; }; // test hook: tangent-following autopilot
+  window.__frfSeek = s => { // test hook: teleport the player to progress s (metres)
+    if (!player) return;
+    const { pos, tan } = posFromS(s, 0);
+    player.mesh.position.set(pos.x, 0, pos.z);
+    player.yaw = yawOf(tan);
+    player.vel.set(Math.sin(player.yaw) * 10, 0, Math.cos(player.yaw) * 10);
+    player.y = 0; player.vy = 0; player.airborne = false;
+    player.totalProgress = s;
+    player.lastIdx = idxFromS(s);
+    player.lastCpCount = Math.floor(s / (trackLen / 8));
+    player.lastCheckpointS = Math.max(player.startS, player.lastCpCount * (trackLen / 8));
+    player._lapIdx = Math.floor(s / trackLen);
+    player._lapTiming = true; player._lapStartTime = state.raceTime; player._lapStartPenalty = penaltySeconds;
+  };
   window.__frfDebug = () => {
     if (!player) return null;
     const idx = player.lastIdx, c = samples[idx], n = normalOf(tangents[idx]);
@@ -1925,7 +1975,7 @@ try {
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
       state: state.raceState, trackLen,
-      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
+      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
       perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },
