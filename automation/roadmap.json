@@ -471,10 +471,11 @@
     {
       "id": "quick-chat",
       "title": "Quick-chat presets in race (WS relay sanitized to preset list, bot replies offline)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "rematch-vote",

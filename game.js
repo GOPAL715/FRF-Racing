@@ -20,7 +20,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
    forever (GC churn in per-frame code is the #1 source of hitching). */
 const el = {};
 const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pauseMenu', 'banner', 'countdown',
-  'posBig', 'lapTxt', 'timeTxt', 'cpTxt', 'lapTimeRow', 'lapTimeTxt', 'elimRow', 'elimTxt', 'standingsBox', 'speedTxt', 'stuntTxt', 'stuntBox', 'fxBoost', 'fxShield', 'fxHandle',
+  'posBig', 'lapTxt', 'timeTxt', 'cpTxt', 'lapTimeRow', 'lapTimeTxt', 'elimRow', 'elimTxt', 'standingsBox', 'speedTxt', 'stuntTxt', 'stuntBox', 'fxBoost', 'fxShield', 'fxHandle', 'chatFeed', 'chatBar', 'chatBtn',
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
@@ -670,6 +670,7 @@ addEventListener('keydown', ev => {
   if (KEYMAP[ev.code]) { keys[KEYMAP[ev.code]] = true; inputDirty = true; ev.preventDefault(); }
   if (ev.code === 'KeyR' && state.raceState === 'racing') resetToCheckpoint();
   if (ev.code === 'KeyC' && (state.raceState === 'racing' || state.raceState === 'countdown')) { camMode = (camMode + 1) % 3; showBanner(['CHASE CAM', 'FAR CAM', 'LOW CAM'][camMode], 900); }
+  if (/^Digit[1-8]$/.test(ev.code)) sendChat(parseInt(ev.code.slice(5), 10) - 1);
   if (ev.code === 'KeyM') toggleMute();
   if ((ev.code === 'KeyP' || ev.code === 'Escape')) {
     if (state.raceState === 'racing') pauseGame();
@@ -782,6 +783,7 @@ function startRace() {
   ensureAudio();
   ttRecording = []; ttRecordTimer = 0; lastSplit = null; // fresh ghost recording for this run (offline modes)
   elimNextAt = 20; // elimination mode: first elimination at raceTime 20s
+  nextBotChatAt = 18; // offline ambient bot chat
   buildRacers(currentDefs);
   if (state.mode === 'timetrial') {
     // Solo against the clock: no field, no server — drop any stale socket.
@@ -1839,6 +1841,37 @@ let pendingOnlineRace = false; // set when the race server starts a fresh race f
 // outbound inputs and inbound snapshots by this many ms each way.
 const LAG_MS = clamp(parseInt(new URLSearchParams(location.search).get('lag') || localStorage.getItem('frf_lag_ms') || '0', 10) || 0, 0, 1000);
 const pendingSnapshots = []; // {at, snap}, drained in the frame loop
+/* Quick-chat: preset phrases only (indices relayed by the race server,
+   which validates range + cooldown). Keys 1-8 or the 💬 chip bar. */
+const CHAT_PRESETS = ['Nice! 👍', 'GG! 🏁', 'Sorry! 🙏', 'Watch out! ⚠️', 'Boosting ⚡', 'Wait for me! ⏳', 'P1 incoming 🔥', 'Oops 😅'];
+let chatCount = 0;
+function showChatLine(name, text, mine) {
+  if (!text || !el.chatFeed) return;
+  chatCount++;
+  const feed = el.chatFeed;
+  const d = document.createElement('div');
+  d.className = 'chat-line' + (mine ? ' chat-mine' : '');
+  d.textContent = name + ': ' + text;
+  feed.appendChild(d);
+  while (feed.children.length > 6) feed.removeChild(feed.firstChild);
+  setTimeout(() => d.classList.add('chat-old'), 4000);
+  setTimeout(() => d.remove(), 6500);
+}
+function sendChat(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= CHAT_PRESETS.length) return;
+  if (state.raceState !== 'racing' && state.raceState !== 'countdown') return;
+  if (state.online) {
+    wsSend({ type: 'chat', preset: i });
+  } else {
+    showChatLine(state.playerName || 'You', CHAT_PRESETS[i], true);
+    if (Math.random() < 0.5) setTimeout(() => {
+      const bots = (currentDefs || []).filter(d => !d.isPlayer);
+      const b = bots[Math.floor(Math.random() * bots.length)];
+      if (b && state.raceState === 'racing') showChatLine(b.name, CHAT_PRESETS[Math.floor(Math.random() * CHAT_PRESETS.length)], false);
+    }, 900 + Math.random() * 1200);
+  }
+}
+let nextBotChatAt = 18; // offline ambient bot chat (raceTime-based)
 function wsSend(obj) {
   const s = JSON.stringify(obj);
   const deliver = () => { try { if (ws && ws.readyState === 1) ws.send(s); } catch (e) {} };
@@ -1909,6 +1942,8 @@ function attachWSHandlers(inst, mode, done) {
       if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; if (m.phase === 'racing') state._midRaceJoin = true; state._spectator = !!m.spectator; if (m.spectator) showBanner('👀 SPECTATING — Tab to change target', 2200); done && done(true); }
     } else if (m.type === 'starting') {
       state.online = true; pendingOnlineRace = true; done && done(true);
+    } else if (m.type === 'chat') {
+      showChatLine(m.name || 'Racer', CHAT_PRESETS[m.preset], m.from === serverId);
     } else if (m.type === 'state') {
       if (LAG_MS > 0) pendingSnapshots.push({ at: performance.now() + LAG_MS, snap: m });
       else applySnapshot(m);
@@ -2210,6 +2245,12 @@ function wireMenu() {
   $('helpBtn').addEventListener('click', () => $('helpPanel').classList.toggle('hidden'));
   $('historyBtn').addEventListener('click', showHistory);
   $('boardBtn').addEventListener('click', showLeaderboard);
+  el.chatBar.innerHTML = CHAT_PRESETS.map((t, i) => '<button class="chat-chip" data-chat="' + i + '">' + escapeHtml(t) + '</button>').join('');
+  el.chatBar.addEventListener('click', ev => {
+    const chip = ev.target.closest('[data-chat]');
+    if (chip) sendChat(parseInt(chip.dataset.chat, 10));
+  });
+  el.chatBtn.addEventListener('click', () => el.chatBar.classList.toggle('hidden'));
   el.boardBox.addEventListener('click', ev => {
     if (ev.target.id === 'boardPrev' && boardPage > 0) { boardPage--; loadBoardPage().catch(() => {}); }
     if (ev.target.id === 'boardNext' && boardCount >= BOARD_PAGE_SIZE) { boardPage++; loadBoardPage().catch(() => {}); }
@@ -2309,7 +2350,15 @@ function animate() {
         }
       }
     }
-    if (!state.online && state.raceState === 'racing') { recordGhostRun(dt); updateGhost(); }
+    if (!state.online && state.raceState === 'racing') {
+      recordGhostRun(dt); updateGhost();
+      if (state.raceTime >= nextBotChatAt) {
+        const bots = (currentDefs || []).filter(d => !d.isPlayer);
+        const b = bots[Math.floor(Math.random() * bots.length)];
+        if (b) showChatLine(b.name, CHAT_PRESETS[Math.floor(Math.random() * CHAT_PRESETS.length)], false);
+        nextBotChatAt = state.raceTime + 18 + Math.random() * 25;
+      }
+    }
     if (state.online && (inputDirty || ++frameCount % 3 === 0)) { sendInputs(); inputDirty = false; }
     updatePickups(dt);
     updateConfetti(dt);
@@ -2369,7 +2418,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen,
+      state: state.raceState, trackLen, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,

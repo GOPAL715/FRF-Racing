@@ -37,6 +37,10 @@ const COUNTDOWN_S = 3.0; // matches the client's 3-2-1-GO (its timer shows GO at
 // or half-open connection instead coasts to a stop rather than driving blind.
 const INPUT_STALE_TICKS = 22;
 const EMPTY_INPUT = Object.freeze({ gas: false, brake: false, left: false, right: false, drift: false });
+// Quick-chat presets are indices into the client's preset list (server only
+// validates range + relays the index — never free text).
+const CHAT_PRESET_COUNT = 8;
+const CHAT_COOLDOWN_MS = 700;
 // Largest single WebSocket frame / assembled fragmented message we accept —
 // client messages are a few hundred bytes; anything far bigger is abuse.
 const MAX_PAYLOAD_BYTES = 16384;
@@ -243,6 +247,17 @@ class RaceRoom {
   broadcast(obj) {
     for (const r of this.humans()) if (r.conn && r.connected) r.conn.send(obj);
     for (const c of this.spectators.values()) { try { c.send(obj); } catch { /* spectator gone */ } }
+  }
+
+  /** Quick-chat: relay a preset index (validated, cooldown-limited). */
+  relayChat(fromId, fromName, preset) {
+    if (!Number.isInteger(preset) || preset < 0 || preset >= CHAT_PRESET_COUNT) return;
+    if (!this._chatLast) this._chatLast = new Map();
+    const key = fromId || ('spec:' + fromName);
+    const now = Date.now();
+    if (now - (this._chatLast.get(key) || 0) < CHAT_COOLDOWN_MS) return;
+    this._chatLast.set(key, now);
+    this.broadcast({ type: 'chat', from: fromId || null, name: String(fromName || 'Racer').slice(0, 24), preset });
   }
 
   addSpectator(conn, key) { this.spectators.set(key, conn); }
@@ -555,6 +570,9 @@ function attachRaceServer(httpServer, opts = {}) {
         const r = rm.racers.get(pkt.playerId); if (r) rm.setInput(r, pkt.input || {});
       } else if (pkt.kind === 'reset') {
         const r = rm.racers.get(pkt.playerId); if (r) rm.applyReset(r);
+      } else if (pkt.kind === 'chat') {
+        const r = pkt.playerId ? rm.racers.get(pkt.playerId) : null;
+        rm.relayChat(r ? r.id : null, r ? r.name : 'Spectator', pkt.preset);
       } else if (pkt.kind === 'leave') {
         const r = rm.racers.get(pkt.playerId);
         if (r) { r.connected = false; rm.setInput(r, EMPTY_INPUT); }
@@ -706,10 +724,18 @@ function attachRaceServer(httpServer, opts = {}) {
           })).catch(() => {});
         } else if (msg.type === 'reset') {
           Promise.resolve(relay.publish(inChannel(px.raceId), { kind: 'reset', playerId: px.playerId })).catch(() => {});
+        } else if (msg.type === 'chat') {
+          Promise.resolve(relay.publish(inChannel(px.raceId), { kind: 'chat', playerId: px.playerId || null, preset: msg.preset })).catch(() => {});
         }
         return;
       }
-      if (!room || !me) return;
+      if (!room) return;
+      if (msg.type === 'chat') {
+        if (me) room.relayChat(me.id, me.name, msg.preset);
+        else if (room.spectators.has(conn)) room.relayChat(null, 'Spectator', msg.preset);
+        return;
+      }
+      if (!me) return;
       if (msg.type === 'input') {
         room.setInput(me, msg);
       } else if (msg.type === 'reset') {
