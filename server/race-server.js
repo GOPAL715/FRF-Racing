@@ -517,7 +517,12 @@ function attachRaceServer(httpServer, opts = {}) {
     };
   });
 
-  const timer = setInterval(() => {
+  // Accumulator scheduler: run floor(elapsed/DT) fixed steps per callback so
+  // the sim holds a true 30 Hz even when the host timer is coarse (Windows
+  // timers quantize 33 ms -> ~46 ms, which would otherwise run the race in
+  // slow motion). Catch-up is bounded; after a long stall we resync clocks.
+  let lastTickAt = Date.now();
+  function stepAllRooms() {
     const now = Date.now();
     for (const [id, room] of [...rooms.entries()]) {
       room.step(now);
@@ -529,6 +534,15 @@ function attachRaceServer(httpServer, opts = {}) {
         }
       }
     }
+  }
+  const timer = setInterval(() => {
+    const now = Date.now();
+    let steps = Math.floor((now - lastTickAt) / tickMs);
+    if (steps < 1) return;
+    if (steps > 3) steps = 3;
+    lastTickAt += steps * tickMs;
+    if (now - lastTickAt > tickMs * 3) lastTickAt = now;
+    for (let s = 0; s < steps; s++) stepAllRooms();
   }, tickMs);
   timer.unref && timer.unref();
 
