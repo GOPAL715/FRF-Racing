@@ -2,8 +2,8 @@
 
 A 3D arcade racer: **one identical car model for everyone — you pick the color.**
 Solo races are you + 5 bots; online races contain **only the connected humans**
-(if 3 friends connect, it's a 3-car race — never bots). Three tracks (Coast
-Circuit, Canyon GP, Forest Ring) with jumps, booster pickups, driftable corners,
+(if 3 friends connect, it's a 3-car race — never bots). Four tracks (Coast
+Circuit, Canyon GP, Forest Ring, Harbor GP) with jumps, booster pickups, driftable corners,
 run-off areas and barriers, checkpoint resets, and a lobby → matchmaking →
 race → results flow backed by HTTP APIs (real-time driving goes over the
 multiplayer connection, never HTTP).
@@ -36,7 +36,7 @@ With no API running, the game falls back to a local practice lobby with
 
 - **Modes:** Circuit (1/2/3/5 laps) · Sprint (1 lap) · Stunt Show (airtime +
   drift score) · Obstacle Survival (cone obstacles; shields smash through)
-- **Tracks:** Coast Circuit · Canyon GP · Forest Ring — grouped players race the same track
+- **Tracks:** Coast Circuit · Canyon GP · Forest Ring · Harbor GP — grouped players race the same track
 - **Boosters:** ⚡ Boost (3 s speed) · 🛡 Shield (6 s, negates run-off slowdown
   and obstacle hits) · 🎯 Grip (6 s handling) — pads respawn after 8 s
 - **Track:** closed circuit, start gantry, 7 checkpoint gates, 2 launch ramps,

@@ -33,7 +33,7 @@ const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
 const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f5f5', '#ff6ec7'];
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo field = 1 player + 5 bots (6 total); multiplayer = humans only, never bots
-const TRACK_IDS = ['coast', 'canyon', 'forest'];
+const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor'];
 const TICK_RATE = 30; // dedicated race server tick (tune 30-60 in Unity build)
 
 /** Build the 8-driver field for a lobby: the real player(s) + bot rivals. */
@@ -484,6 +484,7 @@ function createServer(opts = {}) {
     onRoomClosed: raceId => backend.unregisterRoom(raceId),
     instanceId,
     maxRooms: maxRoomsPerInstance,
+    joinLimitPerMinute: opts.joinLimitPerMinute,
     // Cross-instance room relay over Redis pub/sub (backend.publish exists
     // only on RedisBackend): first claimer owns the sim, others proxy.
     relay: typeof backend.publish === 'function' ? backend : null,

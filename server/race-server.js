@@ -451,7 +451,7 @@ class RaceRoom {
 function attachRaceServer(httpServer, opts = {}) {
   const trackCache = new Map();
   const getTrack = id => {
-    const key = ['coast', 'canyon', 'forest'].includes(id) ? id : 'coast';
+    const key = ['coast', 'canyon', 'forest', 'harbor'].includes(id) ? id : 'coast';
     if (!trackCache.has(key)) trackCache.set(key, createTrack(key));
     return trackCache.get(key);
   };
@@ -542,6 +542,8 @@ function attachRaceServer(httpServer, opts = {}) {
   }
   const tickMs = Math.round(1000 / TICK_HZ);
   const maxRooms = opts.maxRooms || 256; // admission cap per instance (DoS/limit guard)
+  const joinLimitPerMinute = opts.joinLimitPerMinute || 30;
+  const joinHits = new Map(); // ip -> [join timestamps in the last minute]
   let tickMsEma = 0; // EWMA of stepAllRooms duration — saturation signal for metrics
 
   httpServer.on('upgrade', (req, socket) => {
@@ -562,6 +564,14 @@ function attachRaceServer(httpServer, opts = {}) {
       let msg;
       try { msg = JSON.parse(text); } catch { return; }
       if (msg.type === 'join') {
+        // Per-IP join rate limit (checked synchronously before any await, so
+        // concurrent join bursts on one socket are counted correctly).
+        const ip = socket.remoteAddress || 'unknown';
+        const nowMs = Date.now();
+        if (joinHits.size > 4096) joinHits.clear();
+        const hits = (joinHits.get(ip) || []).filter(t => nowMs - t < 60000);
+        hits.push(nowMs); joinHits.set(ip, hits);
+        if (hits.length > joinLimitPerMinute) { conn.send({ type: 'error', error: 'rate limited' }); conn.close(); return; }
         // Optional auth hook (wired by server.js): a join claiming a playerId
         // must present that player's guest token — no racing as someone else.
         if (typeof opts.validatePlayer === 'function' && msg.playerId) {
@@ -581,7 +591,7 @@ function attachRaceServer(httpServer, opts = {}) {
           claimTokens.set(raceId, claimToken);
         }
         if (!room) {
-          const trackId = ['coast', 'canyon', 'forest'].includes(msg.trackId) ? msg.trackId : 'coast';
+          const trackId = ['coast', 'canyon', 'forest', 'harbor'].includes(msg.trackId) ? msg.trackId : 'coast';
           room = new RaceRoom(getTrack(trackId), raceId, { ...msg, trackId, onResults: recordResults });
           rooms.set(raceId, room);
           const info = {

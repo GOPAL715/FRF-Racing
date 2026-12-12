@@ -133,7 +133,7 @@ async function main() {
     assert(mB.server && mB.server.protocol === 'websocket' && mB.server.tickRate >= 30, 'matched ticket carries race-server details (30 Hz)');
 
     // --- Track definitions: all three layouts build sane sampled circuits ---
-    for (const [tid, sx, sz] of [['coast', 0, 125], ['canyon', 0, 120], ['forest', 0, 125]]) {
+    for (const [tid, sx, sz] of [['coast', 0, 125], ['canyon', 0, 120], ['forest', 0, 125], ['harbor', 0, 125]]) {
       const tr = createTrack(tid);
       assert(tr.trackLen > 500 && tr.samples.length === 600 && Math.abs(tr.samples[0].x - sx) < 1 && Math.abs(tr.samples[0].z - sz) < 1, 'track ' + tid + ' sampled correctly (' + Math.round(tr.trackLen) + ' m)');
     }
@@ -325,6 +325,34 @@ async function main() {
       assert(await tryJoin('race_cap2') === 'error:server full', 'second room rejected at instance room cap (server full)');
       capSrv.close();
       await capSrv.closeStores();
+    }
+
+    // --- WS join rate limit: bursts beyond the per-IP cap get an error + close ---
+    {
+      const rlSrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), joinLimitPerMinute: 3, instanceId: 'rl1' });
+      await new Promise(r => rlSrv.listen(0, '127.0.0.1', r));
+      const rlBase = 'http://127.0.0.1:' + rlSrv.address().port;
+      const rg = await (await fetch(rlBase + '/api/v1/auth/guest', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: 'RateLimit', color: '#ffffff' }),
+      })).json();
+      const burst = await new Promise(resolve => {
+        const ws = new WebSocket(rlBase.replace('http', 'ws') + '/race');
+        const seen = { welcomes: 0, rateLimited: false };
+        const to = setTimeout(() => { try { ws.close(); } catch { /* noop */ } resolve(seen); }, 6000);
+        ws.onopen = () => {
+          for (let i = 0; i < 5; i++) ws.send(JSON.stringify({ type: 'join', raceId: 'race_rl_' + i, playerId: rg.playerId, token: rg.token, name: 'RateLimit', mode: 'sprint', laps: 1 }));
+        };
+        ws.onmessage = e => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'welcome') seen.welcomes++;
+          if (m.type === 'error' && m.error === 'rate limited') { seen.rateLimited = true; clearTimeout(to); try { ws.close(); } catch { /* noop */ } resolve(seen); }
+        };
+        ws.onerror = () => { /* close follows; timeout resolves */ };
+      });
+      assert(burst.rateLimited && burst.welcomes <= 3, `join burst rate-limited after cap (welcomes=${burst.welcomes} <= 3, error received)`);
+      rlSrv.close();
+      await rlSrv.closeStores();
     }
 
     const home = await fetch(base + '/');
