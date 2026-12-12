@@ -126,7 +126,10 @@ GET    /api/v1/lobbies/{lobbyId}
 POST   /api/v1/races/{raceId}/results
 GET    /api/v1/players/{playerId}/profile
 GET    /api/v1/players/{playerId}/race-history
+GET    /api/v1/leaderboard?trackId=coast&limit=10   (best time per player; results carry trackId)
 GET    /api/v1/health
+GET    /api/v1/ready                                  (store + matchmaking checks)
+GET    /api/v1/metrics                                (?format=prometheus for text exposition)
 ```
 
 Both backends validate result placements (must be a 1..n permutation with

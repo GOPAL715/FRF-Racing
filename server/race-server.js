@@ -409,7 +409,7 @@ class RaceRoom {
   collectResults() {
     const ordered = this.standings();
     return {
-      raceId: this.raceId, mode: this.mode, laps: this.laps,
+      raceId: this.raceId, mode: this.mode, laps: this.laps, trackId: this.track.id,
       verifiedAt: new Date().toISOString(),
       placements: ordered.map((r, i) => {
         const projected = !r.finished;

@@ -67,6 +67,15 @@ async function main() {
     const history = await call('GET', '/api/v1/players/' + pid + '/race-history', undefined, tok);
     assert(history.status === 200 && history.json.history.length === 1, 'race history has the saved race');
 
+    const lbPost = await call('POST', '/api/v1/races/' + matched.raceId + '/results', {
+      playerId: pid, placements, playerPosition: 1, durationMs: 90000, mode: 'circuit', laps: 3, trackId: 'coast',
+    }, tok);
+    assert(lbPost.status === 201, 'tracked result recorded for leaderboard');
+    const lb = await call('GET', '/api/v1/leaderboard?trackId=coast');
+    assert(lb.status === 200 && lb.json.entries.length >= 1 && lb.json.entries[0].playerId === pid && lb.json.entries[0].timeMs === 90000, 'leaderboard returns best coast time for the player');
+    const lbBad = await call('GET', '/api/v1/leaderboard?trackId=nope');
+    assert(lbBad.status === 400, 'leaderboard rejects unknown trackId (400)');
+
     const cancel = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid }, tok);
     const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId, undefined, tok);
     assert(del.status === 200, 'ticket can be cancelled');
@@ -259,6 +268,9 @@ async function main() {
     assert(aliceMoved, 'authoritative sim moved the human car from inputs');
     const bobSeen = bob.states.length && bob.states[bob.states.length - 1].racers.some(r => r.id === gB.json.playerId);
     assert(bobSeen, 'second client receives the first client in snapshots');
+    const late = await wsJoin({ type: 'join', raceId: mB.raceId, playerId: gD.json.playerId, token: gD.json.token, name: 'Dee', color: '#b44dff', mode: 'circuit', laps: 3, slot: 2 });
+    assert(late.welcome && late.welcome.phase === 'racing', 'late joiner welcomed mid-race (phase=racing)');
+    late.ws.close();
     alice.ws.close(); bob.ws.close();
 
     // --- Solo WS: one human alone -> bots fill after the wait window ---

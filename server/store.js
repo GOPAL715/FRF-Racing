@@ -13,6 +13,7 @@
  *   rotateToken(playerId, token) -> replaces the stored opaque token
  *   updateProfile(playerId, {displayName?, color?}) -> updated player|null
  *   recordRace(record)           -> inserts result; bumps player races/wins if known
+ *   getLeaderboard(trackId, limit) -> [{playerId, displayName, timeMs, raceId, finishedAt}] best per player
  *   getHistory(playerId)         -> [record] newest first
  *   countPlayers() / countRaces()
  *   saveVerifiedResult(record)   -> authoritative placements from a race-server
@@ -88,6 +89,19 @@ class JsonStore {
     this.save();
   }
   async getHistory(playerId) { return this.data.history[playerId] || []; }
+  async getLeaderboard(trackId, limit = 10) {
+    const best = new Map();
+    for (const r of this.data.races) {
+      if (r.trackId !== trackId || !r.playerId || !(r.durationMs > 0)) continue;
+      const cur = best.get(r.playerId);
+      if (!cur || r.durationMs < cur.timeMs) best.set(r.playerId, {
+        playerId: r.playerId,
+        displayName: (this.data.players[r.playerId] || {}).displayName || 'Racer',
+        timeMs: r.durationMs, raceId: r.raceId, finishedAt: r.finishedAt,
+      });
+    }
+    return [...best.values()].sort((a, b) => a.timeMs - b.timeMs).slice(0, limit);
+  }
   async saveVerifiedResult(record) {
     this.data.verified[record.raceId] = record;
     const keys = Object.keys(this.data.verified);
@@ -125,6 +139,7 @@ CREATE TABLE IF NOT EXISTS races (
   placements JSONB NOT NULL DEFAULT '[]'::jsonb,
   finished_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE races ADD COLUMN IF NOT EXISTS track_id TEXT;
 CREATE INDEX IF NOT EXISTS races_player_finished_idx ON races(player_id, finished_at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS verified_results (
   race_id TEXT PRIMARY KEY,
@@ -143,7 +158,7 @@ function rowToPlayer(r) {
 function rowToRecord(r) {
   return {
     raceId: r.race_id, playerId: r.player_id, playerPosition: r.player_position,
-    durationMs: Number(r.duration_ms), mode: r.mode, laps: r.laps,
+    durationMs: Number(r.duration_ms), mode: r.mode, laps: r.laps, trackId: r.track_id || null,
     penaltySeconds: r.penalty_seconds, stuntScore: r.stunt_score, verified: r.verified,
     placements: r.placements,
     finishedAt: r.finished_at instanceof Date ? r.finished_at.toISOString() : r.finished_at,
@@ -212,12 +227,13 @@ class PgStore {
       await client.query('BEGIN');
       await client.query(
         `INSERT INTO races (race_id, player_id, player_position, duration_ms, mode, laps,
-           penalty_seconds, stunt_score, verified, placements, finished_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+           penalty_seconds, stunt_score, verified, placements, finished_at, track_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [record.raceId, record.playerId || null, record.playerPosition ?? null,
          record.durationMs ?? 0, record.mode || 'circuit', record.laps ?? null,
          record.penaltySeconds ?? 0, record.stuntScore ?? 0, !!record.verified,
-         JSON.stringify(record.placements || []), record.finishedAt || new Date().toISOString()]);
+         JSON.stringify(record.placements || []), record.finishedAt || new Date().toISOString(),
+         record.trackId || null]);
       if (record.playerId) {
         await client.query(
           'UPDATE players SET races = races + 1, wins = wins + $2 WHERE player_id = $1',
@@ -234,6 +250,23 @@ class PgStore {
     const { rows } = await this.pool.query(
       'SELECT * FROM races WHERE player_id = $1 ORDER BY finished_at DESC, id DESC LIMIT 100', [playerId]);
     return rows.map(rowToRecord);
+  }
+  async getLeaderboard(trackId, limit = 10) {
+    await this.ready;
+    const { rows } = await this.pool.query(
+      `SELECT player_id, display_name, time_ms, race_id, finished_at FROM (
+         SELECT DISTINCT ON (r.player_id) r.player_id, p.display_name,
+                r.duration_ms AS time_ms, r.race_id, r.finished_at
+         FROM races r LEFT JOIN players p ON p.player_id = r.player_id
+         WHERE r.track_id = $1 AND r.duration_ms > 0 AND r.player_id IS NOT NULL
+         ORDER BY r.player_id, r.duration_ms ASC
+       ) best ORDER BY time_ms ASC, finished_at ASC LIMIT $2`,
+      [trackId, limit]);
+    return rows.map(r => ({
+      playerId: r.player_id, displayName: r.display_name || 'Racer',
+      timeMs: Number(r.time_ms), raceId: r.race_id,
+      finishedAt: r.finished_at instanceof Date ? r.finished_at.toISOString() : r.finished_at,
+    }));
   }
   async saveVerifiedResult(record) {
     await this.ready;

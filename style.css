@@ -67,6 +67,9 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 #onlineStatus { font-size:12px; color:#8fa3d9; margin-top:9px; line-height:1.45; min-height:32px; }
 #onlineStatus code { color:#ffd23f; }
 #profileBox { font-size:13px; color:#c4d2f7; margin-top:4px; }
+#boardBox { margin-top:10px; font-size:13px; color:#c4d2f7; line-height:1.6; background:rgba(10,16,38,.8); border:1px solid #2b3a66; border-radius:10px; padding:10px 13px; }
+#boardBox table { width:100%; border-collapse:collapse; } #boardBox td { padding:2px 6px; text-align:left; }
+#boardBox .lb-me { color:#ffd23f; font-weight:700; }
 #lobbyList { display:flex; flex-direction:column; gap:4px; margin-top:7px; }
 .lobby-row { display:flex; align-items:center; gap:10px; background:rgba(10,16,38,.75); border:1px solid #2b3a66; border-radius:9px; padding:6px 11px; font-size:14px; }
 .lobby-row .dot { width:15px; height:15px; border-radius:4px; border:1px solid rgba(255,255,255,.45); flex:none; }

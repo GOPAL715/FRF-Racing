@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -672,9 +672,13 @@ function startRace() {
     ws = null; state.online = false; clearRemoteCars(); lastSnapshot = null; serverId = null;
   }
   lastServerDelta = 0;
-  state.raceState = 'countdown';
+  // Mid-race join: the server is already racing — skip the local countdown
+  // and sync the clock to the authoritative sim time instead.
+  const midRaceJoin = !!state._midRaceJoin; state._midRaceJoin = false;
+  state.raceState = midRaceJoin ? 'racing' : 'countdown';
   state.countdownT = 3.6; state.lastCountShown = -1;
-  state.raceTime = 0; penaltySeconds = 0;
+  state.raceTime = (midRaceJoin && lastSnapshot) ? (lastSnapshot.simTime || 0) : 0;
+  penaltySeconds = 0;
   hudCache.place = -1; hudCache.gateK = -1; // force fresh HUD writes this race
   el.menu.classList.add('hidden');
   el.results.classList.add('hidden');
@@ -686,7 +690,7 @@ function startRace() {
   if (og) og.visible = state.mode === 'survival';
   for (const o of obstacles) { o.mesh.rotation.set(0, 0, 0); }
   updateStandings();
-  el.countdown.classList.remove('hidden');
+  if (midRaceJoin) el.countdown.classList.add('hidden'); else el.countdown.classList.remove('hidden');
 }
 
 function pauseGame() {
@@ -1324,7 +1328,7 @@ async function submitResult(rows, myTime) {
     placements: rows.map((x, i) => ({ playerName: x.r.def.name, position: i + 1, timeMs: Math.round(x.time * 1000), color: '#' + x.r.def.color.toString(16).padStart(6, '0') })),
     playerPosition: rows.findIndex(x => x.r.isPlayer) + 1,
     durationMs: Math.round(myTime * 1000),
-    mode: state.mode, laps: getLaps(), penaltySeconds,
+    mode: state.mode, laps: getLaps(), penaltySeconds, trackId: state.trackId,
     stuntScore: Math.round(player ? player.stuntScore : 0),
   };
   if (state.session && state.session.raceId) {
@@ -1361,6 +1365,22 @@ async function refreshProfile() {
     box.textContent = '🏎 ' + prof.displayName + ' · Races ' + (prof.races || 0) + ' · Wins ' + (prof.wins || 0);
     box.classList.remove('hidden');
   } catch (e) { box.classList.add('hidden'); }
+}
+
+async function showLeaderboard() {
+  const box = el.boardBox;
+  box.classList.toggle('hidden');
+  if (box.classList.contains('hidden')) return;
+  const trackName = (TRACK_DEFS.find(t => t.id === state.trackId) || {}).name || state.trackId;
+  try {
+    const lb = await apiFetch('/api/v1/leaderboard?trackId=' + encodeURIComponent(state.trackId) + '&limit=10');
+    const myId = localStorage.getItem('frf_playerId');
+    box.innerHTML = '<b>🏆 ' + escapeHtml(trackName) + ' — best times</b><br>' + (lb.entries && lb.entries.length
+      ? '<table>' + lb.entries.map((e, i) => '<tr class="' + (e.playerId === myId ? 'lb-me' : '') + '"><td>' + (i + 1) + '.</td><td>' + escapeHtml(e.displayName) + '</td><td>' + fmtTime(e.timeMs / 1000) + '</td></tr>').join('') + '</table>'
+      : 'No timed races on this track yet — be the first!');
+  } catch (e) {
+    box.innerHTML = '<b>🏆 ' + escapeHtml(trackName) + '</b><br>Leaderboard unavailable (API offline).';
+  }
 }
 
 async function showHistory() {
@@ -1463,7 +1483,7 @@ function attachWSHandlers(inst, mode, done) {
         }
         return;
       }
-      if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; done && done(true); }
+      if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; if (m.phase === 'racing') state._midRaceJoin = true; done && done(true); }
     } else if (m.type === 'starting') {
       state.online = true; pendingOnlineRace = true; done && done(true);
     } else if (m.type === 'state') {
@@ -1731,6 +1751,7 @@ function wireMenu() {
   });
   $('helpBtn').addEventListener('click', () => $('helpPanel').classList.toggle('hidden'));
   $('historyBtn').addEventListener('click', showHistory);
+  $('boardBtn').addEventListener('click', showLeaderboard);
   $('resumeBtn').addEventListener('click', resumeGame);
   $('restartBtn').addEventListener('click', () => relaunchRace());
   $('quitBtn').addEventListener('click', quitToMenu);
@@ -1822,7 +1843,7 @@ try {
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
       state: state.raceState, trackLen,
-      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
+      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, raceId: state.session ? state.session.raceId : null, ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
       perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },

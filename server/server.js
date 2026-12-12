@@ -35,6 +35,7 @@ const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo field = 1 player + 5 bots (6 total); multiplayer = humans only, never bots
 const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor'];
 const TICK_RATE = 30; // dedicated race server tick (tune 30-60 in Unity build)
+const clampInt = (v, dflt, lo, hi) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt; };
 
 /** Build the 8-driver field for a lobby: the real player(s) + bot rivals. */
 function buildField(playersArr, mode) {
@@ -388,6 +389,7 @@ function createServer(opts = {}) {
             durationMs: verified && serverPlayer ? serverPlayer.timeMs : (body.durationMs ?? 0),
             mode: verifiedRecord ? verifiedRecord.mode : (body.mode || 'circuit'),
             laps: verifiedRecord ? verifiedRecord.laps : (body.laps ?? null),
+            trackId: (verifiedRecord && verifiedRecord.trackId) || body.trackId || null,
             penaltySeconds: body.penaltySeconds ?? 0,
             stuntScore: body.stuntScore ?? 0,
             verified,
@@ -428,6 +430,15 @@ function createServer(opts = {}) {
           if (!me) return;
           if (!(await store.getPlayer(id))) return sendJson(res, 404, { error: 'player not found' });
           return sendJson(res, 200, { playerId: id, history: await store.getHistory(id) });
+        }
+
+        // GET /api/v1/leaderboard?trackId=coast&limit=10 — best times per player
+        if (p === '/api/v1/leaderboard') {
+          const trackId = url.searchParams.get('trackId') || 'coast';
+          if (!TRACK_IDS.includes(trackId)) return sendJson(res, 400, { error: 'unknown trackId — expected one of ' + TRACK_IDS.join(', ') });
+          const limit = clampInt(url.searchParams.get('limit'), 10, 1, 50);
+          const entries = await store.getLeaderboard(trackId, limit);
+          return sendJson(res, 200, { trackId, entries });
         }
 
         if (p === '/api/v1/health') return sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: TICK_RATE, instanceId, region: instanceRegion });

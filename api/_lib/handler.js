@@ -299,6 +299,7 @@ const handlePostResults = wrap(async (req, res) => {
     penaltySeconds: body.penaltySeconds ?? 0,
     stuntScore: body.stuntScore ?? 0,
     verified: false, // no authoritative race server on this deployment (see race-server.js)
+    trackId: body.trackId || null,
     placements, finishedAt: new Date().toISOString(),
   };
   await s.pushRace(record);
@@ -346,7 +347,16 @@ const handleGetHistory = wrap(async (req, res) => {
   return sendJson(res, 200, { playerId: pl.playerId, history: await s.getHistory(pl.playerId) });
 });
 
+const handleLeaderboard = wrap(async (req, res) => {
+  const trackId = (req.query && req.query.trackId) || 'coast';
+  if (!TRACK_IDS.includes(trackId)) return sendJson(res, 400, { error: 'unknown trackId — expected one of ' + TRACK_IDS.join(', ') });
+  const n = parseInt(req.query && req.query.limit, 10);
+  const limit = Number.isFinite(n) ? Math.max(1, Math.min(50, n)) : 10;
+  const s = await store();
+  return sendJson(res, 200, { trackId, entries: await s.getLeaderboard(trackId, limit) });
+});
+
 module.exports = {
   handleHealth, handleMetrics, handleGuest, handleRefresh, handleCreateTicket, handleTicketById,
-  handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory,
+  handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory, handleLeaderboard,
 };

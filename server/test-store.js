@@ -89,7 +89,7 @@ async function main() {
 
     const placements = lobby.json.racers.map((r, i) => ({ playerName: r.displayName, position: i + 1, timeMs: 90000 + i * 1000 }));
     const result = await call(baseB, 'POST', '/api/v1/races/' + matched.raceId + '/results', {
-      playerId: pid, placements, playerPosition: 1, durationMs: 90000, mode: 'circuit', laps: 3,
+      playerId: pid, placements, playerPosition: 1, durationMs: 90000, mode: 'circuit', laps: 3, trackId: 'coast',
     }, tok);
     assert(result.status === 201 && result.json.ok, 'results recorded via B (PostgreSQL insert)');
 
@@ -98,6 +98,8 @@ async function main() {
     const history = await call(baseA, 'GET', '/api/v1/players/' + pid + '/race-history', undefined, tok);
     assert(history.json.history.length === 1 && history.json.history[0].mode === 'circuit' && history.json.history[0].verified === false,
       'race history via A has the PG record');
+    const lb = await call(baseB, 'GET', '/api/v1/leaderboard?trackId=coast');
+    assert(lb.status === 200 && lb.json.entries.some(e => e.playerId === pid && e.timeMs === 90000), 'leaderboard via B shows PG best time (trackId persisted)');
 
     // Verified results: a record produced by instance A's race server must
     // verify a results POST that lands on instance B (shared store).
