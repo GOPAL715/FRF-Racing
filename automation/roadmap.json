@@ -337,10 +337,11 @@
     {
       "id": "private-rooms",
       "title": "Private rooms with join codes (matcher grouping + create/join UI)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "track-atmosphere",
@@ -368,10 +369,11 @@
     {
       "id": "jwt-key-rotation",
       "title": "JWT key rotation (kid + previous-secret verify grace)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "vercel-tests",
