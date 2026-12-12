@@ -14,6 +14,10 @@
  *   createTicket(ticket) / getTicket(id) / saveTicket(ticket) / deleteTicket(id)
  *   queuedTickets()              -> tickets with status 'queued'
  *   saveLobby(lobby) / getLobby(id)
+ *   registerRoom(raceId, info) / unregisterRoom(raceId) / listRooms()
+ *                                -> cross-instance race-room registry (which
+ *                                   instance hosts which room; rooms themselves
+ *                                   still simulate on their owning instance)
  *   runAsLeader(fn)              -> runs fn() iff this instance holds the
  *                                   matcher lock (memory backend: always)
  *   close()
@@ -34,13 +38,16 @@ const RELEASE_LUA = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.
 
 const ticketKey = id => 'frf:ticket:' + id;
 const lobbyKey = id => 'frf:lobby:' + id;
+const roomKey = id => 'frf:room:' + id;
 const QUEUE_KEY = 'frf:queue';
+const ROOM_TTL_S = 3600; // rooms live minutes; the registry entry just needs to outlive them
 
 /* ---------------- In-memory backend (default) ---------------- */
 class MemoryBackend {
   constructor() {
     this.tickets = new Map();
     this.lobbies = new Map();
+    this.rooms = new Map();
   }
   async createTicket(t) { this.tickets.set(t.ticketId, t); }
   async getTicket(id) { return this.tickets.get(id) || null; }
@@ -49,6 +56,9 @@ class MemoryBackend {
   async queuedTickets() { return [...this.tickets.values()].filter(t => t.status === 'queued'); }
   async saveLobby(l) { this.lobbies.set(l.lobbyId, l); }
   async getLobby(id) { return this.lobbies.get(id) || null; }
+  async registerRoom(id, info) { this.rooms.set(id, info); }
+  async unregisterRoom(id) { this.rooms.delete(id); }
+  async listRooms() { return [...this.rooms.values()]; }
   async runAsLeader(fn) { await fn(); return true; }
   async close() { /* nothing to release */ }
 }
@@ -105,6 +115,18 @@ class RedisBackend {
   async getLobby(id) {
     const raw = await this.redis.get(lobbyKey(id));
     return raw ? JSON.parse(raw) : null;
+  }
+  async registerRoom(id, info) { await this.redis.set(roomKey(id), JSON.stringify(info), 'EX', ROOM_TTL_S); }
+  async unregisterRoom(id) { await this.redis.del(roomKey(id)); }
+  async listRooms() {
+    const keys = await this.redis.keys(roomKey('*'));
+    if (!keys.length) return [];
+    const pipe = this.redis.pipeline();
+    for (const k of keys) pipe.get(k);
+    const results = await pipe.exec();
+    const out = [];
+    for (const [err, raw] of results) { if (!err && raw) { try { out.push(JSON.parse(raw)); } catch { /* skip bad entry */ } } }
+    return out;
   }
   async runAsLeader(fn) {
     let hold = 0;

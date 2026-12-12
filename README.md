@@ -144,7 +144,9 @@ before. Race *rooms* still live on one instance, but the client connects
 its WebSocket straight to the ticket-issuing instance's race host
 (`ticket.server.host`, correct `ws`/`wss`) and verified results are
 persisted to the shared store — so HTTP can load-balance freely; only the
-socket itself is pinned (or use sticky sessions at the balancer).
+socket itself is pinned (or use sticky sessions at the balancer). Live
+rooms also register in a shared Redis registry (`/api/v1/metrics` reports
+`roomsByInstance`), so every instance can see where races are hosted.
 
 Next, in order: ① replace the placeholder contact addresses in
 `privacy.html`/`terms.html` and launch the web beta · ② regional race

@@ -62,6 +62,7 @@ function buildField(playersArr, mode) {
 function createServer(opts = {}) {
   const store = opts.store || createStoreFromEnv();      // store.js: JSON file or PostgreSQL
   const backend = opts.backend || createBackendFromEnv(); // queue.js: memory or Redis
+  const instanceId = (opts.instanceId || (crypto.randomBytes(4).toString('hex') + '@' + process.pid));
   const rateHits = new Map();  // ip -> [ts]
   const SOLO_FILL_MS = 6000;   // start with bots if no second human joins in time
 
@@ -286,12 +287,16 @@ function createServer(opts = {}) {
           const [players, racesRecorded, queued] = await Promise.all([
             store.countPlayers(), store.countRaces(), backend.queuedTickets(),
           ]);
+          const registered = await backend.listRooms().catch(() => []);
+          const roomsByInstance = {};
+          for (const r of registered) { const k = r.instanceId || 'unknown'; roomsByInstance[k] = (roomsByInstance[k] || 0) + 1; }
           return sendJson(res, 200, {
-            service: 'frf-race-api', tickRate: TICK_RATE,
+            service: 'frf-race-api', tickRate: TICK_RATE, instanceId,
             uptimeSec: Math.round(process.uptime()),
             players, racesRecorded,
             ticketsQueued: queued.length,
             raceRooms: rooms.length, humansOnline,
+            registeredRooms: registered.length, roomsByInstance,
           });
         }
 
@@ -327,10 +332,17 @@ function createServer(opts = {}) {
 
   server.store = store;
   server.backend = backend;
+  server.instanceId = instanceId;
   server.closeStores = async () => { await store.close().catch(() => {}); await backend.close().catch(() => {}); };
   // Verified room results are ALSO persisted to the shared store, so a results
   // POST landing on a different instance still verifies (see results handler).
-  server.raceServer = attachRaceServer(server, { onResultsPersist: rec => store.saveVerifiedResult(rec) }); // ws://<host>/race — authoritative 30 Hz race sim
+  // Rooms register themselves in the shared registry (which instance hosts
+  // them) for cross-instance visibility/routing; simulation stays local.
+  server.raceServer = attachRaceServer(server, {
+    onResultsPersist: rec => store.saveVerifiedResult(rec),
+    onRoomCreated: (raceId, info) => backend.registerRoom(raceId, { ...info, instanceId }),
+    onRoomClosed: raceId => backend.unregisterRoom(raceId),
+  }); // ws://<host>/race — authoritative 30 Hz race sim
   return server;
 }
 

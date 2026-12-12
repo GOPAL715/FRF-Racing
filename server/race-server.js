@@ -488,6 +488,12 @@ function attachRaceServer(httpServer, opts = {}) {
           const trackId = ['coast', 'canyon', 'forest'].includes(msg.trackId) ? msg.trackId : 'coast';
           room = new RaceRoom(getTrack(trackId), raceId, { ...msg, trackId, onResults: recordResults });
           rooms.set(raceId, room);
+          if (typeof opts.onRoomCreated === 'function') {
+            Promise.resolve(opts.onRoomCreated(raceId, {
+              raceId, trackId: room.track.id, mode: room.mode, laps: room.laps,
+              createdAt: new Date().toISOString(),
+            })).catch(err => console.error('[race-server] room register failed:', err.message));
+          }
         }
         me = room.addHuman(conn, msg);
         conn.send({ type: 'welcome', id: me.id, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
@@ -518,6 +524,9 @@ function attachRaceServer(httpServer, opts = {}) {
       const anyConn = room.humans().some(r => r.connected);
       if ((room.phase === 'finished' && !anyConn) || (room.phase === 'waiting' && !anyConn && now - room.firstJoinAt > 60000)) {
         rooms.delete(id);
+        if (typeof opts.onRoomClosed === 'function') {
+          Promise.resolve(opts.onRoomClosed(id)).catch(err => console.error('[race-server] room unregister failed:', err.message));
+        }
       }
     }
   }, tickMs);

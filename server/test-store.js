@@ -125,6 +125,28 @@ async function main() {
     const gone = await call(baseB, 'GET', '/api/v1/matchmaking/tickets/' + t2.json.ticketId);
     assert(del.status === 200 && gone.status === 404, 'ticket cancelled via A is gone when polled via B');
 
+    // Room registry: a room created on A is discoverable via B's backend,
+    // and B's metrics can see A's room (cross-instance visibility).
+    {
+      const ws = new WebSocket(baseA.replace('http', 'ws') + '/race');
+      await new Promise((resolve, reject) => {
+        const to = setTimeout(() => reject(new Error('ws registry welcome timeout')), 9000);
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'join', raceId: 'race_registry', playerId: pid, name: 'PgTester', mode: 'sprint', laps: 1 }));
+        ws.onmessage = e => { try { if (JSON.parse(e.data).type === 'welcome') { clearTimeout(to); resolve(); } } catch { /* ignore */ } };
+        ws.onerror = reject;
+      });
+      let reg = null;
+      for (let i = 0; i < 20 && !reg; i++) {
+        await new Promise(r => setTimeout(r, 250));
+        const list = await backendB.listRooms();
+        reg = list.find(r => r.raceId === 'race_registry') || null;
+      }
+      assert(reg && reg.instanceId === srvA.instanceId, 'room registered by A is discoverable via B (shared Redis registry)');
+      const mB = await call(baseB, 'GET', '/api/v1/metrics');
+      assert(mB.json.roomsByInstance && mB.json.roomsByInstance[srvA.instanceId] >= 1, 'metrics via B count A rooms by instance');
+      ws.close();
+    }
+
     const metrics = await call(baseB, 'GET', '/api/v1/metrics');
     assert(metrics.status === 200 && metrics.json.players >= 1 && metrics.json.racesRecorded >= 1, 'metrics via B see shared PG counts');
 
