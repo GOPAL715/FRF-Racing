@@ -322,7 +322,7 @@ function createServer(opts = {}) {
             playerId,
             displayName: (body.displayName || 'Racer').toString().slice(0, 20),
             color: body.color || '#ff8c1a',
-            races: 0, wins: 0, xp: 0, level: 1,
+            races: 0, wins: 0, xp: 0, level: 1, achievements: [],
             createdAt: new Date().toISOString(),
           };
           await store.createPlayer({ ...profile, token });
@@ -344,7 +344,7 @@ function createServer(opts = {}) {
             playerId, email,
             displayName: (body.displayName || email.split('@')[0] || 'Racer').toString().slice(0, 20),
             color: body.color || '#ff8c1a',
-            races: 0, wins: 0, xp: 0, level: 1,
+            races: 0, wins: 0, xp: 0, level: 1, achievements: [],
             createdAt: new Date().toISOString(),
           };
           await store.createPlayer({ ...profile, token, passHash: hashPassword(password) });
@@ -361,7 +361,7 @@ function createServer(opts = {}) {
             return sendJson(res, 401, { error: 'invalid email or password' });
           const token = issueToken(player.playerId);
           await store.rotateToken(player.playerId, token);
-          const profile = { playerId: player.playerId, email: player.email, displayName: player.displayName, color: player.color, races: player.races || 0, wins: player.wins || 0, xp: player.xp || 0, level: player.level || 1, createdAt: player.createdAt };
+          const profile = { playerId: player.playerId, email: player.email, displayName: player.displayName, color: player.color, races: player.races || 0, wins: player.wins || 0, xp: player.xp || 0, level: player.level || 1, achievements: player.achievements || [], createdAt: player.createdAt };
           return sendJson(res, 200, { playerId: player.playerId, token, expiresInSec: tokenTtlSec, profile });
         }
 

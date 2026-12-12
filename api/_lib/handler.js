@@ -13,7 +13,7 @@
  * Keep bot names/colors/skills in sync with server/server.js.
  */
 const crypto = require('crypto');
-const { store, levelForXp, xpForRace } = require('./store'); // keep helpers in sync with server/store.js
+const { store, levelForXp, xpForRace, evaluateAchievements } = require('./store'); // keep helpers in sync with server/store.js
 const { signToken, verifyToken, hashPassword, verifyPassword } = require('./auth'); // keep in sync with server/auth.js
 const issueToken = pid => AUTH_SECRET ? signToken(pid, AUTH_SECRET, TOKEN_TTL_SEC, AUTH_KID) : hex(18);
 const AUTH_SECRET = process.env.AUTH_SECRET || '';
@@ -208,10 +208,10 @@ const handleGuest = wrap(async (req, res) => {
     playerId,
     displayName: (body.displayName || 'Racer').toString().slice(0, 20),
     color: body.color || '#ff8c1a',
-    races: 0, wins: 0, xp: 0, level: 1,
+    races: 0, wins: 0, xp: 0, level: 1, achievements: [],
     createdAt: new Date().toISOString(),
   };
-  await s.savePlayer({ ...profile, token, races: 0, wins: 0, xp: 0, level: 1 });
+  await s.savePlayer({ ...profile, token, races: 0, wins: 0, xp: 0, level: 1, achievements: [] });
   return sendJson(res, 201, { playerId, token, expiresInSec: TOKEN_TTL_SEC, profile });
 });
 
@@ -230,10 +230,10 @@ const handleRegister = wrap(async (req, res) => {
     playerId, email,
     displayName: (body.displayName || email.split('@')[0] || 'Racer').toString().slice(0, 20),
     color: body.color || '#ff8c1a',
-    races: 0, wins: 0, xp: 0, level: 1,
+    races: 0, wins: 0, xp: 0, level: 1, achievements: [],
     createdAt: new Date().toISOString(),
   };
-  await s.savePlayer({ ...profile, token, passHash: hashPassword(password), races: 0, wins: 0, xp: 0, level: 1 });
+  await s.savePlayer({ ...profile, token, passHash: hashPassword(password), races: 0, wins: 0, xp: 0, level: 1, achievements: [] });
   return sendJson(res, 201, { playerId, token, expiresInSec: TOKEN_TTL_SEC, profile });
 });
 
@@ -247,7 +247,7 @@ const handleLogin = wrap(async (req, res) => {
     return sendJson(res, 401, { error: 'invalid email or password' });
   const token = issueToken(player.playerId);
   await s.rotateToken(player.playerId, token);
-  const profile = { playerId: player.playerId, email: player.email, displayName: player.displayName, color: player.color, races: player.races || 0, wins: player.wins || 0, xp: player.xp || 0, level: player.level || 1, createdAt: player.createdAt };
+  const profile = { playerId: player.playerId, email: player.email, displayName: player.displayName, color: player.color, races: player.races || 0, wins: player.wins || 0, xp: player.xp || 0, level: player.level || 1, achievements: player.achievements || [], createdAt: player.createdAt };
   return sendJson(res, 200, { playerId: player.playerId, token, expiresInSec: TOKEN_TTL_SEC, profile });
 });
 
@@ -356,6 +356,7 @@ const handlePostResults = wrap(async (req, res) => {
     if (pl) {
       pl.races++; if (record.playerPosition === 1) pl.wins++;
       pl.xp = (pl.xp || 0) + xpForRace(record); pl.level = levelForXp(pl.xp);
+      pl.achievements = [...new Set([...(pl.achievements || []), ...evaluateAchievements(pl, record, [...await s.getHistory(pl.playerId), record])])];
       await s.savePlayer(pl);
       await s.pushHistory(pl.playerId, record);
     }

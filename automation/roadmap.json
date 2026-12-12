@@ -454,10 +454,11 @@
     {
       "id": "achievements",
       "title": "Achievements: server-evaluated milestones stored per player (wins, races, modes, tracks)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "stats-page",
