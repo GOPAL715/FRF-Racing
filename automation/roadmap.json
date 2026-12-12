@@ -217,10 +217,11 @@
     {
       "id": "ws-backpressure",
       "title": "WS slow-client backpressure: drop snapshots beyond 256KB buffered",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "daily-challenge",

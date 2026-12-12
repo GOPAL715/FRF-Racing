@@ -120,6 +120,10 @@ class WSConn {
   }
   sendFrame(op, payloadBuf) {
     if (this.closed || this.socket.destroyed) return;
+    // Slow-client backpressure: shed text frames (snapshots) beyond 256KB of
+    // socket buffer instead of queueing unboundedly. Control/close frames
+    // (op != 0x1) always go through; clients interpolate the gap.
+    if (op === 0x1 && this.socket.writableLength > 262144) return;
     const len = payloadBuf.length;
     let header;
     if (len < 126) { header = Buffer.from([0x80 | op, len]); }
