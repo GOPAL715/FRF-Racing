@@ -283,6 +283,7 @@ const handleCreateTicket = wrap(async (req, res) => {
     code: /^[A-Z0-9]{4,8}$/.test(codeRaw) ? codeRaw : null,
     region: body.region || 'auto', mode: body.mode || 'circuit', laps: body.laps ?? null,
     trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
+    weather: ['clear', 'rain', 'dusk', 'night'].includes(body.weather) ? body.weather : 'clear',
     host: req.headers.host || 'localhost',
     createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
   };

@@ -102,6 +102,26 @@ async function main() {
     const lbModeBad = await call('GET', '/api/v1/leaderboard?trackId=coast&mode=nope');
     assert(lbModeBad.status === 400, 'leaderboard rejects unknown mode (400)');
 
+    // --- Weather: validated on tickets, carried into the lobby ---
+    const gw = await call('POST', '/api/v1/auth/guest', { displayName: 'Weatherman', color: '#ffffff' });
+    const wt = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gw.json.playerId, mode: 'circuit', trackId: 'forest', weather: 'rain' }, gw.json.token);
+    assert(wt.status === 201, 'weather ticket created');
+    const wtState = await call('GET', '/api/v1/matchmaking/tickets/' + wt.json.ticketId, undefined, gw.json.token);
+    assert(wtState.json.weather === 'rain', 'ticket carries validated weather');
+    const wtBad = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gw.json.playerId, mode: 'circuit', trackId: 'canyon', weather: 'bogus' }, gw.json.token);
+    const wtBadState = await call('GET', '/api/v1/matchmaking/tickets/' + wtBad.json.ticketId, undefined, gw.json.token);
+    assert(wtBadState.json.weather === 'clear', 'invalid weather falls back to clear');
+    await call('DELETE', '/api/v1/matchmaking/tickets/' + wtBad.json.ticketId, undefined, gw.json.token);
+    let wMatched = null;
+    for (let i = 0; i < 40 && !wMatched; i++) {
+      await new Promise(r => setTimeout(r, 250));
+      const x = await call('GET', '/api/v1/matchmaking/tickets/' + wt.json.ticketId, undefined, gw.json.token);
+      if (x.json.status === 'matched') wMatched = x.json;
+    }
+    assert(wMatched, 'weather ticket matched (solo bot-fill)');
+    const wLobby = await call('GET', '/api/v1/lobbies/' + wMatched.lobbyId, undefined, gw.json.token);
+    assert(wLobby.json.weather === 'rain', 'lobby carries room weather');
+
     const cancel = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid }, tok);
     const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId, undefined, tok);
     assert(del.status === 200, 'ticket can be cancelled');
@@ -300,6 +320,12 @@ async function main() {
       assert(stale.r.speedF < fresh.r.speedF * 0.6, 'stale gas is ignored — car coasts down instead of driving blind');
       stale.room.setInput(stale.r, GAS);
       assert(stale.r.inputAgeTicks === 0, 'fresh input resets the staleness budget');
+
+      // --- Weather grip factors on the authoritative room ---
+      const gripRoom = new RaceRoom(createTrack(), 'race_grip', { mode: 'circuit', laps: 1, weather: 'rain' });
+      assert(gripRoom.weather === 'rain' && gripRoom.gripFactor === 0.7, 'rain room grip factor 0.7');
+      const clearRoom = new RaceRoom(createTrack(), 'race_grip2', { mode: 'circuit', laps: 1 });
+      assert(clearRoom.weather === 'clear' && clearRoom.gripFactor === 1, 'default room weather clear, grip 1');
 
       const fakeSocket = { ended: false, destroyed: false, on: () => {}, write: () => {}, end: function () { this.ended = true; } };
       const conn = new WSConn(fakeSocket);

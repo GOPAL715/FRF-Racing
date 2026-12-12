@@ -35,6 +35,7 @@ const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo field = 1 player + 5 bots (6 total); multiplayer = humans only, never bots
 const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor'];
+const WEATHERS = ['clear', 'rain', 'dusk', 'night'];
 const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetrial'];
 const PKG_VERSION = require('../package.json').version;
 const TICK_RATE = 30; // dedicated race server tick (tune 30-60 in Unity build)
@@ -111,6 +112,7 @@ function createServer(opts = {}) {
     const racers = buildField(group.map((t, i) => players[i] || { playerId: t.playerId, displayName: 'Racer', color: '#ff8c1a' }), group[0].mode);
     await backend.saveLobby({
       lobbyId, raceId, mode: group[0].mode, region: group[0].region, laps, trackId,
+      weather: WEATHERS.includes(group[0].weather) ? group[0].weather : 'clear',
       createdAt: new Date().toISOString(), racers,
     });
     for (const t of group) {
@@ -406,6 +408,7 @@ function createServer(opts = {}) {
             ticketId, playerId: body.playerId, status: 'queued', code,
             region: reqRegion === 'auto' ? instanceRegion : reqRegion, mode: body.mode || 'circuit', laps: body.laps ?? null,
             trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
+            weather: WEATHERS.includes(body.weather) ? body.weather : 'clear',
             wsHost: wsProto + '://' + ((req.headers && req.headers.host) || 'localhost:3000') + '/race',
             createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
           };
