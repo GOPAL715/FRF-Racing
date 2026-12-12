@@ -35,6 +35,7 @@ const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo field = 1 player + 5 bots (6 total); multiplayer = humans only, never bots
 const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor'];
+const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetrial'];
 const PKG_VERSION = require('../package.json').version;
 const TICK_RATE = 30; // dedicated race server tick (tune 30-60 in Unity build)
 const clampInt = (v, dflt, lo, hi) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt; };
@@ -463,8 +464,10 @@ function createServer(opts = {}) {
           if (!TRACK_IDS.includes(trackId)) return sendJson(res, 400, { error: 'unknown trackId — expected one of ' + TRACK_IDS.join(', ') });
           const limit = clampInt(url.searchParams.get('limit'), 10, 1, 50);
           const offset = clampInt(url.searchParams.get('offset'), 0, 0, 100000);
-          const entries = await store.getLeaderboard(trackId, limit, offset);
-          return sendJson(res, 200, { trackId, entries });
+          const modeParam = url.searchParams.get('mode');
+          if (modeParam && !MODES.includes(modeParam)) return sendJson(res, 400, { error: 'unknown mode — expected one of ' + MODES.join(', ') });
+          const entries = await store.getLeaderboard(trackId, limit, offset, modeParam || null);
+          return sendJson(res, 200, { trackId, mode: modeParam || null, entries });
         }
 
         // GET /api/v1/rooms — live race rooms from the shared registry (spectator picker)
