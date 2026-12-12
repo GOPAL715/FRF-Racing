@@ -25,6 +25,12 @@ needs neither and uses the JSON-file store).
 With no API running, the game falls back to a local practice lobby with
 7 rival drivers — same field, same race.
 
+<p align="center">
+  <img src="docs/img/menu.png" width="32%" alt="FRF Race main menu">
+  <img src="docs/img/race.png" width="32%" alt="Online race with HUD and minimap">
+  <img src="docs/img/timetrial.png" width="32%" alt="Time Trial with lap timer">
+</p>
+
 | Folder | What it is |
 |---|---|
 | `index.html`, `style.css`, `game.js` | Playable 3D prototype (three.js): track, physics, AI field, HUD, menus, results, touch controls |
