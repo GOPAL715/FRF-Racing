@@ -102,6 +102,24 @@ async function main() {
     const lbModeBad = await call('GET', '/api/v1/leaderboard?trackId=coast&mode=nope');
     assert(lbModeBad.status === 400, 'leaderboard rejects unknown mode (400)');
 
+    // --- Achievements: server-evaluated on recordRace ---
+    const ga = await call('POST', '/api/v1/auth/guest', { displayName: 'Achiever', color: '#ffffff' });
+    const achPost = (suffix, over) => call('POST', '/api/v1/races/' + suffix + '/results', {
+      playerId: ga.json.playerId, placements, playerPosition: 4, durationMs: 90000, mode: 'circuit', laps: 3, trackId: 'coast', ...over,
+    }, ga.json.token);
+    const achOf = async () => (await call('GET', '/api/v1/players/' + ga.json.playerId + '/profile', undefined, ga.json.token)).json.achievements || [];
+    assert((await achPost('ach_win', { playerPosition: 1 })).status === 201, 'ach first-win result recorded');
+    assert((await achOf()).includes('first-win'), 'first-win achievement unlocked');
+    assert((await achPost('ach_stunt', { mode: 'stunt', stuntScore: 1500 })).status === 201, 'ach stunt result recorded');
+    assert((await achOf()).includes('stunt-1000'), 'stunt-1000 achievement unlocked');
+    for (const t of ['canyon', 'forest', 'harbor']) assert((await achPost('ach_' + t, { trackId: t })).status === 201, 'ach ' + t + ' result recorded');
+    assert((await achOf()).includes('all-tracks'), 'all-tracks achievement unlocked (4 tracks)');
+    assert((await achPost('ach_sprint', { mode: 'sprint', laps: 1 })).status === 201, 'ach sprint result recorded');
+    assert((await achPost('ach_survival', { mode: 'survival' })).status === 201, 'ach survival result recorded');
+    const achAll = await achOf();
+    assert(achAll.includes('all-modes'), 'all-modes achievement unlocked (4 modes): ' + achAll.join(','));
+    assert(new Set(achAll).size === achAll.length, 'achievements list has no duplicates');
+
     const cancel = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid }, tok);
     const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId, undefined, tok);
     assert(del.status === 200, 'ticket can be cancelled');

@@ -13,7 +13,7 @@
  * Keep bot names/colors/skills in sync with server/server.js.
  */
 const crypto = require('crypto');
-const { store } = require('./store');
+const { store, evaluateAchievements } = require('./store'); // keep helpers in sync with server/store.js
 const { signToken, verifyToken, hashPassword, verifyPassword } = require('./auth'); // keep in sync with server/auth.js
 const issueToken = pid => AUTH_SECRET ? signToken(pid, AUTH_SECRET, TOKEN_TTL_SEC, AUTH_KID) : hex(18);
 const AUTH_SECRET = process.env.AUTH_SECRET || '';
@@ -208,6 +208,7 @@ const handleGuest = wrap(async (req, res) => {
     playerId,
     displayName: (body.displayName || 'Racer').toString().slice(0, 20),
     color: body.color || '#ff8c1a',
+    achievements: [],
     createdAt: new Date().toISOString(),
   };
   await s.savePlayer({ ...profile, token, races: 0, wins: 0 });
@@ -229,6 +230,7 @@ const handleRegister = wrap(async (req, res) => {
     playerId, email,
     displayName: (body.displayName || email.split('@')[0] || 'Racer').toString().slice(0, 20),
     color: body.color || '#ff8c1a',
+    achievements: [],
     createdAt: new Date().toISOString(),
   };
   await s.savePlayer({ ...profile, token, passHash: hashPassword(password), races: 0, wins: 0 });
@@ -245,7 +247,7 @@ const handleLogin = wrap(async (req, res) => {
     return sendJson(res, 401, { error: 'invalid email or password' });
   const token = issueToken(player.playerId);
   await s.rotateToken(player.playerId, token);
-  const profile = { playerId: player.playerId, email: player.email, displayName: player.displayName, color: player.color, createdAt: player.createdAt };
+  const profile = { playerId: player.playerId, email: player.email, displayName: player.displayName, color: player.color, achievements: player.achievements || [], createdAt: player.createdAt };
   return sendJson(res, 200, { playerId: player.playerId, token, expiresInSec: TOKEN_TTL_SEC, profile });
 });
 
@@ -353,6 +355,7 @@ const handlePostResults = wrap(async (req, res) => {
     const pl = await s.getPlayer(record.playerId);
     if (pl) {
       pl.races++; if (record.playerPosition === 1) pl.wins++;
+      pl.achievements = [...new Set([...(pl.achievements || []), ...evaluateAchievements(pl, record, [...await s.getHistory(pl.playerId), record])])];
       await s.savePlayer(pl);
       await s.pushHistory(pl.playerId, record);
     }

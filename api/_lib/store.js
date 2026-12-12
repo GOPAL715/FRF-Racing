@@ -185,4 +185,29 @@ const redisStore = {
   },
 };
 
-module.exports = { store, redisAvailable: useRedis };
+/* Achievements — keep in sync with server/store.js */
+const ACHIEVEMENTS = [
+  { id: 'first-win', name: 'First Victory', desc: 'Win a race', test: (p, r) => r.playerPosition === 1 },
+  { id: 'ten-wins', name: 'Winner ×10', desc: 'Win 10 races', test: p => p.wins >= 10 },
+  { id: 'fifty-races', name: 'Getting Warmed Up', desc: 'Finish 50 races', test: p => p.races >= 50 },
+  { id: 'hundred-races', name: 'Seasoned Racer', desc: 'Finish 100 races', test: p => p.races >= 100 },
+  { id: 'level-5', name: 'Rising Star', desc: 'Reach level 5', test: p => (p.level || 1) >= 5 },
+  { id: 'level-10', name: 'Veteran', desc: 'Reach level 10', test: p => (p.level || 1) >= 10 },
+  { id: 'all-tracks', name: 'Grand Tourer', desc: 'Record a result on all 4 tracks', test: (p, r, ctx) => ctx.tracks.size >= 4 },
+  { id: 'all-modes', name: 'Versatile', desc: 'Record results in 4+ different modes', test: (p, r, ctx) => ctx.modes.size >= 4 },
+  { id: 'podium-5', name: 'Podium Regular', desc: 'Finish on the podium 5 times', test: (p, r, ctx) => ctx.podiums >= 5 },
+  { id: 'stunt-1000', name: 'Stunt Machine', desc: 'Score 1,000+ stunt points in one race', test: (p, r) => (r.stuntScore || 0) >= 1000 },
+];
+function evaluateAchievements(pl, record, records) {
+  const have = new Set(pl.achievements || []);
+  const ctx = {
+    tracks: new Set(records.map(r => r.trackId).filter(Boolean)),
+    modes: new Set(records.map(r => r.mode).filter(Boolean)),
+    podiums: records.filter(r => r.playerPosition && r.playerPosition <= 3).length,
+  };
+  const out = [];
+  for (const a of ACHIEVEMENTS) if (!have.has(a.id) && a.test(pl, record, ctx)) out.push(a.id);
+  return out;
+}
+
+module.exports = { store, redisAvailable: useRedis, ACHIEVEMENTS, evaluateAchievements };

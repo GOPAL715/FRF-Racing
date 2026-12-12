@@ -35,6 +35,33 @@ const path = require('path');
 
 const DATA_FILE = path.join(__dirname, 'data.json');
 
+/* Achievements: server-evaluated milestones, unlocked inside recordRace
+ * (dedupe-safe) from the player's counters + record history. test(pl, record,
+ * {tracks, modes, podiums}) — sets derived from all of the player's records. */
+const ACHIEVEMENTS = [
+  { id: 'first-win', name: 'First Victory', desc: 'Win a race', test: (p, r) => r.playerPosition === 1 },
+  { id: 'ten-wins', name: 'Winner ×10', desc: 'Win 10 races', test: p => p.wins >= 10 },
+  { id: 'fifty-races', name: 'Getting Warmed Up', desc: 'Finish 50 races', test: p => p.races >= 50 },
+  { id: 'hundred-races', name: 'Seasoned Racer', desc: 'Finish 100 races', test: p => p.races >= 100 },
+  { id: 'level-5', name: 'Rising Star', desc: 'Reach level 5', test: p => (p.level || 1) >= 5 },
+  { id: 'level-10', name: 'Veteran', desc: 'Reach level 10', test: p => (p.level || 1) >= 10 },
+  { id: 'all-tracks', name: 'Grand Tourer', desc: 'Record a result on all 4 tracks', test: (p, r, ctx) => ctx.tracks.size >= 4 },
+  { id: 'all-modes', name: 'Versatile', desc: 'Record results in 4+ different modes', test: (p, r, ctx) => ctx.modes.size >= 4 },
+  { id: 'podium-5', name: 'Podium Regular', desc: 'Finish on the podium 5 times', test: (p, r, ctx) => ctx.podiums >= 5 },
+  { id: 'stunt-1000', name: 'Stunt Machine', desc: 'Score 1,000+ stunt points in one race', test: (p, r) => (r.stuntScore || 0) >= 1000 },
+];
+function evaluateAchievements(pl, record, records) {
+  const have = new Set(pl.achievements || []);
+  const ctx = {
+    tracks: new Set(records.map(r => r.trackId).filter(Boolean)),
+    modes: new Set(records.map(r => r.mode).filter(Boolean)),
+    podiums: records.filter(r => r.playerPosition && r.playerPosition <= 3).length,
+  };
+  const out = [];
+  for (const a of ACHIEVEMENTS) if (!have.has(a.id) && a.test(pl, record, ctx)) out.push(a.id);
+  return out;
+}
+
 /* ---------------- JSON file store (default) ---------------- */
 class JsonStore {
   /** @param file path to data.json, or null for pure in-memory (tests) */
@@ -54,7 +81,7 @@ class JsonStore {
     try { fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2)); } catch { /* ephemeral ok */ }
   }
   async createPlayer(p) {
-    this.data.players[p.playerId] = { ...p, createdAt: p.createdAt || new Date().toISOString(), races: 0, wins: 0 };
+    this.data.players[p.playerId] = { ...p, createdAt: p.createdAt || new Date().toISOString(), races: 0, wins: 0, achievements: [] };
     this.data.history[p.playerId] = this.data.history[p.playerId] || [];
     this.save();
     return this.data.players[p.playerId];
@@ -95,6 +122,8 @@ class JsonStore {
     if (record.playerId && this.data.players[record.playerId]) {
       const pl = this.data.players[record.playerId];
       pl.races++; if (record.playerPosition === 1) pl.wins++;
+      const mine = this.data.races.filter(r => r.playerId === pl.playerId);
+      pl.achievements = [...new Set([...(pl.achievements || []), ...evaluateAchievements(pl, record, mine)])];
       (this.data.history[pl.playerId] = this.data.history[pl.playerId] || []).unshift(record);
     }
     this.save();
@@ -144,6 +173,8 @@ CREATE TABLE IF NOT EXISTS players (
 );
 ALTER TABLE players ADD COLUMN IF NOT EXISTS email TEXT;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS pass_hash TEXT;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS achievements JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS level INT NOT NULL DEFAULT 1;
 CREATE UNIQUE INDEX IF NOT EXISTS players_email_uidx ON players(email);
 CREATE TABLE IF NOT EXISTS races (
   id BIGSERIAL PRIMARY KEY,
@@ -177,7 +208,7 @@ function rowToPlayer(r) {
   return {
     playerId: r.player_id, displayName: r.display_name, color: r.color, token: r.token,
     email: r.email || null, passHash: r.pass_hash || null,
-    races: r.races, wins: r.wins,
+    races: r.races, wins: r.wins, achievements: r.achievements || [],
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
   };
 }
@@ -272,6 +303,17 @@ class PgStore {
         await client.query(
           'UPDATE players SET races = races + 1, wins = wins + $2 WHERE player_id = $1',
           [record.playerId, record.playerPosition === 1 ? 1 : 0]);
+        const prow = (await client.query('SELECT races, wins, level, achievements FROM players WHERE player_id = $1 FOR UPDATE', [record.playerId])).rows[0];
+        if (prow) {
+          const hrows = (await client.query('SELECT mode, track_id, player_position, stunt_score FROM races WHERE player_id = $1', [record.playerId])).rows;
+          const mine = hrows.map(r => ({ mode: r.mode, trackId: r.track_id, playerPosition: r.player_position, stuntScore: r.stunt_score }));
+          const pl = { races: prow.races, wins: prow.wins, level: prow.level, achievements: prow.achievements || [] };
+          const unlocked = evaluateAchievements(pl, record, mine);
+          if (unlocked.length) {
+            await client.query('UPDATE players SET achievements = $2 WHERE player_id = $1',
+              [record.playerId, JSON.stringify([...pl.achievements, ...unlocked])]);
+          }
+        }
       }
       await client.query('COMMIT');
       return inserted;
@@ -341,4 +383,4 @@ function createStoreFromEnv(env = process.env) {
   return new JsonStore();
 }
 
-module.exports = { JsonStore, PgStore, createStoreFromEnv, DATA_FILE };
+module.exports = { JsonStore, PgStore, createStoreFromEnv, DATA_FILE, ACHIEVEMENTS, evaluateAchievements };
