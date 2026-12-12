@@ -8,7 +8,7 @@ const { MemoryBackend } = require('./queue');
 const { RaceRoom, createTrack, WSConn } = require('./race-server');
 
 async function main() {
-  const server = createServer({ store: new JsonStore(null), backend: new MemoryBackend() });
+  const server = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), apiRateLimitPerMin: 100000 }); // suite makes >120 req/min by design
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
   const call = async (method, path, body, token) => {

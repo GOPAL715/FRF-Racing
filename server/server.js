@@ -285,12 +285,13 @@ function createServer(opts = {}) {
     return lines.join('\n') + '\n';
   }
 
+  const apiRateLimitPerMin = opts.apiRateLimitPerMin || 120;
   function rateLimited(req) {
     const ip = req.socket.remoteAddress || 'unknown';
     const now = Date.now();
     const hits = (rateHits.get(ip) || []).filter(t => now - t < 60000);
     hits.push(now); rateHits.set(ip, hits);
-    return hits.length > 120;
+    return hits.length > apiRateLimitPerMin;
   }
 
   function sendJson(res, code, obj) {
