@@ -352,8 +352,9 @@
     {
       "id": "sfx-pack",
       "title": "Synth SFX pack: skid loop, barrier thud, landing (WebAudio, no assets)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "metrics-by-track",

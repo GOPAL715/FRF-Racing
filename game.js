@@ -678,7 +678,7 @@ document.querySelectorAll('.tbtn').forEach(btn => {
 });
 
 /* ============================== Audio (tiny synth) ============================== */
-let audioCtx = null, engineOsc = null, engineGain = null;
+let audioCtx = null, engineOsc = null, engineGain = null, skidGain = null, noiseBuf = null;
 function ensureAudio() {
   if (audioCtx) { audioCtx.resume && audioCtx.resume(); return; }
   try {
@@ -688,7 +688,33 @@ function ensureAudio() {
     const lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520;
     engineOsc.connect(lp).connect(engineGain).connect(audioCtx.destination);
     engineOsc.start();
+    // Shared white-noise buffer for the skid loop + impact bursts (no assets).
+    noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
+    const nd = noiseBuf.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    const skidSrc = audioCtx.createBufferSource();
+    skidSrc.buffer = noiseBuf; skidSrc.loop = true;
+    const skidFilter = audioCtx.createBiquadFilter();
+    skidFilter.type = 'bandpass'; skidFilter.frequency.value = 900; skidFilter.Q.value = 0.8;
+    skidGain = audioCtx.createGain(); skidGain.gain.value = 0;
+    skidSrc.connect(skidFilter).connect(skidGain).connect(lp); // rides engineGain (mute-aware)
+    skidSrc.start();
   } catch (e) { /* audio optional */ }
+}
+/** Short filtered-noise burst (thuds, landings) straight to destination. */
+function noiseBurst(freq = 400, dur = 0.15, vol = 0.4, type = 'lowpass') {
+  if (!audioCtx || !noiseBuf || state.muted) return;
+  try {
+    const src = audioCtx.createBufferSource(); src.buffer = noiseBuf;
+    src.playbackRate.value = 0.7 + Math.random() * 0.6;
+    const f = audioCtx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+    const g = audioCtx.createGain();
+    const t0 = audioCtx.currentTime;
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(f).connect(g).connect(audioCtx.destination);
+    src.start(t0); src.stop(t0 + dur + 0.05);
+  } catch (e) {}
 }
 function beep(freq = 440, dur = 0.12, vol = 0.16, type = 'square') {
   if (!audioCtx || state.muted) return;
@@ -897,6 +923,7 @@ function updatePlayer(dt) {
     r.airTime += dt;
     if (r.y <= 0) {
       r.y = 0; r.airborne = false;
+      if (r.airTime > 0.1) noiseBurst(300, 0.15, 0.4);
       if (r.airTime > 0.35) {
         const pts = Math.round(r.airTime * 160);
         if (state.mode === 'stunt') { r.stuntScore += pts; showBanner('🤸 AIR TIME +' + pts, 1200); }
@@ -953,8 +980,8 @@ function updatePlayer(dt) {
       if (state.raceTime > r.shieldBreakCd && state.raceState === 'racing') {
         r.shieldBreakCd = state.raceTime + 1.2;
         state.shake = Math.max(state.shake, shielded ? 0.35 : 1);
-        if (shielded) { showBanner('🛡 SHIELD ABSORBED HIT!', 1100); beep(520, 0.12, 0.14); }
-        else { showBanner('💥 BARRIER!', 800); beep(120, 0.15, 0.18, 'sawtooth'); }
+        if (shielded) { showBanner('🛡 SHIELD ABSORBED HIT!', 1100); beep(520, 0.12, 0.14); noiseBurst(500, 0.1, 0.3); }
+        else { showBanner('💥 BARRIER!', 800); beep(120, 0.15, 0.18, 'sawtooth'); noiseBurst(180, 0.22, 0.6); }
       }
     }
   }
@@ -1032,11 +1059,11 @@ function updatePlayer(dt) {
           o.mesh.rotation.z = 1.25;
           state.shake = Math.max(state.shake, shielded ? 0.4 : 1);
           if (shielded) {
-            showBanner('🛡 SMASHED THROUGH!', 1000); beep(500, 0.12, 0.15);
+            showBanner('🛡 SMASHED THROUGH!', 1000); beep(500, 0.12, 0.15); noiseBurst(700, 0.12, 0.35);
           } else {
             r.vel.multiplyScalar(0.32);
             r.vel.x += (dx / d) * 4; r.vel.z += (dz / d) * 4;
-            showBanner('💥 OBSTACLE!', 900); beep(110, 0.18, 0.18, 'sawtooth');
+            showBanner('💥 OBSTACLE!', 900); beep(110, 0.18, 0.18, 'sawtooth'); noiseBurst(160, 0.25, 0.6);
           }
         }
       }
@@ -1050,11 +1077,12 @@ function updatePlayer(dt) {
     if (w.front) w.pivot.rotation.y = ((keys.left ? 1 : 0) - (keys.right ? 1 : 0)) * 0.38;
   }
 
-  // Engine sound
+  // Engine + skid sound
   if (audioCtx && engineOsc && !state.muted && (state.raceState === 'racing' || state.raceState === 'countdown')) {
     engineOsc.frequency.value = 55 + Math.abs(r.speedF) * 4.2 + (keys.gas ? 26 : 0) + (boosting ? 22 : 0);
     engineGain.gain.value = state.raceState === 'racing' ? 0.045 + Math.abs(r.speedF) * 0.0009 : 0.04;
-  } else if (engineGain) engineGain.gain.value = 0;
+    if (skidGain) skidGain.gain.value = (drift && Math.abs(r.speedF) > 10 && state.raceState === 'racing') ? Math.min(0.9, Math.abs(r.speedF) / 40) : 0;
+  } else { if (engineGain) engineGain.gain.value = 0; if (skidGain) skidGain.gain.value = 0; }
 }
 
 function collectPickup(p) {
