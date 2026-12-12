@@ -1,0 +1,47 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: frf
+          POSTGRES_PASSWORD: frf_race_dev
+          POSTGRES_DB: frf_race
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U frf -d frf_race"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgres://frf:frf_race_dev@localhost:5432/frf_race
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Syntax checks
+        run: |
+          for f in server/*.js api/_lib/*.js automation/*.mjs; do node --check "$f" || exit 1; done
+          find api/v1 -name '*.js' -exec node --check {} +
+          cp game.js /tmp/game.mjs && node --check /tmp/game.mjs
+      - name: API + race-server suite
+        run: node server/test.js
+      - name: Load smoke (tick rate under concurrent races)
+        run: node server/test-load.js
+      - name: PostgreSQL + Redis multi-instance suite
+        run: npm run test:store
+      - name: Cross-instance scale test
+        run: npm run test:scale

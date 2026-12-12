@@ -231,8 +231,9 @@
     {
       "id": "ci-workflow",
       "title": "GitHub Actions CI: syntax + full suites on push/PR",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "readme-screenshots",
