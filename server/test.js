@@ -155,6 +155,21 @@ async function main() {
       assert(refreshed.status === 200 && refreshed.json.token.split('.').length === 3, 'expired JWT refreshed within grace window');
       const jt4 = await jcall('POST', '/api/v1/matchmaking/tickets', { playerId: jg.json.playerId }, refreshed.json.token);
       assert(jt4.status === 201, 'ticket accepted with refreshed JWT');
+
+      // --- Named accounts: register/login, duplicate, wrong password ---
+      const reg = await jcall('POST', '/api/v1/auth/register', { email: 'Tester@Example.com', password: 'correct-horse-1', displayName: 'AcctTester', color: '#123456' });
+      assert(reg.status === 201 && reg.json.token, 'account register issues token');
+      const dup = await jcall('POST', '/api/v1/auth/register', { email: 'tester@example.com', password: 'correct-horse-1' });
+      assert(dup.status === 409, 'duplicate register rejected (409, case-insensitive email)');
+      const badPw = await jcall('POST', '/api/v1/auth/login', { email: 'tester@example.com', password: 'wrong-password' });
+      assert(badPw.status === 401, 'login with wrong password rejected (401)');
+      const login = await jcall('POST', '/api/v1/auth/login', { email: 'TESTER@example.com', password: 'correct-horse-1' });
+      assert(login.status === 200 && login.json.token, 'login with correct password issues token');
+      const loginProf = await fetch(jb + '/api/v1/players/' + reg.json.playerId + '/profile', { headers: { Authorization: 'Bearer ' + login.json.token } });
+      const loginProfJson = await loginProf.json();
+      assert(loginProf.status === 200 && loginProfJson.email === 'tester@example.com' && !loginProfJson.passHash, 'account profile via login token (email present, hash hidden)');
+      const shortPw = await jcall('POST', '/api/v1/auth/register', { email: 'x@y.com', password: 'short' });
+      assert(shortPw.status === 400, 'register with short password rejected (400)');
       jwtSrv.close();
       await jwtSrv.closeStores();
     }
