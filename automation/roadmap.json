@@ -124,6 +124,20 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "memory-pruning",
+      "title": "Memory-backend TTL pruning for tickets/lobbies (bounded single-instance memory)",
+      "status": "done",
+      "notes": "matcherTick prunes every ~60s: tickets >10min, lobbies >1h (Redis relies on native TTLs).",
+      "doneAt": "2026-12-12"
+    },
+    {
+      "id": "spectator-joins",
+      "title": "Spectator joins for full rooms (welcome spectator:true, live snapshots, inputs ignored)",
+      "status": "done",
+      "notes": "Server-side + relay owner path; web client tolerates spectating (banner, hidden car). No menu flow yet — direct WS join with spectate:true.",
+      "doneAt": "2026-12-12"
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",

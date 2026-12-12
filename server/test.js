@@ -420,6 +420,58 @@ async function main() {
       assert(sent >= 3 && sent <= 6, `snapshot broadcast halved at rate 2 (${sent}/10)`);
     }
 
+    // --- Memory pruning: stale tickets/lobbies expire, fresh ones kept ---
+    {
+      const mb = new MemoryBackend();
+      const now0 = Date.now();
+      await mb.createTicket({ ticketId: 't_old', playerId: 'x', status: 'matched', createdAt: now0 - 700000 });
+      await mb.createTicket({ ticketId: 't_oldq', playerId: 'x', status: 'queued', createdAt: now0 - 700000 });
+      await mb.createTicket({ ticketId: 't_new', playerId: 'x', status: 'queued', createdAt: now0 });
+      await mb.saveLobby({ lobbyId: 'l_old', createdAt: new Date(now0 - 7200000).toISOString() });
+      await mb.saveLobby({ lobbyId: 'l_new', createdAt: new Date(now0).toISOString() });
+      await mb.prune(now0);
+      assert((await mb.getTicket('t_old')) === null && (await mb.getTicket('t_oldq')) === null, 'memory prune drops stale tickets (matched + queued)');
+      assert((await mb.getTicket('t_new')) !== null, 'memory prune keeps fresh tickets');
+      assert((await mb.getLobby('l_old')) === null && (await mb.getLobby('l_new')) !== null, 'memory prune drops stale lobbies, keeps fresh');
+    }
+
+    // --- Spectator joins: full room admits spectators with live snapshots ---
+    {
+      const specSrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), instanceId: 'spec1' });
+      await new Promise(r => specSrv.listen(0, '127.0.0.1', r));
+      const specBase = 'http://127.0.0.1:' + specSrv.address().port;
+      const specGuest = async name => (await fetch(specBase + '/api/v1/auth/guest', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: name, color: '#ffffff' }),
+      })).json();
+      const joinRaw = (g, extra = {}) => new Promise(resolve => {
+        const ws = new WebSocket(specBase.replace('http', 'ws') + '/race');
+        const c = { ws, welcome: null, error: null, states: 0 };
+        const to = setTimeout(() => resolve(c), 6000);
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'join', raceId: 'race_spec', playerId: g.playerId, token: g.token, name: g.profile.displayName, mode: 'sprint', laps: 1, ...extra }));
+        ws.onmessage = e => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'welcome') { c.welcome = m; clearTimeout(to); resolve(c); }
+          if (m.type === 'error') { c.error = m.error; clearTimeout(to); resolve(c); }
+          if (m.type === 'state') c.states++;
+        };
+        ws.onerror = () => { clearTimeout(to); resolve(c); };
+      });
+      const racers = [];
+      for (let i = 0; i < 8; i++) racers.push(await joinRaw(await specGuest('Racer' + i)));
+      assert(racers.every(c => c.welcome), '8 racers welcomed into spectator-test room');
+      const ninth = await joinRaw(await specGuest('Ninth'));
+      assert(ninth.error === 'room full', '9th racer rejected (room full)');
+      const spectator = await joinRaw(await specGuest('Watcher'), { spectate: true });
+      assert(spectator.welcome && spectator.welcome.spectator === true, 'spectator welcomed into full room');
+      await new Promise(r => setTimeout(r, 2500));
+      assert(spectator.states >= 2, `spectator receives live snapshots (${spectator.states} states)`);
+      for (const c of racers) { try { c.ws.close(); } catch { /* noop */ } }
+      try { spectator.ws.close(); } catch { /* noop */ }
+      specSrv.close();
+      await specSrv.closeStores();
+    }
+
     const home = await fetch(base + '/');
     const html = await home.text();
     assert(home.status === 200 && html.includes('FRF'), 'static game served at /');

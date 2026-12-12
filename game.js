@@ -673,6 +673,7 @@ function startRace() {
     try { ws && ws.close(); } catch (e) {}
     ws = null; state.online = false; clearRemoteCars(); lastSnapshot = null; serverId = null;
   }
+  if (state._spectator && player) player.mesh.visible = false; // spectating: no car of our own
   lastServerDelta = 0;
   // Mid-race join: the server is already racing — skip the local countdown
   // and sync the clock to the authoritative sim time instead.
@@ -714,6 +715,7 @@ function quitToMenu() {
   if (ws) { state.online = false; try { ws.close(); } catch (e) {} ws = null; }
   // intentionalClose stays true until the next connectRaceWS() — the close event is async
   clearRemoteCars(); lastSnapshot = null; serverId = null;
+  state._spectator = false;
   removeGhost();
   state.raceState = 'menu';
   el.hud.classList.add('hidden'); el.pauseMenu.classList.add('hidden'); el.results.classList.add('hidden');
@@ -1305,6 +1307,7 @@ async function findRaceOnline() {
   const btn = $('findRaceBtn'), status = $('onlineStatus');
   btn.disabled = true;
   state.session = null; // fresh matchmaking for this race
+  state._spectator = false;
   const setStatus = s => { status.textContent = s; };
   try {
     setStatus('Signing in…');
@@ -1542,7 +1545,7 @@ function attachWSHandlers(inst, mode, done) {
         }
         return;
       }
-      if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; if (m.phase === 'racing') state._midRaceJoin = true; done && done(true); }
+      if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; if (m.phase === 'racing') state._midRaceJoin = true; if (m.spectator) { state._spectator = true; showBanner('👀 SPECTATING', 1800); } done && done(true); }
     } else if (m.type === 'starting') {
       state.online = true; pendingOnlineRace = true; done && done(true);
     } else if (m.type === 'state') {

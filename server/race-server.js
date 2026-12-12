@@ -151,6 +151,7 @@ class RaceRoom {
     this.countdownLeft = 0;
     this.tick = 0;
     this.racers = new Map();          // id -> racer
+    this.spectators = new Map();      // key (conn or relay connId) -> conn
     this.events = [];
     this.firstJoinAt = Date.now();
     this.twoHumansAt = 0;
@@ -233,7 +234,13 @@ class RaceRoom {
     }
   }
 
-  broadcast(obj) { for (const r of this.humans()) if (r.conn && r.connected) r.conn.send(obj); }
+  broadcast(obj) {
+    for (const r of this.humans()) if (r.conn && r.connected) r.conn.send(obj);
+    for (const c of this.spectators.values()) { try { c.send(obj); } catch { /* spectator gone */ } }
+  }
+
+  addSpectator(conn, key) { this.spectators.set(key, conn); }
+  removeSpectator(key) { this.spectators.delete(key); }
 
   step(now) {
     this.tick++;
@@ -481,6 +488,7 @@ function attachRaceServer(httpServer, opts = {}) {
   const stateChannel = raceId => 'frf:relay:' + raceId + ':state';
   function relayConnFor(raceId, connId) {
     return {
+      _relayId: connId,
       send(obj) { Promise.resolve(relay.publish(stateChannel(raceId), { connId, msg: obj })).catch(() => {}); },
       close() { Promise.resolve(relay.publish(stateChannel(raceId), { connId, msg: { type: 'closed' } })).catch(() => {}); },
     };
@@ -493,6 +501,12 @@ function attachRaceServer(httpServer, opts = {}) {
       if (pkt.kind === 'join') {
         const rc = relayConnFor(raceId, pkt.connId);
         const r = rm.addHuman(rc, pkt.msg || {});
+        if (!r && pkt.msg && pkt.msg.spectate) {
+          rm.addSpectator(rc, pkt.connId);
+          rc.send({ type: 'welcome', spectator: true, id: null, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
+          if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
+          return;
+        }
         if (!r) { rc.send({ type: 'error', error: 'room full' }); rc.close(); return; }
         rc.send({ type: 'welcome', id: r.id, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
         if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
@@ -503,6 +517,7 @@ function attachRaceServer(httpServer, opts = {}) {
       } else if (pkt.kind === 'leave') {
         const r = rm.racers.get(pkt.playerId);
         if (r) { r.connected = false; rm.setInput(r, EMPTY_INPUT); }
+        if (pkt.connId) rm.removeSpectator(pkt.connId);
       }
     });
     relayUnsubs.set(raceId, unsub);
@@ -624,6 +639,12 @@ function attachRaceServer(httpServer, opts = {}) {
           if (relay) ensureOwnerRelay(raceId).catch(err => console.error('[race-server] relay subscribe failed:', err.message));
         }
         me = room.addHuman(conn, msg);
+        if (!me && msg.spectate) {
+          room.addSpectator(conn, conn);
+          conn.send({ type: 'welcome', spectator: true, id: null, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
+          if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
+          return;
+        }
         if (!me) { conn.send({ type: 'error', error: 'room full' }); conn.close(); return; }
         conn.send({ type: 'welcome', id: me.id, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
         if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
@@ -649,12 +670,13 @@ function attachRaceServer(httpServer, opts = {}) {
       }
     };
     conn.onclose = () => {
+      if (room) room.removeSpectator(conn);
       if (proxyState.has(conn)) {
         const px = proxyState.get(conn);
         proxyState.delete(conn);
         clearInterval(px.retry);
         if (px.watchdog) clearInterval(px.watchdog);
-        Promise.resolve(relay.publish(inChannel(px.raceId), { kind: 'leave', playerId: px.playerId })).catch(() => {});
+        Promise.resolve(relay.publish(inChannel(px.raceId), { kind: 'leave', playerId: px.playerId, connId: px.connId })).catch(() => {});
         if (px.unsub) Promise.resolve(px.unsub()).catch(() => {});
         return;
       }

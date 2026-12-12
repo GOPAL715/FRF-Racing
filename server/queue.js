@@ -84,6 +84,19 @@ class MemoryBackend {
     return false;
   }
   async ping() { return true; }
+  /** Drop stale tickets (>10 min) and lobbies (>1 h) so a long-running
+   *  single instance doesn't accumulate them forever. Redis has native TTLs. */
+  async prune(nowMs = Date.now()) {
+    let removed = 0;
+    for (const [id, t] of this.tickets) {
+      if (nowMs - (t.createdAt || 0) > 600000) { this.tickets.delete(id); removed++; }
+    }
+    for (const [id, l] of this.lobbies) {
+      const ts = Date.parse(l.createdAt || '');
+      if (Number.isFinite(ts) && nowMs - ts > 3600000) { this.lobbies.delete(id); removed++; }
+    }
+    return removed;
+  }
   async runAsLeader(fn, _scope) { await fn(); return true; }
   async close() { /* nothing to release */ }
 }
@@ -177,6 +190,7 @@ class RedisBackend {
     return out;
   }
   async ping() { return (await this.redis.ping()) === 'PONG'; }
+  async prune() { return 0; } // Redis TTLs already bound ticket/lobby lifetime
   async runAsLeader(fn, scope) {
     const key = scope ? LOCK_KEY + ':' + scope : LOCK_KEY;
     let hold = 0;

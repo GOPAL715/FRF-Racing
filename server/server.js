@@ -112,7 +112,13 @@ function createServer(opts = {}) {
   // after SOLO_FILL_MS. Multiplayer races NEVER contain bots.
   // With Redis the matcher runs under a leader lock (one instance at a time);
   // with the memory backend it always runs locally.
+  let lastPruneAt = 0;
   async function matcherTick() {
+    const now0 = Date.now();
+    if (now0 - lastPruneAt > 60000) {
+      lastPruneAt = now0;
+      if (backend.prune) await backend.prune(now0).catch(() => {});
+    }
     // Discover which regions have waiting tickets, then match per region
     // under that region's leader lock (a regionless instance serves all;
     // a regional instance only its own/advertised regions).
