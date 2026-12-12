@@ -730,6 +730,7 @@ let penaltySeconds = 0;
 function startRace() {
   ensureAudio();
   ttRecording = []; ttRecordTimer = 0; // fresh ghost recording for this run (offline modes)
+  elimNextAt = 20; // elimination mode: first elimination at raceTime 20s
   buildRacers(currentDefs);
   if (state.mode === 'timetrial') {
     // Solo against the clock: no field, no server — drop any stale socket.
@@ -1052,6 +1053,7 @@ function collectPickup(p) {
 function updateAI(dt) {
   for (const r of racers) {
     if (r.isPlayer) continue;
+    if (r.eliminated) { r.speedF = 0; continue; }
     const prevProgress = r.s;
     // Rubber-banding: keep the pack racing without feeling unfair
     let target = r.def.skill;
@@ -1090,6 +1092,7 @@ function updateAI(dt) {
    when a new best is set) replayed as a translucent car interpolated by
    raceTime. Cloned materials only — shared car geometries are never disposed. */
 let ghost = null, ttRecording = [], ttRecordTimer = 0;
+let elimNextAt = 20; // offline elimination mode: next elimination at this raceTime
 /* Ghost storage keys: Time Trial keeps its original key for compatibility;
    offline races key by mode+track+laps. */
 function ghostKeyFor(mode) {
@@ -1858,6 +1861,10 @@ function applySnapshot(snap) {
   // Server events (pickups / finishes)
   for (const ev of (snap.events || [])) {
     if (ev.type === 'finished' && ev.id === serverId) onPlayerFinish();
+    if (ev.type === 'eliminated') {
+      if (ev.id === serverId) { showBanner('💥 ELIMINATED!', 2000); onPlayerFinish(); }
+      else { const nm = (snap.racers.find(r => r.id === ev.id) || {}).name || 'Someone'; showBanner('💥 ' + nm + ' eliminated!', 1200); }
+    }
     if (ev.type === 'pickup' && ev.id === serverId && PICKUP_LABELS[ev.kind]) showBanner(PICKUP_LABELS[ev.kind], 1100);
   }
   if (player) {
@@ -2136,6 +2143,20 @@ function animate() {
     // After player finishes, let the rest of the field keep rolling behind results.
     // Online, the field is simulated by the server — only send inputs + predict.
     if (!state.online) { if (state.mode !== 'timetrial') updateAI(dt); updateStandings(); }
+    if (!state.online && state.mode === 'elimination' && state.raceState === 'racing' && state.raceTime >= elimNextAt) {
+      elimNextAt += 20;
+      const alive = racers.filter(r => !r.finished && !r.eliminated);
+      if (alive.length > 1) {
+        alive.sort((a, b) => a.totalProgress - b.totalProgress);
+        const victim = alive[0];
+        victim.eliminated = true;
+        if (victim.isPlayer) { showBanner('💥 ELIMINATED!', 2000); onPlayerFinish(); }
+        else {
+          showBanner('💥 ' + victim.def.name + ' eliminated!', 1200);
+          if (alive.length === 2) onPlayerFinish(); // last standing: the player wins
+        }
+      }
+    }
     if (!state.online && state.raceState === 'racing') { recordGhostRun(dt); updateGhost(); }
     if (state.online && (inputDirty || ++frameCount % 3 === 0)) { sendInputs(); inputDirty = false; }
     updatePickups(dt);
@@ -2197,7 +2218,7 @@ try {
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
       state: state.raceState, trackLen,
-      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
+      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
       perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },

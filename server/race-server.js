@@ -170,6 +170,7 @@ class RaceRoom {
     });
     this.rampsS = [track.trackLen * 0.46, track.trackLen * 0.71];
     this._snapshotEvery = 1; // set by attachRaceServer when shedding under load
+    this._nextElimAt = 20;   // elimination mode: first elimination at simTime 20s
   }
 
   humans() { return [...this.racers.values()].filter(r => !r.isBot); }
@@ -213,7 +214,7 @@ class RaceRoom {
       s: def.startS, lane: def.lane, progress: def.startS,
       lastIdx: this.track.idxFromS(def.startS),
       lastCpCount: Math.floor(def.startS / (this.track.trackLen / 8)), lastCpS: def.startS,
-      finished: false, finishTime: Infinity, place: 0, speedF: 0,
+      finished: false, finishTime: Infinity, place: 0, speedF: 0, eliminated: false,
       fx: { boostEnd: -1, shieldEnd: -1, handlingEnd: -1 },
       penalty: 0, skill: def.skill || 28, phase: def.phase || 0,
       lastRampHit: -10, connected: !!def.isBot, inputAgeTicks: 0,
@@ -268,9 +269,10 @@ class RaceRoom {
         if (r.isBot) this.stepBot(r); else this.stepHuman(r);
       }
       this.checkPickups();
-      // Race ends 5 s after the last connected human finishes
+      if (this.mode === 'elimination') this.stepElimination();
+      // Race ends 5 s after the last connected human finishes (or is eliminated)
       const hs = this.humans().filter(r => r.connected);
-      if (hs.length && hs.every(r => r.finished)) {
+      if (hs.length && hs.every(r => r.finished || r.eliminated)) {
         if (!this.finishedAt) this.finishedAt = now;
         else if (now - this.finishedAt > 5000) {
           this.phase = 'finished';
@@ -284,6 +286,7 @@ class RaceRoom {
   }
 
   stepBot(r) {
+    if (r.eliminated) { r.speedF = 0; return; }
     const leader = Math.max(...[...this.racers.values()].map(x => x.progress));
     let target = r.skill;
     const diff = leader - r.progress;
@@ -308,7 +311,7 @@ class RaceRoom {
 
   stepHuman(r) {
     r.inputAgeTicks = (r.inputAgeTicks || 0) + 1;
-    const inp = r.inputAgeTicks > INPUT_STALE_TICKS ? EMPTY_INPUT : (r.input || EMPTY_INPUT);
+    const inp = r.eliminated ? EMPTY_INPUT : (r.inputAgeTicks > INPUT_STALE_TICKS ? EMPTY_INPUT : (r.input || EMPTY_INPUT));
     const t = this.track, now = this.simTime;
     const boosting = now < r.fx.boostEnd, shielded = now < r.fx.shieldEnd, grippy = now < r.fx.handlingEnd;
     let fx = Math.sin(r.yaw), fz = Math.cos(r.yaw);
@@ -378,8 +381,28 @@ class RaceRoom {
     }
   }
 
+  /** Elimination mode: every 20 s the lowest-progress active racer is out;
+   *  when one remains, they win immediately (last-standing finish). */
+  stepElimination() {
+    if (this.simTime < this._nextElimAt) return;
+    this._nextElimAt += 20;
+    const alive = [...this.racers.values()].filter(r => !r.finished && !r.eliminated);
+    if (alive.length <= 1) return;
+    alive.sort((a, b) => a.progress - b.progress);
+    const victim = alive[0];
+    victim.eliminated = true;
+    this.events.push({ type: 'eliminated', id: victim.id });
+    if (alive.length === 2) {
+      const w = alive[1];
+      w.finished = true;
+      w.finishTime = this.simTime + w.penalty;
+      w.place = ++this.finishCounter;
+      this.events.push({ type: 'finished', id: w.id, position: w.place, time: +w.finishTime.toFixed(3) });
+    }
+  }
+
   checkFinish(r, prevProgress) {
-    if (!r.finished && r.progress >= this.laps * this.track.trackLen) {
+    if (!r.finished && !r.eliminated && r.progress >= this.laps * this.track.trackLen) {
       r.finished = true;
       r.finishTime = this.simTime + r.penalty;
       r.place = ++this.finishCounter;
@@ -454,7 +477,7 @@ class RaceRoom {
         yaw: +r.yaw.toFixed(3), speedF: +r.speedF.toFixed(1),
         vx: +r.vx.toFixed(2), vz: +r.vz.toFixed(2),
         progress: +r.progress.toFixed(1), place: r.place,
-        finished: r.finished, finishTime: r.finished ? +r.finishTime.toFixed(3) : null,
+        finished: r.finished, eliminated: !!r.eliminated, finishTime: r.finished ? +r.finishTime.toFixed(3) : null,
         fx: {
           boost: Math.max(0, +(r.fx.boostEnd - this.simTime).toFixed(2)),
           shield: Math.max(0, +(r.fx.shieldEnd - this.simTime).toFixed(2)),

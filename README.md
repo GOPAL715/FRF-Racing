@@ -42,6 +42,7 @@ With no API running, the game falls back to a local practice lobby with
 
 - **Modes:** Circuit (1/2/3/5 laps) · Sprint (1 lap) · Stunt Show (airtime +
   drift score) · Obstacle Survival (cone obstacles; shields smash through) ·
+  Elimination (lowest racer out every 20 s, last standing wins) ·
   Time Trial (solo vs your best time per track/laps, stored on-device;
   local-only — no matchmaking or race server)
 - **Tracks:** Coast Circuit · Canyon GP · Forest Ring · Harbor GP — grouped players race the same track

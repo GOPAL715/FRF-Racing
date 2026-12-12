@@ -512,6 +512,29 @@ async function main() {
       assert(saw429, 'guest creation capped per IP (429 after burst)');
     }
 
+    // --- Elimination mode: lowest out every 20s, last-standing wins ---
+    {
+      const elimRoom = new RaceRoom(createTrack(), 'race_elim', { mode: 'elimination', laps: 3 });
+      const sentMsgs = [];
+      const fake = { send: m => { if (m.type === 'state') sentMsgs.push(m); }, close: () => {} };
+      const h1 = elimRoom.addHuman(fake, { playerId: 'el_1', name: 'ElimOne' });
+      elimRoom.addHuman(fake, { playerId: 'el_2', name: 'ElimTwo' });
+      elimRoom.phase = 'racing';
+      elimRoom.simTime = 0;
+      elimRoom.setInput(h1, { gas: true, brake: false, left: false, right: false, drift: false });
+      let nowE = Date.now();
+      for (let i = 0; i < 700 && !elimRoom.racers.get('el_2').eliminated; i++) { nowE += 33; elimRoom.step(nowE); }
+      assert(elimRoom.racers.get('el_2').eliminated === true, 'lowest racer eliminated at 20s mark');
+      assert(elimRoom.racers.get('el_1').finished === true, 'last standing racer wins (finished)');
+      const elimEvents = () => sentMsgs.flatMap(m => m.events || []).filter(e => e.type === 'eliminated');
+      assert(elimEvents().some(e => e.id === 'el_2'), 'eliminated event broadcast in snapshot');
+      assert(elimRoom.events.length === 0 || sentMsgs.some(m => (m.events || []).some(e => e.type === 'finished' && e.id === 'el_1')), 'winner finished event broadcast in snapshot');
+      elimRoom.setInput(elimRoom.racers.get('el_2'), { gas: true, brake: false, left: false, right: false, drift: false });
+      const elimCount0 = elimEvents().length;
+      for (let i = 0; i < 30; i++) { nowE += 33; elimRoom.step(nowE); }
+      assert(elimEvents().length === elimCount0, 'no further eliminations after winner decided');
+    }
+
     const home = await fetch(base + '/');
     const html = await home.text();
     assert(home.status === 200 && html.includes('FRF'), 'static game served at /');
