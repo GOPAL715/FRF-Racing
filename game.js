@@ -23,7 +23,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'posBig', 'lapTxt', 'timeTxt', 'cpTxt', 'lapTimeRow', 'lapTimeTxt', 'elimRow', 'elimTxt', 'standingsBox', 'speedTxt', 'stuntTxt', 'stuntBox', 'fxBoost', 'fxShield', 'fxHandle', 'chatFeed', 'chatBar', 'chatBtn',
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
-  'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
+  'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
   'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
@@ -1761,6 +1761,11 @@ function showResults() {
     tb.appendChild(tr);
   });
   el.results.classList.remove('hidden');
+  const showRematch = state.online && state.session && state.session.raceId && state.mode !== 'timetrial';
+  el.rematchBtn.classList.toggle('hidden', !showRematch);
+  el.rematchBtn.disabled = false;
+  el.rematchBtn.textContent = '🔁 REMATCH';
+  el.rematchStatus.textContent = showRematch ? 'Rematch with the same field — vote when ready.' : '';
   submitResult(rows, myTime);
 }
 
@@ -1898,7 +1903,7 @@ async function submitResult(rows, myTime) {
   };
   if (state.session && state.session.raceId) {
     try {
-      await apiFetch('/api/v1/races/' + state.session.raceId + '/results', {
+      await apiFetch('/api/v1/races/' + (state.session.resultRaceId || state.session.raceId) + '/results', {
         method: 'POST',
         body: JSON.stringify({ ...record, playerId: state.session.playerId }),
       });
@@ -2252,6 +2257,7 @@ function attachWSHandlers(inst, mode, done) {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.type === 'welcome') {
       serverId = m.id;
+      if (m.raceId && state.session) state.session.resultRaceId = m.raceId;
       if (mode === 'reconnect') {
         if (m.phase === 'racing') {
           state.online = true; reconnecting = false; reconnectAttempts = 0; reconnectBlend = 1.5;
@@ -2266,6 +2272,10 @@ function attachWSHandlers(inst, mode, done) {
       if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; if (m.phase === 'racing') state._midRaceJoin = true; state._spectator = !!m.spectator; if (m.spectator) showBanner('👀 SPECTATING — Tab to change target', 2200); done && done(true); }
     } else if (m.type === 'starting') {
       state.online = true; pendingOnlineRace = true; done && done(true);
+      if (m.raceId && state.session) state.session.resultRaceId = m.raceId;
+      if (m.rematch && state.raceState === 'finished') startRace(); // restart locally with the field
+    } else if (m.type === 'rematch') {
+      el.rematchStatus.textContent = '🔁 Rematch: ' + m.votes + '/' + m.needed + ' ready' + (m.voters && m.voters.length ? ' (' + m.voters.join(', ') + ')' : '') + '…';
     } else if (m.type === 'chat') {
       showChatLine(m.name || 'Racer', CHAT_PRESETS[m.preset], m.from === serverId);
     } else if (m.type === 'state') {
@@ -2634,6 +2644,12 @@ function wireMenu() {
   $('restartBtn').addEventListener('click', () => relaunchRace());
   $('quitBtn').addEventListener('click', quitToMenu);
   $('againBtn').addEventListener('click', () => relaunchRace());
+  el.rematchBtn.addEventListener('click', () => {
+    wsSend({ type: 'rematch' });
+    el.rematchBtn.disabled = true;
+    el.rematchBtn.textContent = '⏳ VOTED';
+    el.rematchStatus.textContent = 'Waiting for the field…';
+  });
   $('driveOnBtn').addEventListener('click', () => { el.results.classList.add('hidden'); state.raceState = 'racing'; clock.getDelta(); });
   $('menuBtn').addEventListener('click', quitToMenu);
   addEventListener('keydown', ev => {

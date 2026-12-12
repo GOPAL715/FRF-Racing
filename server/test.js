@@ -341,6 +341,28 @@ async function main() {
       stale.room.setInput(stale.r, GAS);
       assert(stale.r.inputAgeTicks === 0, 'fresh input resets the staleness budget');
 
+      // --- Rematch: all finished humans voting restarts the room (run :r1) ---
+      {
+        const room = new RaceRoom(createTrack(), 'race_rematch', { mode: 'circuit', laps: 1 });
+        const connA = { send: () => {}, close: () => {} };
+        const connB = { send: m => { if (m.type === 'starting') connB.sawStarting = m; }, close: () => {} };
+        const ra = room.addHuman(connA, { playerId: 'pa', name: 'A', color: '#ffffff', slot: 0 });
+        const rb = room.addHuman(connB, { playerId: 'pb', name: 'B', color: '#eeeeee', slot: 1 });
+        room.phase = 'racing'; room.simTime = 42;
+        ra.finished = rb.finished = true; ra.progress = rb.progress = room.track.trackLen;
+        room.castRematchVote(ra);
+        assert(room.phase === 'racing' && room.run === 0, 'rematch waits for all humans to vote');
+        room.castRematchVote(rb);
+        assert(room.phase === 'countdown' && room.run === 1, 'all-yes vote restarts room into countdown (run 1)');
+        assert(room.resultRaceId() === 'race_rematch:r1', 'rematch results id carries run suffix');
+        assert(!ra.finished && !rb.finished && ra.progress === ra.startS, 'rematch reset racers to the grid');
+        assert(connB.sawStarting && connB.sawStarting.rematch === true && connB.sawStarting.raceId === 'race_rematch:r1', 'rematch starting broadcast carries new raceId');
+        room.phase = 'racing'; ra.finished = true; rb.finished = false;
+        room.castRematchVote(rb); // unfinished: must be ignored
+        room.castRematchVote(ra);
+        assert(room.run === 1, 'vote does not restart while a human is still racing');
+      }
+
       const fakeSocket = { ended: false, destroyed: false, on: () => {}, write: () => {}, end: function () { this.ended = true; } };
       const conn = new WSConn(fakeSocket);
       let serverClosed = false; conn.onclose = () => { serverClosed = true; };

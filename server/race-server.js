@@ -176,6 +176,8 @@ class RaceRoom {
     this.rampsS = [track.trackLen * 0.46, track.trackLen * 0.71];
     this._snapshotEvery = 1; // set by attachRaceServer when shedding under load
     this._nextElimAt = 20;   // elimination mode: first elimination at simTime 20s
+    this.run = 0;            // rematch run counter — results ids get ':rN' suffixes
+    this.rematchVotes = new Set();
   }
 
   humans() { return [...this.racers.values()].filter(r => !r.isBot); }
@@ -264,6 +266,55 @@ class RaceRoom {
     this.broadcast({ type: 'chat', from: fromId || null, name: String(fromName || 'Racer').slice(0, 24), preset });
   }
 
+  /** Effective results id for the current run (rematches get ':rN'). */
+  resultRaceId() { return this.run > 0 ? this.raceId + ':r' + this.run : this.raceId; }
+
+  /** Rematch voting: finished humans vote; all-yes restarts the same room. */
+  castRematchVote(racer) {
+    if (this.phase !== 'racing' || !racer || !racer.finished || racer.isBot) return;
+    this.rematchVotes.add(racer.id);
+    this.broadcastRematch();
+    this.checkRematch();
+  }
+  broadcastRematch() {
+    const hs = this.humans().filter(r => r.connected);
+    this.broadcast({
+      type: 'rematch',
+      votes: hs.filter(r => this.rematchVotes.has(r.id)).length,
+      needed: Math.max(1, hs.length),
+      voters: hs.filter(r => this.rematchVotes.has(r.id)).map(r => r.name),
+    });
+  }
+  checkRematch() {
+    if (this.phase !== 'racing') return;
+    const hs = this.humans().filter(r => r.connected);
+    if (hs.length && hs.every(r => r.finished && this.rematchVotes.has(r.id))) this.restartForRematch();
+  }
+  restartForRematch() {
+    this.run++;
+    this.rematchVotes.clear();
+    this.finishedAt = 0;
+    this.finishCounter = 0;
+    this._nextElimAt = 20;
+    this.simTime = 0;
+    this.events = [];
+    for (const p of this.pickups) { p.active = true; p.respawnAt = 0; }
+    for (const r of this.racers.values()) {
+      const { pos, tan } = this.track.posFromS(r.startS, r.lane);
+      r.x = pos.x; r.z = pos.z; r.yaw = this.track.yawOf(tan);
+      r.vx = 0; r.vz = 0; r.y = 0; r.vy = 0; r.airborne = false; r.airTime = 0;
+      r.s = r.startS; r.progress = r.startS; r.lastIdx = this.track.idxFromS(r.startS);
+      r.lastCpCount = Math.floor(r.startS / (this.track.trackLen / 8)); r.lastCpS = r.startS;
+      r.finished = false; r.finishTime = Infinity; r.place = 0; r.speedF = 0; r.eliminated = false;
+      r.fx = { boostEnd: -1, shieldEnd: -1, handlingEnd: -1 };
+      r.penalty = 0; r.inputAgeTicks = 0;
+      this.setInput(r, EMPTY_INPUT);
+    }
+    this.phase = 'countdown';
+    this.countdownLeft = COUNTDOWN_S;
+    this.broadcast({ type: 'starting', countdown: COUNTDOWN_S, raceId: this.resultRaceId(), rematch: true });
+  }
+
   addSpectator(conn, key) { this.spectators.set(key, conn); }
   removeSpectator(key) { this.spectators.delete(key); }
 
@@ -295,10 +346,10 @@ class RaceRoom {
       const hs = this.humans().filter(r => r.connected);
       if (hs.length && hs.every(r => r.finished || r.eliminated)) {
         if (!this.finishedAt) this.finishedAt = now;
-        else if (now - this.finishedAt > 5000) {
+        else if (now - this.finishedAt > (this.rematchVotes.size ? 30000 : 5000)) {
           this.phase = 'finished';
           this.results = this.collectResults(); // authoritative record for the results API
-          if (this.onResults) this.onResults(this.raceId, this.results);
+          if (this.onResults) this.onResults(this.resultRaceId(), this.results);
           for (const r of hs) r.conn && r.conn.close();
         }
       }
@@ -465,7 +516,7 @@ class RaceRoom {
   collectResults() {
     const ordered = this.standings();
     return {
-      raceId: this.raceId, mode: this.mode, laps: this.laps, trackId: this.track.id,
+      raceId: this.resultRaceId(), mode: this.mode, laps: this.laps, trackId: this.track.id,
       verifiedAt: new Date().toISOString(),
       placements: ordered.map((r, i) => {
         const projected = !r.finished;
@@ -561,14 +612,14 @@ function attachRaceServer(httpServer, opts = {}) {
         const existingRacer = pkt.msg && pkt.msg.playerId ? rm.racers.get(String(pkt.msg.playerId)) : null;
         if (pkt.msg && pkt.msg.spectate && !(existingRacer && existingRacer.connected)) {
           rm.addSpectator(rc, pkt.connId);
-          rc.send({ type: 'welcome', spectator: true, id: null, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
+          rc.send({ type: 'welcome', spectator: true, id: null, raceId: rm.resultRaceId(), trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
           if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
           refreshRoomInfo(rm);
           return;
         }
         const r = rm.addHuman(rc, pkt.msg || {});
         if (!r) { rc.send({ type: 'error', error: 'room full' }); rc.close(); return; }
-        rc.send({ type: 'welcome', id: r.id, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
+        rc.send({ type: 'welcome', id: r.id, raceId: rm.resultRaceId(), trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
         if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
         refreshRoomInfo(rm);
       } else if (pkt.kind === 'input') {
@@ -578,6 +629,8 @@ function attachRaceServer(httpServer, opts = {}) {
       } else if (pkt.kind === 'chat') {
         const r = pkt.playerId ? rm.racers.get(pkt.playerId) : null;
         rm.relayChat(r ? r.id : null, r ? r.name : 'Spectator', pkt.preset);
+      } else if (pkt.kind === 'rematch') {
+        const r = pkt.playerId ? rm.racers.get(pkt.playerId) : null; if (r) rm.castRematchVote(r);
       } else if (pkt.kind === 'leave') {
         const r = rm.racers.get(pkt.playerId);
         if (r) { r.connected = false; rm.setInput(r, EMPTY_INPUT); }
@@ -708,14 +761,14 @@ function attachRaceServer(httpServer, opts = {}) {
         const existingRacer = msg.playerId ? room.racers.get(String(msg.playerId)) : null;
         if (msg.spectate && !(existingRacer && existingRacer.connected)) {
           room.addSpectator(conn, conn);
-          conn.send({ type: 'welcome', spectator: true, id: null, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
+          conn.send({ type: 'welcome', spectator: true, id: null, raceId: room.resultRaceId(), trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
           if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
           refreshRoomInfo(room);
           return;
         }
         me = room.addHuman(conn, msg);
         if (!me) { conn.send({ type: 'error', error: 'room full' }); conn.close(); return; }
-        conn.send({ type: 'welcome', id: me.id, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
+        conn.send({ type: 'welcome', id: me.id, raceId: room.resultRaceId(), trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
         if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
         refreshRoomInfo(room);
         return;
@@ -731,6 +784,8 @@ function attachRaceServer(httpServer, opts = {}) {
           Promise.resolve(relay.publish(inChannel(px.raceId), { kind: 'reset', playerId: px.playerId })).catch(() => {});
         } else if (msg.type === 'chat') {
           Promise.resolve(relay.publish(inChannel(px.raceId), { kind: 'chat', playerId: px.playerId || null, preset: msg.preset })).catch(() => {});
+        } else if (msg.type === 'rematch') {
+          Promise.resolve(relay.publish(inChannel(px.raceId), { kind: 'rematch', playerId: px.playerId })).catch(() => {});
         }
         return;
       }
@@ -745,6 +800,8 @@ function attachRaceServer(httpServer, opts = {}) {
         room.setInput(me, msg);
       } else if (msg.type === 'reset') {
         room.applyReset(me);
+      } else if (msg.type === 'rematch') {
+        room.castRematchVote(me);
       }
     };
     conn.onclose = () => {
@@ -763,6 +820,7 @@ function attachRaceServer(httpServer, opts = {}) {
         // Clear stale inputs so the car coasts to a stop instead of driving on blind;
         // the racer keeps its slot/progress and can rejoin with the same playerId.
         room.setInput(me, EMPTY_INPUT);
+        room.checkRematch(); // a disconnect may complete the vote (remaining humans all voted)
       }
     };
   });
