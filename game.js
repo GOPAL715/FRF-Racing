@@ -22,7 +22,7 @@ const el = {};
 const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pauseMenu', 'banner', 'countdown',
   'posBig', 'lapTxt', 'timeTxt', 'cpTxt', 'lapTimeRow', 'lapTimeTxt', 'elimRow', 'elimTxt', 'standingsBox', 'speedTxt', 'stuntTxt', 'stuntBox', 'fxBoost', 'fxShield', 'fxHandle', 'chatFeed', 'chatBar', 'chatBtn',
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
-  'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
+  'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
   'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer'];
 function cacheDom() {
@@ -60,6 +60,17 @@ const ROAD_HALF = 7;          // road half width (m)
 const RUNOFF_MAX = 15.5;      // barrier line
 const SAMPLES = 600;
 
+/* Weather variants: palette overrides over the per-track atmosphere plus a
+   grip factor applied to lateral grip decay (client prediction + race-server
+   stepHuman use the identical formula). */
+const WEATHERS = {
+  clear: { grip: 1 },
+  rain: { grip: 0.7, sky: 0x93a7bd, fog: [35, 175], groundMul: 0.62, sun: 0xcfd8e3, sunI: 0.85, hemiI: 0.55 },
+  dusk: { grip: 0.92, sky: 0xf79a58, fog: [70, 280], groundMul: 0.85, sun: 0xff9540, sunI: 1.5, hemiI: 0.5 },
+  night: { grip: 0.95, sky: 0x0b1026, fog: [45, 230], groundMul: 0.4, sun: 0x8fb0ff, sunI: 0.35, hemiI: 0.22 },
+};
+function weatherGrip(w) { return (WEATHERS[w] || WEATHERS.clear).grip; }
+
 const state = {
   mode: 'circuit', laps: 3, trackId: 'coast', playerName: 'You', playerColor: CAR_COLORS[0],
   raceState: 'menu',           // menu | countdown | racing | paused | finished
@@ -67,9 +78,11 @@ const state = {
   raceTime: 0, countdownT: 0, lastCountShown: -1,
   session: null,               // {playerId, raceId, lobbyId} from API (optional)
   online: false,               // true while connected to the authoritative race server
+  weather: 'clear',            // clear | rain | dusk | night (menu choice; server room overrides online)
   muted: false,
   shake: 0,                    // camera impact shake (decays in updateCamera)
 };
+try { const w0 = localStorage.getItem('frf_weather'); if (WEATHERS[w0]) state.weather = w0; } catch (e) {}
 
 /* ============================== Three.js setup ============================== */
 let renderer, scene, camera, curve, trackLen, segLen, samples = [], tangents = [], curveFactor = [];
@@ -117,6 +130,24 @@ function initThree() {
 }
 
 /* ============================== Track ============================== */
+/** Apply per-track palette adjusted by current weather (sky/fog/ground/sun). */
+function applyAtmosphere() {
+  const def = TRACK_DEFS.find(t => t.id === state.trackId) || TRACK_DEFS[0];
+  if (!def.palette || !scene) return;
+  const w = WEATHERS[state.weather] || WEATHERS.clear;
+  const pal = def.palette;
+  const sky = w.sky !== undefined ? w.sky : pal.sky;
+  scene.background.set(sky);
+  if (scene.fog) {
+    scene.fog.color.set(sky);
+    scene.fog.near = w.fog ? Math.min(pal.fog[0], w.fog[0]) : pal.fog[0];
+    scene.fog.far = w.fog ? Math.min(pal.fog[1], w.fog[1]) : pal.fog[1];
+  }
+  if (groundMat) { groundMat.color.set(pal.ground); if (w.groundMul) groundMat.color.multiplyScalar(w.groundMul); }
+  if (sunLight) { sunLight.color.set(w.sun !== undefined ? w.sun : pal.sun); sunLight.intensity = w.sunI !== undefined ? w.sunI : pal.sunI; }
+  if (hemiLight) hemiLight.intensity = w.hemiI !== undefined ? w.hemiI : pal.hemiI;
+}
+
 function buildTrack() {
   const def = TRACK_DEFS.find(t => t.id === state.trackId) || TRACK_DEFS[0];
   trackGroup = new THREE.Group();
@@ -141,16 +172,7 @@ function buildTrack() {
     groundBuilt = true;
   }
 
-  // Per-track atmosphere (sky/fog/ground/sun) — Coast stays the bright default;
-  // Canyon golden-hour, Forest softer green, Harbor dusk.
-  if (def.palette) {
-    const pal = def.palette;
-    scene.background.set(pal.sky);
-    if (scene.fog) { scene.fog.color.set(pal.sky); scene.fog.near = pal.fog[0]; scene.fog.far = pal.fog[1]; }
-    if (groundMat) groundMat.color.set(pal.ground);
-    if (sunLight) { sunLight.color.set(pal.sun); sunLight.intensity = pal.sunI; }
-    if (hemiLight) hemiLight.intensity = pal.hemiI;
-  }
+  applyAtmosphere();
 
   // Run-off apron + road ribbons
   trackGroup.add(ribbonGeometry(RUNOFF_MAX + 1.5, 0.012, new THREE.MeshLambertMaterial({ color: 0x9a7b52 })));
@@ -446,6 +468,55 @@ function updateSparks(dt) {
   s.points.geometry.attributes.color.needsUpdate = true;
 }
 
+/* Rain: pooled points in a box that follows the camera (XZ); streaks fall
+   and wrap. Only visible in rain weather. */
+let rainPts = null;
+function ensureRain() {
+  if (rainPts) return rainPts;
+  const N = 900;
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    pos[i * 3] = (Math.random() - 0.5) * 70;
+    pos[i * 3 + 1] = Math.random() * 40;
+    pos[i * 3 + 2] = (Math.random() - 0.5) * 70;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({ color: 0xaac4e0, size: 0.16, transparent: true, opacity: 0.65, depthWrite: false });
+  rainPts = new THREE.Points(geo, mat);
+  rainPts.frustumCulled = false;
+  rainPts.visible = false;
+  scene.add(rainPts);
+  return rainPts;
+}
+function updateRain(dt) {
+  const rp = ensureRain();
+  rp.visible = state.weather === 'rain';
+  if (!rp.visible) return;
+  rp.position.set(camera.position.x, 0, camera.position.z);
+  const pos = rp.geometry.attributes.position.array;
+  for (let i = 0; i < pos.length; i += 3) {
+    pos[i + 1] -= 30 * dt;
+    pos[i] += 4 * dt;
+    if (pos[i + 1] < 0) pos[i + 1] += 40;
+    if (pos[i] > 35) pos[i] -= 70;
+  }
+  rp.geometry.attributes.position.needsUpdate = true;
+}
+/** Night visuals: headlight cones on every car + the player's spotlight. */
+function updateWeatherVisuals() {
+  const night = state.weather === 'night';
+  for (const r of racers) {
+    const c = r.mesh.userData.headlightCone;
+    if (c) c.visible = night;
+    if (r.headlight) r.headlight.intensity = night ? 300 : 0;
+  }
+  for (const ent of remoteCars.values()) {
+    const c = ent.grp.userData.headlightCone;
+    if (c) c.visible = night;
+  }
+}
+
 function buildObstacles() {
   const coneGeo = new THREE.ConeGeometry(0.75, 1.7, 12);
   const coneMat = new THREE.MeshLambertMaterial({ color: 0xff6a00 });
@@ -589,12 +660,14 @@ function initGeos() {
   GEO.decalTwin = new THREE.BoxGeometry(0.28, 0.03, 4.32);
   GEO.decalSide = new THREE.BoxGeometry(0.03, 0.34, 4.32);
   GEO.decalWing = new THREE.BoxGeometry(2.2, 0.08, 0.6);
+  GEO.headCone = new THREE.ConeGeometry(1.7, 9, 12, 1, true);
 }
 const glassMat = new THREE.MeshLambertMaterial({ color: 0x14202e });
 const tireMat = new THREE.MeshLambertMaterial({ color: 0x15161a });
 const trimMat = new THREE.MeshLambertMaterial({ color: 0x22242c });
 const headMat = new THREE.MeshBasicMaterial({ color: 0xfff6c9 });
 const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2233 });
+const headConeMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 
 function makeNameSprite(name, colorHex) {
   const c = document.createElement('canvas'); c.width = 320; c.height = 80;
@@ -634,6 +707,10 @@ function makeCarMesh(def) {
     else if (def.decal === 'side') { addDecal(GEO.decalSide, -0.99, 0.52, 0); addDecal(GEO.decalSide, 0.99, 0.52, 0); }
     else if (def.decal === 'spoiler') addDecal(GEO.decalWing, 0, 1.38, -2.05);
   }
+  // Night headlight beam cone (shown at night; apex at the headlights).
+  const cone = new THREE.Mesh(GEO.headCone, headConeMat);
+  cone.rotation.x = -Math.PI / 2; cone.position.set(0, 0.55, 7.4); cone.visible = false;
+  grp.add(cone); grp.userData.headlightCone = cone;
 
   const wheelPivots = [];
   for (const [sx, sz, front] of [[-1, 1.45, true], [1, 1.45, true], [-1, -1.45, false], [1, -1.45, false]]) {
@@ -709,6 +786,13 @@ function buildRacers(defs) {
       _lapIdx: Math.floor(startS / trackLen), _lapStartTime: 0, _lapStartPenalty: 0, _lapTiming: false,
       scratchPos: V(0, 0, 0), scratchTan: V(0, 0, 0), // reused every frame by updateAI
     };
+    if (r.isPlayer) {
+      const sp = new THREE.SpotLight(0xfff3c4, 0, 70, 0.46, 0.5);
+      sp.position.set(0, 1.3, 2.6);
+      const tgt = new THREE.Object3D(); tgt.position.set(0, 0, 20);
+      grp.add(tgt); sp.target = tgt; grp.add(sp);
+      r.headlight = sp;
+    }
     racers.push(r);
     if (r.isPlayer) player = r;
   });
@@ -959,6 +1043,7 @@ function startRace() {
   ttRecording = []; ttRecordTimer = 0; lastSplit = null; // fresh ghost recording for this run (offline modes)
   elimNextAt = 20; // elimination mode: first elimination at raceTime 20s
   nextBotChatAt = 18; // offline ambient bot chat
+  applyAtmosphere(); // room weather (welcome) may differ from the menu choice
   buildRacers(currentDefs);
   if (state.mode === 'timetrial') {
     // Solo against the clock: no field, no server — drop any stale socket.
@@ -1092,7 +1177,7 @@ function updatePlayer(dt) {
     // Re-decompose velocity: kill lateral slide according to grip (arcade drift feel)
     fx = Math.sin(r.yaw); fz = Math.cos(r.yaw);
     speedF = r.vel.x * fx + r.vel.z * fz;
-    const gripK = Math.exp(-(drift ? 2.0 : grippy ? 11 : 7) * dt);
+    const gripK = Math.exp(-(drift ? 2.0 : grippy ? 11 : 7) * weatherGrip(state.weather) * dt);
     const latX = (r.vel.x - fx * speedF) * gripK, latZ = (r.vel.z - fz * speedF) * gripK;
     r.vel.x = fx * speedF + latX; r.vel.z = fz * speedF + latZ;
     // Drag + top speed
@@ -1885,7 +1970,7 @@ async function findRaceOnline() {
     setStatus('Searching for a race in region "' + $('regionSelect').value + '"…');
     const ticket = await apiFetch('/api/v1/matchmaking/tickets', {
       method: 'POST',
-      body: JSON.stringify({ playerId, region: $('regionSelect').value, mode: state.mode, laps: getLaps(), trackId: state.trackId, displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'), ...(state._roomCode ? { code: state._roomCode } : {}) }),
+      body: JSON.stringify({ playerId, region: $('regionSelect').value, mode: state.mode, laps: getLaps(), trackId: state.trackId, weather: state.weather, displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'), ...(state._roomCode ? { code: state._roomCode } : {}) }),
     });
     await raceFromTicket(playerId, ticket.ticketId, setStatus);
     btn.disabled = false;
@@ -2334,7 +2419,7 @@ function raceWSUrl() {
 function sendJoin(inst) {
   inst.send(JSON.stringify({
     type: 'join', raceId: state.session.raceId, playerId: state.session.playerId, token: localStorage.getItem('frf_token') || '', spectate: !!state._spectator, code: state._roomCode || undefined,
-    name: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'),
+    name: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'), weather: state.weather,
     decal: garage.decal, accent: garage.accent,
     mode: state.mode, laps: getLaps(), trackId: state.trackId, slot: state.session.slot ?? 0,
   }));
@@ -2350,6 +2435,7 @@ function attachWSHandlers(inst, mode, done) {
     if (m.type === 'welcome') {
       serverId = m.id;
       if (m.raceId && state.session) state.session.resultRaceId = m.raceId;
+      if (m.weather && WEATHERS[m.weather]) { state.weather = m.weather; if (el.weatherSelect) el.weatherSelect.value = m.weather; applyAtmosphere(); }
       if (mode === 'reconnect') {
         if (m.phase === 'racing') {
           state.online = true; reconnecting = false; reconnectAttempts = 0; reconnectBlend = 1.5;
@@ -2652,6 +2738,13 @@ function wireMenu() {
     });
   });
   $('trackSelect').addEventListener('change', ev => switchTrack(ev.target.value));
+  el.weatherSelect.value = state.weather;
+  el.weatherSelect.addEventListener('change', ev => {
+    if (!WEATHERS[ev.target.value]) return;
+    state.weather = ev.target.value;
+    try { localStorage.setItem('frf_weather', state.weather); } catch (e) {}
+    applyAtmosphere();
+  });
   $('nameInput').addEventListener('input', ev => {
     state.playerName = ev.target.value.trim() || 'You';
     currentDefs = defaultDefs(); renderLobby(currentDefs);
@@ -2821,6 +2914,7 @@ function animate() {
     updatePickups(dt);
     updateConfetti(dt);
     updateSparks(dt);
+    updateRain(dt);
   } else if (state.raceState === 'menu') {
     updatePickups(dt);
   }
@@ -2831,6 +2925,7 @@ function animate() {
     updateRemoteVisuals(dt);
     updateCamera(dt);
     updateOpponentArrows();
+    updateWeatherVisuals();
     if (state.raceState !== 'menu') { updateHUD(); if (++hudFrame % 3 === 0) drawMinimap(); }
   }
   renderer.render(scene, camera);
@@ -2879,7 +2974,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
+      state: state.raceState, trackLen, weather: state.weather, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,

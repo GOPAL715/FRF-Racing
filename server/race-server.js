@@ -41,6 +41,9 @@ const EMPTY_INPUT = Object.freeze({ gas: false, brake: false, left: false, right
 // validates range + relays the index — never free text).
 const CHAT_PRESET_COUNT = 8;
 const CHAT_COOLDOWN_MS = 700;
+// Weather grip factors — keep in sync with WEATHERS in game.js (identical
+// lateral-grip formula on client prediction and here).
+const WEATHER_GRIP = { clear: 1, rain: 0.7, dusk: 0.92, night: 0.95 };
 // Largest single WebSocket frame / assembled fragmented message we accept —
 // client messages are a few hundred bytes; anything far bigger is abuse.
 const MAX_PAYLOAD_BYTES = 16384;
@@ -153,6 +156,8 @@ class RaceRoom {
     this.track = track;
     this.raceId = raceId;
     this.mode = opts.mode || 'circuit';
+    this.weather = WEATHER_GRIP[opts.weather] !== undefined ? opts.weather : 'clear';
+    this.gripFactor = WEATHER_GRIP[this.weather];
     this.private = !!opts.code; // private-code rooms wait for friends instead of bot-filling quickly
     this.laps = Math.max(1, Math.min(5, parseInt(opts.laps, 10) || 3));
     this.phase = 'waiting';           // waiting | countdown | racing | finished
@@ -400,7 +405,7 @@ class RaceRoom {
       fx = Math.sin(r.yaw); fz = Math.cos(r.yaw);
       speedF = r.vx * fx + r.vz * fz;
       let latx = r.vx - fx * speedF, latz = r.vz - fz * speedF;
-      const gripK = Math.exp(-(drift ? 2.0 : grippy ? 11 : 7) * DT);
+      const gripK = Math.exp(-(drift ? 2.0 : grippy ? 11 : 7) * this.gripFactor * DT);
       latx *= gripK; latz *= gripK;
       r.vx = fx * speedF + latx; r.vz = fz * speedF + latz;
       const dragK = Math.exp(-0.28 * DT);
@@ -612,14 +617,14 @@ function attachRaceServer(httpServer, opts = {}) {
         const existingRacer = pkt.msg && pkt.msg.playerId ? rm.racers.get(String(pkt.msg.playerId)) : null;
         if (pkt.msg && pkt.msg.spectate && !(existingRacer && existingRacer.connected)) {
           rm.addSpectator(rc, pkt.connId);
-          rc.send({ type: 'welcome', spectator: true, id: null, raceId: rm.resultRaceId(), trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
+          rc.send({ type: 'welcome', spectator: true, id: null, raceId: rm.resultRaceId(), weather: rm.weather, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
           if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
           refreshRoomInfo(rm);
           return;
         }
         const r = rm.addHuman(rc, pkt.msg || {});
         if (!r) { rc.send({ type: 'error', error: 'room full' }); rc.close(); return; }
-        rc.send({ type: 'welcome', id: r.id, raceId: rm.resultRaceId(), trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
+        rc.send({ type: 'welcome', id: r.id, raceId: rm.resultRaceId(), weather: rm.weather, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
         if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
         refreshRoomInfo(rm);
       } else if (pkt.kind === 'input') {
@@ -761,14 +766,14 @@ function attachRaceServer(httpServer, opts = {}) {
         const existingRacer = msg.playerId ? room.racers.get(String(msg.playerId)) : null;
         if (msg.spectate && !(existingRacer && existingRacer.connected)) {
           room.addSpectator(conn, conn);
-          conn.send({ type: 'welcome', spectator: true, id: null, raceId: room.resultRaceId(), trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
+          conn.send({ type: 'welcome', spectator: true, id: null, raceId: room.resultRaceId(), weather: room.weather, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
           if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
           refreshRoomInfo(room);
           return;
         }
         me = room.addHuman(conn, msg);
         if (!me) { conn.send({ type: 'error', error: 'room full' }); conn.close(); return; }
-        conn.send({ type: 'welcome', id: me.id, raceId: room.resultRaceId(), trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
+        conn.send({ type: 'welcome', id: me.id, raceId: room.resultRaceId(), weather: room.weather, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
         if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
         refreshRoomInfo(room);
         return;

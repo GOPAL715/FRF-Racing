@@ -506,10 +506,11 @@
     {
       "id": "weather-variants",
       "title": "Weather variants: rain/dusk/night per track (palettes, rain particles, wet grip client+server, headlights)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "track-editor",
