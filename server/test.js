@@ -136,6 +136,12 @@ async function main() {
     assert(profWrongTok.status === 403, 'profile with another player token rejected (403)');
     const patched = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'TesterTwo', color: '#123456' }, tok);
     assert(patched.status === 200 && patched.json.displayName === 'TesterTwo' && patched.json.color === '#123456' && !patched.json.token, 'profile PATCH updates own name/color (token not leaked)');
+
+    // --- Garage cosmetics: decal/accent PATCH whitelist ---
+    const patchGarage = await call('PATCH', '/api/v1/players/' + pid + '/profile', { decal: 'stripe', accent: '#22d3ee' }, tok);
+    assert(patchGarage.status === 200 && patchGarage.json.decal === 'stripe' && patchGarage.json.accent === '#22d3ee', 'profile PATCH applies garage decal/accent');
+    const patchBadGarage = await call('PATCH', '/api/v1/players/' + pid + '/profile', { decal: 'bogus', accent: 'red' }, tok);
+    assert(patchBadGarage.status === 200 && patchBadGarage.json.decal === 'stripe' && patchBadGarage.json.accent === '#22d3ee', 'profile PATCH ignores invalid decal/accent values');
     const patchWrong = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' }, gB.json.token);
     assert(patchWrong.status === 403, 'profile PATCH with another player token rejected (403)');
     const patchNoTok = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' });

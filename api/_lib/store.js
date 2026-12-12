@@ -65,6 +65,8 @@ const memStore = {
     if (!p) return null;
     if (fields.displayName !== undefined) p.displayName = fields.displayName;
     if (fields.color !== undefined) p.color = fields.color;
+    if (fields.decal !== undefined) p.decal = fields.decal;
+    if (fields.accent !== undefined) p.accent = fields.accent;
     return p;
   },
   async playerCount() { return mem.players.size; },
@@ -139,6 +141,8 @@ const redisStore = {
     if (!p) return null;
     if (fields.displayName !== undefined) p.displayName = fields.displayName;
     if (fields.color !== undefined) p.color = fields.color;
+    if (fields.decal !== undefined) p.decal = fields.decal;
+    if (fields.accent !== undefined) p.accent = fields.accent;
     await redisStore.savePlayer(p);
     return p;
   },

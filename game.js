@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'garageBtn', 'garageBox'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -535,6 +535,10 @@ function initGeos() {
   GEO.wheel = new THREE.CylinderGeometry(0.4, 0.4, 0.32, 14);
   GEO.light = new THREE.BoxGeometry(0.42, 0.16, 0.08);
   GEO.tail = new THREE.BoxGeometry(1.7, 0.16, 0.08);
+  GEO.decalStripe = new THREE.BoxGeometry(0.5, 0.03, 4.32);
+  GEO.decalTwin = new THREE.BoxGeometry(0.28, 0.03, 4.32);
+  GEO.decalSide = new THREE.BoxGeometry(0.03, 0.34, 4.32);
+  GEO.decalWing = new THREE.BoxGeometry(2.2, 0.08, 0.6);
 }
 const glassMat = new THREE.MeshLambertMaterial({ color: 0x14202e });
 const tireMat = new THREE.MeshLambertMaterial({ color: 0x15161a });
@@ -571,6 +575,15 @@ function makeCarMesh(def) {
     const hl = new THREE.Mesh(GEO.light, headMat); hl.position.set(sx * 0.85, 0.5, 2.9); grp.add(hl);
   }
   const tail = new THREE.Mesh(GEO.tail, tailMat); tail.position.set(0, 0.62, -2.16); grp.add(tail);
+  // Garage livery (cosmetic only): accent-colored decal shapes on the body.
+  if (def.decal && def.decal !== 'none') {
+    const accMat = new THREE.MeshLambertMaterial({ color: def.accent || '#ffd23f' });
+    const addDecal = (geo, x, y, z) => { const m = new THREE.Mesh(geo, accMat); m.position.set(x, y, z); grp.add(m); };
+    if (def.decal === 'stripe') addDecal(GEO.decalStripe, 0, 0.81, 0);
+    else if (def.decal === 'twin') { addDecal(GEO.decalTwin, -0.32, 0.81, 0); addDecal(GEO.decalTwin, 0.32, 0.81, 0); }
+    else if (def.decal === 'side') { addDecal(GEO.decalSide, -0.99, 0.52, 0); addDecal(GEO.decalSide, 0.99, 0.52, 0); }
+    else if (def.decal === 'spoiler') addDecal(GEO.decalWing, 0, 1.38, -2.05);
+  }
 
   const wheelPivots = [];
   for (const [sx, sz, front] of [[-1, 1.45, true], [1, 1.45, true], [-1, -1.45, false], [1, -1.45, false]]) {
@@ -587,8 +600,28 @@ function makeCarMesh(def) {
   return { grp, wheelPivots, paintMat: paint };
 }
 
+/* Garage cosmetics (level-gated, purely visual). DECAL ids must match the
+   server PATCH whitelist; accent is a #rrggbb color. */
+const DECAL_DEFS = [
+  { id: 'none', name: 'Clean', level: 1 },
+  { id: 'stripe', name: 'Stripe', level: 1 },
+  { id: 'twin', name: 'Twin Stripes', level: 2 },
+  { id: 'side', name: 'Side Panels', level: 3 },
+  { id: 'spoiler', name: 'GT Spoiler', level: 5 },
+];
+const ACCENT_DEFS = [
+  { color: '#ffd23f', level: 1 }, { color: '#ff2e4d', level: 1 },
+  { color: '#2ee66b', level: 2 }, { color: '#22d3ee', level: 3 },
+  { color: '#b44dff', level: 5 }, { color: '#f5f5f5', level: 8 },
+];
+let garage = { decal: 'none', accent: '#ffd23f' };
+try { Object.assign(garage, JSON.parse(localStorage.getItem('frf_garage') || '{}')); } catch (e) {}
+let myProfile = null; // last fetched own profile (level gates garage choices)
+function myLevel() { return (myProfile && myProfile.level) || 1; }
+function saveGarageLocal() { try { localStorage.setItem('frf_garage', JSON.stringify(garage)); } catch (e) {} }
+
 function defaultDefs() {
-  const defs = [{ name: state.playerName || 'You', color: state.playerColor, isPlayer: true, skill: 0, lane: 2.6 }];
+  const defs = [{ name: state.playerName || 'You', color: state.playerColor, isPlayer: true, skill: 0, lane: 2.6, decal: garage.decal, accent: garage.accent }];
   BOT_NAMES.forEach((n, i) => defs.push({
     name: n, color: CAR_COLORS[(i + 1) % CAR_COLORS.length], isPlayer: false,
     skill: 21.5 + (i % 4) * 1.4 + (i === 0 ? 1.0 : 0), lane: [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8][i], phase: i * 1.7,
@@ -1633,9 +1666,10 @@ async function findRaceOnline() {
     currentDefs = lobby.racers.map(r => ({
       name: r.displayName, color: parseInt(r.color.replace('#', ''), 16),
       isPlayer: r.playerId === playerId, skill: r.skill || 27, lane: r.lane, phase: Math.random() * 6,
+      decal: r.decal || 'none', accent: r.accent || '#ffd23f',
     }));
     // Server decides order; guarantee player present. Keep lobby order = grid slots.
-    if (!currentDefs.some(d => d.isPlayer)) currentDefs[0] = { name: state.playerName, color: state.playerColor, isPlayer: true, skill: 0, lane: -2.8 };
+    if (!currentDefs.some(d => d.isPlayer)) currentDefs[0] = { name: state.playerName, color: state.playerColor, isPlayer: true, skill: 0, lane: -2.8, decal: garage.decal, accent: garage.accent };
     state.session.slot = Math.max(0, currentDefs.findIndex(d => d.isPlayer));
     if (state.session.trackId && state.session.trackId !== state.trackId) {
       $('trackSelect').value = state.session.trackId;
@@ -1718,6 +1752,9 @@ async function refreshProfile() {
   if (!playerId || !localStorage.getItem('frf_token')) { box.classList.add('hidden'); return; }
   try {
     const prof = await apiFetch('/api/v1/players/' + playerId + '/profile');
+    myProfile = prof;
+    if (prof.decal) garage.decal = prof.decal;
+    if (prof.accent) garage.accent = prof.accent;
     box.textContent = '🏎 ' + prof.displayName + ' · Races ' + (prof.races || 0) + ' · Wins ' + (prof.wins || 0);
     box.classList.remove('hidden');
   } catch (e) { box.classList.add('hidden'); }
@@ -1749,6 +1786,44 @@ async function loadBoardPage() {
   }
 }
 
+async function showGarage() {
+  const box = el.garageBox;
+  box.classList.toggle('hidden');
+  if (box.classList.contains('hidden')) return;
+  refreshProfile().then(() => renderGarage()).catch(() => renderGarage());
+  renderGarage();
+}
+function renderGarage() {
+  const box = el.garageBox;
+  if (!box) return;
+  const lv = myLevel();
+  const decals = DECAL_DEFS.map(d => {
+    const locked = lv < d.level;
+    return '<button class="link-btn garage-decal' + (garage.decal === d.id ? ' garage-sel' : '') + '" data-decal="' + d.id + '"' + (locked ? ' disabled' : '') + '>' + (locked ? '🔒 ' : '') + escapeHtml(d.name) + (locked ? ' · Lv ' + d.level : '') + '</button>';
+  }).join(' ');
+  const accents = ACCENT_DEFS.map(a => {
+    const locked = lv < a.level;
+    return '<button class="garage-accent' + (garage.accent === a.color ? ' garage-sel' : '') + '" data-accent="' + a.color + '"' + (locked ? ' disabled' : '') + ' style="background:' + a.color + '" title="' + (locked ? 'Unlocks at level ' + a.level : a.color) + '">' + (locked ? '🔒' : '') + '</button>';
+  }).join(' ');
+  box.innerHTML = '<b>🚗 Garage</b> · Level ' + lv + '<br><small>Decal:</small><br>' + decals + '<br><small>Accent:</small><br>' + accents + '<br><small>Applies from your next race.</small>';
+}
+async function pickGarage(kind, value) {
+  if (kind === 'decal') {
+    const d = DECAL_DEFS.find(x => x.id === value);
+    if (!d || myLevel() < d.level) { showBanner('🔒 Unlocks at level ' + (d ? d.level : '?'), 1400); return; }
+    garage.decal = value;
+  } else {
+    const a = ACCENT_DEFS.find(x => x.color === value);
+    if (!a || myLevel() < a.level) { showBanner('🔒 Unlocks at level ' + (a ? a.level : '?'), 1400); return; }
+    garage.accent = value;
+  }
+  saveGarageLocal();
+  renderGarage();
+  const playerId = localStorage.getItem('frf_playerId');
+  if (playerId && localStorage.getItem('frf_token')) {
+    try { await apiFetch('/api/v1/players/' + playerId + '/profile', { method: 'PATCH', body: JSON.stringify({ decal: garage.decal, accent: garage.accent }) }); } catch (e) { /* local choice still applies offline */ }
+  }
+}
 async function showWatchList() {
   const box = el.watchBox;
   box.classList.toggle('hidden');
@@ -1882,6 +1957,7 @@ function sendJoin(inst) {
   inst.send(JSON.stringify({
     type: 'join', raceId: state.session.raceId, playerId: state.session.playerId, token: localStorage.getItem('frf_token') || '', spectate: !!state._spectator, code: state._roomCode || undefined,
     name: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'),
+    decal: garage.decal, accent: garage.accent,
     mode: state.mode, laps: getLaps(), trackId: state.trackId, slot: state.session.slot ?? 0,
   }));
 }
@@ -2046,7 +2122,7 @@ function applySnapshot(snap) {
     seen.add(r.id);
     let ent = remoteCars.get(r.id);
     if (!ent) {
-      const { grp, wheelPivots } = makeCarMesh({ name: r.name, color: r.color });
+      const { grp, wheelPivots } = makeCarMesh({ name: r.name, color: r.color, decal: r.decal, accent: r.accent });
       scene.add(grp);
       grp.position.set(r.x, r.y || 0, r.z);
       grp.rotation.y = r.yaw;
@@ -2210,6 +2286,13 @@ function wireMenu() {
   $('helpBtn').addEventListener('click', () => $('helpPanel').classList.toggle('hidden'));
   $('historyBtn').addEventListener('click', showHistory);
   $('boardBtn').addEventListener('click', showLeaderboard);
+  $('garageBtn').addEventListener('click', showGarage);
+  el.garageBox.addEventListener('click', ev => {
+    const d = ev.target.closest('[data-decal]');
+    if (d) { pickGarage('decal', d.dataset.decal); return; }
+    const a = ev.target.closest('[data-accent]');
+    if (a) pickGarage('accent', a.dataset.accent);
+  });
   el.boardBox.addEventListener('click', ev => {
     if (ev.target.id === 'boardPrev' && boardPage > 0) { boardPage--; loadBoardPage().catch(() => {}); }
     if (ev.target.id === 'boardNext' && boardCount >= BOARD_PAGE_SIZE) { boardPage++; loadBoardPage().catch(() => {}); }

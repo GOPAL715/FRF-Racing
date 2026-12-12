@@ -102,6 +102,7 @@ function buildField(playersArr) {
   const racers = list.map((player, i) => ({
     playerId: player.playerId, displayName: player.displayName,
     color: player.color || '#ff8c1a', skill: 0, lane: i % 2 === 0 ? -2.8 : 2.8, isBot: false,
+    decal: player.decal || 'none', accent: player.accent || '#ffd23f',
   }));
   if (list.length >= 2) return racers; // multiplayer: only connected humans, never bots
   const used = new Set(racers.map(r => r.color.toLowerCase()));
@@ -112,6 +113,7 @@ function buildField(playersArr) {
     racers.push({
       playerId: 'bot_' + hex(3), displayName: BOT_NAMES[i % BOT_NAMES.length], color,
       skill: 21.5 + (i % 4) * 1.4 + (i === 0 ? 1.0 : 0), lane: BOT_LANES[i % BOT_LANES.length], isBot: true,
+      decal: 'none', accent: '#ffd23f',
     });
   }
   return racers;
@@ -377,6 +379,8 @@ const handlePatchProfile = wrap(async (req, res) => {
   const fields = {};
   if (typeof body.displayName === 'string' && body.displayName.trim()) fields.displayName = body.displayName.trim().slice(0, 20);
   if (typeof body.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.color)) fields.color = body.color;
+  if (typeof body.decal === 'string' && ['none', 'stripe', 'twin', 'side', 'spoiler'].includes(body.decal)) fields.decal = body.decal;
+  if (typeof body.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.accent)) fields.accent = body.accent;
   const s = await store();
   const updated = await s.updateProfile(req.query.playerId, fields);
   if (!updated) return sendJson(res, 404, { error: 'player not found' });
