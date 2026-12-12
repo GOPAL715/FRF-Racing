@@ -20,7 +20,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
    forever (GC churn in per-frame code is the #1 source of hitching). */
 const el = {};
 const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pauseMenu', 'banner', 'countdown',
-  'posBig', 'lapTxt', 'timeTxt', 'cpTxt', 'speedTxt', 'stuntTxt', 'stuntBox', 'fxBoost', 'fxShield', 'fxHandle',
+  'posBig', 'lapTxt', 'timeTxt', 'cpTxt', 'lapTimeRow', 'lapTimeTxt', 'speedTxt', 'stuntTxt', 'stuntBox', 'fxBoost', 'fxShield', 'fxHandle',
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
@@ -689,6 +689,7 @@ function startRace() {
   el.pauseMenu.classList.add('hidden');
   el.hud.classList.remove('hidden');
   el.stuntBox.classList.toggle('hidden', state.mode !== 'stunt');
+  el.lapTimeRow.classList.toggle('hidden', state.mode !== 'timetrial');
   el.modeTxt.textContent = state.mode.toUpperCase() + ' · ' + getLaps() + (getLaps() === 1 ? ' LAP' : ' LAPS');
   const og = scene.getObjectByName('obstacleGroup');
   if (og) og.visible = state.mode === 'survival';
@@ -1146,7 +1147,7 @@ function showBanner(txt, ms = 1200) {
 
 /* HUD writes only when a value actually changes (text writes every frame
    force style/layout work). `hudCache` holds the last-written strings/flags. */
-const hudCache = { place: -1, lap: '', time: '', cp: '', speed: -1, stunt: -1, boost: null, shield: null, grip: null, wrong: null, vignette: null, gateK: -1 };
+const hudCache = { place: -1, lap: '', time: '', cp: '', lapTime: '', speed: -1, stunt: -1, boost: null, shield: null, grip: null, wrong: null, vignette: null, gateK: -1 };
 function updateHUD() {
   if (!player || state.raceState === 'menu') return;
   const place = player.place || 1;
@@ -1162,6 +1163,11 @@ function updateHUD() {
   if (timeTxt !== hudCache.time) { hudCache.time = timeTxt; el.timeTxt.textContent = timeTxt; }
   const cpTxt = (Math.max(0, player.lastCpCount) % 8) + '/8';
   if (cpTxt !== hudCache.cp) { hudCache.cp = cpTxt; el.cpTxt.textContent = cpTxt; }
+  if (state.mode === 'timetrial') {
+    const lapElapsed = Math.max(0, state.raceTime - (player._lapStartTime || 0) + (penaltySeconds - (player._lapStartPenalty || 0)));
+    const ltTxt = fmtTime(lapElapsed);
+    if (ltTxt !== hudCache.lapTime) { hudCache.lapTime = ltTxt; el.lapTimeTxt.textContent = ltTxt; }
+  }
   const speed = Math.round(Math.abs(player.speedF) * 3.6);
   if (speed !== hudCache.speed) {
     hudCache.speed = speed; el.speedTxt.textContent = speed;
@@ -1814,6 +1820,17 @@ function sendInputs() {
 /** Start a brand-new race (Race Again / Restart): a finished room can't be
  *  reused, so close it, run matchmaking again, connect to a fresh room, race. */
 async function relaunchRace() {
+  if (state.mode === 'timetrial') {
+    // Time Trial is local-only: restart in place, never touch matchmaking.
+    intentionalClose = true; reconnecting = false; clearTimeout(reconnectTimer);
+    if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+    state.online = false; pendingOnlineRace = false;
+    clearRemoteCars(); lastSnapshot = null; serverId = null;
+    el.results.classList.add('hidden');
+    el.pauseMenu.classList.add('hidden');
+    startRace();
+    return;
+  }
   intentionalClose = true; reconnecting = false; clearTimeout(reconnectTimer);
   if (ws) { try { ws.close(); } catch (e) {} ws = null; }
   state.online = false; pendingOnlineRace = false;

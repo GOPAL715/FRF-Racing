@@ -159,6 +159,13 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "tt-polish",
+      "title": "Time Trial polish: live lap-time HUD + Race Again stays local",
+      "status": "done",
+      "notes": "HUD lap timer (timetrial only) ticking from lap start; relaunchRace short-circuits to a local restart in timetrial instead of matchmaking. Verify via browser smoke (lap HUD text, again-button restart stays offline timetrial).",
+      "doneAt": "2026-12-12"
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",
