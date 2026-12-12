@@ -180,6 +180,11 @@ async function main() {
         'API stores SERVER placements, ignoring client claims (verified)');
       const metrics = await call('GET', '/api/v1/metrics');
       assert(metrics.status === 200 && metrics.json.service === 'frf-race-api' && typeof metrics.json.uptimeSec === 'number', 'metrics endpoint responds');
+      const promRes = await fetch(base + '/api/v1/metrics/prometheus');
+      const promText = await promRes.text();
+      assert(promRes.status === 200 && (promRes.headers.get('content-type') || '').includes('text/plain') && promText.includes('frf_players{instance="') && promText.includes('# TYPE frf_rooms_by_instance gauge'), 'prometheus metrics exposed (text exposition)');
+      const ready = await call('GET', '/api/v1/ready');
+      assert(ready.status === 200 && ready.json.ok === true && ready.json.checks.store === true && ready.json.checks.matchmaking === true, 'readiness probe ok (store + matchmaking)');
     }
 
     // --- Latency hardening: stale inputs expire; oversized WS frames refused ---

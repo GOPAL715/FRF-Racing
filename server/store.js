@@ -68,6 +68,7 @@ class JsonStore {
     this.save();
     return true;
   }
+  async ping() { return true; }
   async recordRace(record) {
     this.data.races.push(record);
     if (record.playerId && this.data.players[record.playerId]) {
@@ -181,6 +182,11 @@ class PgStore {
     await this.ready;
     const { rowCount } = await this.pool.query('UPDATE players SET token = $2 WHERE player_id = $1', [playerId, token]);
     return rowCount > 0;
+  }
+  async ping() {
+    await this.ready;
+    await this.pool.query('SELECT 1');
+    return true;
   }
   async recordRace(record) {
     await this.ready;

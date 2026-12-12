@@ -163,6 +163,51 @@ function createServer(opts = {}) {
     return me;
   }
 
+  async function collectMetrics() {
+    let humansOnline = 0;
+    const rooms = server.raceServer ? [...server.raceServer.rooms.values()] : [];
+    for (const room of rooms) humansOnline += room.humans().filter(r => r.connected).length;
+    const [players, racesRecorded, queued] = await Promise.all([
+      store.countPlayers(), store.countRaces(), backend.queuedTickets(),
+    ]);
+    const registered = await backend.listRooms().catch(() => []);
+    const roomsByInstance = {};
+    for (const r of registered) { const k = r.instanceId || 'unknown'; roomsByInstance[k] = (roomsByInstance[k] || 0) + 1; }
+    return {
+      service: 'frf-race-api', tickRate: TICK_RATE, instanceId, region: instanceRegion,
+      uptimeSec: Math.round(process.uptime()),
+      players, racesRecorded,
+      ticketsQueued: queued.length,
+      raceRooms: rooms.length, humansOnline,
+      registeredRooms: registered.length, roomsByInstance,
+      // Autoscaling signals: scale out when tickets queue or utilization
+      // stays high; scale in only after drain (SIGTERM closes cleanly).
+      maxHumansPerInstance,
+      utilization: Math.round((humansOnline / Math.max(1, maxHumansPerInstance)) * 100) / 100,
+    };
+  }
+  const promLabel = v => String(v).replace(/[^A-Za-z0-9_-]/g, '_');
+  function prometheusText(m) {
+    const L = `{instance="${promLabel(m.instanceId)}",region="${promLabel(m.region)}"}`;
+    const gauge = (name, help, val) => ['# HELP ' + name + ' ' + help, '# TYPE ' + name + ' gauge', name + L + ' ' + val];
+    const lines = [
+      ...gauge('frf_players', 'Registered guest players', m.players),
+      ...gauge('frf_races_recorded', 'Races recorded', m.racesRecorded),
+      ...gauge('frf_tickets_queued', 'Matchmaking tickets waiting', m.ticketsQueued),
+      ...gauge('frf_race_rooms', 'Race rooms hosted on this instance', m.raceRooms),
+      ...gauge('frf_humans_online', 'Humans connected to rooms on this instance', m.humansOnline),
+      ...gauge('frf_registered_rooms', 'Rooms in the shared registry (all instances)', m.registeredRooms),
+      ...gauge('frf_utilization', 'humansOnline / maxHumansPerInstance on this instance', m.utilization),
+      ...gauge('frf_uptime_seconds', 'Process uptime', m.uptimeSec),
+      '# HELP frf_rooms_by_instance Registered rooms by hosting instance',
+      '# TYPE frf_rooms_by_instance gauge',
+    ];
+    for (const [inst, n] of Object.entries(m.roomsByInstance)) {
+      lines.push(`frf_rooms_by_instance{instance="${promLabel(inst)}",region="${promLabel(m.region)}"} ${n}`);
+    }
+    return lines.join('\n') + '\n';
+  }
+
   function rateLimited(req) {
     const ip = req.socket.remoteAddress || 'unknown';
     const now = Date.now();
@@ -372,29 +417,23 @@ function createServer(opts = {}) {
 
         if (p === '/api/v1/health') return sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: TICK_RATE, instanceId, region: instanceRegion });
 
-        // GET /api/v1/metrics — lightweight ops view (uptime checks, dashboards)
-        if (p === '/api/v1/metrics') {
-          let humansOnline = 0;
-          const rooms = server.raceServer ? [...server.raceServer.rooms.values()] : [];
-          for (const room of rooms) humansOnline += room.humans().filter(r => r.connected).length;
-          const [players, racesRecorded, queued] = await Promise.all([
-            store.countPlayers(), store.countRaces(), backend.queuedTickets(),
-          ]);
-          const registered = await backend.listRooms().catch(() => []);
-          const roomsByInstance = {};
-          for (const r of registered) { const k = r.instanceId || 'unknown'; roomsByInstance[k] = (roomsByInstance[k] || 0) + 1; }
-          return sendJson(res, 200, {
-            service: 'frf-race-api', tickRate: TICK_RATE, instanceId, region: instanceRegion,
-            uptimeSec: Math.round(process.uptime()),
-            players, racesRecorded,
-            ticketsQueued: queued.length,
-            raceRooms: rooms.length, humansOnline,
-            registeredRooms: registered.length, roomsByInstance,
-            // Autoscaling signals: scale out when tickets queue or utilization
-            // stays high; scale in only after drain (SIGTERM closes cleanly).
-            maxHumansPerInstance,
-            utilization: Math.round((humansOnline / Math.max(1, maxHumansPerInstance)) * 100) / 100,
-          });
+        // GET /api/v1/ready — readiness probe for load balancers (store + queue)
+        if (p === '/api/v1/ready') {
+          let storeOk = true, queueOk = true;
+          try { storeOk = store.ping ? await store.ping() : true; } catch { storeOk = false; }
+          try { queueOk = backend.ping ? await backend.ping() : true; } catch { queueOk = false; }
+          const ok = !!(storeOk && queueOk);
+          return sendJson(res, ok ? 200 : 503, { ok, instanceId, region: instanceRegion, checks: { store: !!storeOk, matchmaking: !!queueOk } });
+        }
+
+        // GET /api/v1/metrics (+ ?format=prometheus | /prometheus) — ops view
+        if (p === '/api/v1/metrics' || p === '/api/v1/metrics/prometheus') {
+          const m = await collectMetrics();
+          if (p.endsWith('/prometheus') || url.searchParams.get('format') === 'prometheus') {
+            res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-cache' });
+            return res.end(prometheusText(m));
+          }
+          return sendJson(res, 200, m);
         }
 
         return sendJson(res, 404, { error: 'not found: ' + req.method + ' ' + p });

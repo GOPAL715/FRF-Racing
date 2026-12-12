@@ -61,6 +61,7 @@ class MemoryBackend {
   async registerRoom(id, info) { this.rooms.set(id, info); }
   async unregisterRoom(id) { this.rooms.delete(id); }
   async listRooms() { return [...this.rooms.values()]; }
+  async ping() { return true; }
   async runAsLeader(fn, _scope) { await fn(); return true; }
   async close() { /* nothing to release */ }
 }
@@ -131,6 +132,7 @@ class RedisBackend {
     for (const [err, raw] of results) { if (!err && raw) { try { out.push(JSON.parse(raw)); } catch { /* skip bad entry */ } } }
     return out;
   }
+  async ping() { return (await this.redis.ping()) === 'PONG'; }
   async runAsLeader(fn, scope) {
     const key = scope ? LOCK_KEY + ':' + scope : LOCK_KEY;
     let hold = 0;

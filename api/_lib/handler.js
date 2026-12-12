@@ -164,14 +164,29 @@ const handleHealth = wrap(async (req, res) =>
 
 const handleMetrics = wrap(async (req, res) => {
   const s = await store();
-  return sendJson(res, 200, {
+  const m = {
     service: 'frf-race-api', tickRate: 30, runtime: 'vercel-serverless',
     uptimeSec: Math.round((Date.now() - startedAt) / 1000),
     players: await s.playerCount(),
     racesRecorded: await s.raceCount(),
     ticketsQueued: (await s.queueList()).length,
     raceRooms: 0, humansOnline: 0, // realtime races run on the external race server, not here
-  });
+  };
+  if (req.query && req.query.format === 'prometheus') {
+    const L = '{instance="vercel-serverless",region="auto"}';
+    const gauge = (name, help, val) => ['# HELP ' + name + ' ' + help, '# TYPE ' + name + ' gauge', name + L + ' ' + val];
+    const lines = [
+      ...gauge('frf_players', 'Registered guest players', m.players),
+      ...gauge('frf_races_recorded', 'Races recorded', m.racesRecorded),
+      ...gauge('frf_tickets_queued', 'Matchmaking tickets waiting', m.ticketsQueued),
+      ...gauge('frf_race_rooms', 'Race rooms hosted on this instance', m.raceRooms),
+      ...gauge('frf_humans_online', 'Humans connected to rooms on this instance', m.humansOnline),
+      ...gauge('frf_uptime_seconds', 'Process uptime', m.uptimeSec),
+    ];
+    res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return res.end(lines.join('\n') + '\n');
+  }
+  return sendJson(res, 200, m);
 });
 
 const handleGuest = wrap(async (req, res) => {

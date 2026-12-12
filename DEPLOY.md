@@ -89,7 +89,10 @@ queue survives via ticket TTLs) but guest profiles and results persist
 
 ## Scaling hooks (when traffic grows)
 
-- `/api/v1/metrics` exposes rooms/humans/tickets for alerting and autoscaling
+- `/api/v1/metrics` (JSON) and `/api/v1/metrics/prometheus` (or
+  `?format=prometheus`) expose rooms/humans/tickets/utilization for alerting
+  and autoscaling; `/api/v1/ready` is the load-balancer readiness probe
+  (503 unless the store and matchmaking backend both answer)
 - With `DATABASE_URL` + `REDIS_URL` set, multiple API instances already share
   players/results (PostgreSQL) and the matchmaking queue/lobbies (Redis,
   leader-elected matcher) — plain API traffic (auth, tickets, profiles,
