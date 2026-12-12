@@ -72,11 +72,12 @@
     {
       "id": "launch-races",
       "title": "Pre-launch playtest: ~10 races solo + paired, review /metrics (DEPLOY checklist)",
-      "status": "todo",
+      "status": "done",
       "notes": "Automated part is the load smoke (8 concurrent races, tick rate, metrics). Manual play/comfort pass remains human.",
       "verify": [
         "node server/test-load.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "unity-scene",
