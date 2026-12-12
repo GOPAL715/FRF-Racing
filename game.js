@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -117,8 +117,13 @@ function initThree() {
 }
 
 /* ============================== Track ============================== */
+function getTrackDef(id) {
+  if (id === 'custom' && customTrackDef) return customTrackDef;
+  return TRACK_DEFS.find(t => t.id === id);
+}
+
 function buildTrack() {
-  const def = TRACK_DEFS.find(t => t.id === state.trackId) || TRACK_DEFS[0];
+  const def = getTrackDef(state.trackId) || TRACK_DEFS[0];
   trackGroup = new THREE.Group();
   pickups = []; obstacles = []; checkpointGates = []; rampS = []; clouds = [];
   const pts = def.points.map(p => V(p[0], 0, p[1]));
@@ -214,12 +219,115 @@ function disposeGroup(grp) {
 }
 
 function switchTrack(id) {
-  if (!TRACK_DEFS.some(t => t.id === id)) id = 'coast';
+  if (!getTrackDef(id)) id = 'coast';
   if (id === state.trackId && trackGroup) return;
   state.trackId = id;
   if (trackGroup) { scene.remove(trackGroup); disposeGroup(trackGroup); trackGroup = null; }
   buildTrack();
   if (currentDefs) buildRacers(currentDefs);
+}
+
+/* ============================== Track editor ============================== */
+let editorPoints = []; // [[x,z],...] control points being edited
+let editorGroup = null;
+let customTrackDef = null; // loaded custom track ({id:'custom', name, palette, points})
+try { customTrackDef = JSON.parse(localStorage.getItem('frf_custom_loaded') || 'null'); } catch (e) { customTrackDef = null; }
+function loadCustomLib() { try { const v = JSON.parse(localStorage.getItem('frf_custom_tracks') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+function saveCustomLib(lib) { try { localStorage.setItem('frf_custom_tracks', JSON.stringify(lib.slice(-12))); } catch (e) {} }
+function encodeTrackCode(points) {
+  const pts = points.map(p => [Math.round(p[0]), Math.round(p[1])]);
+  return btoa(JSON.stringify(pts)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function decodeTrackCode(code) {
+  try {
+    const b64 = String(code).trim().replace(/-/g, '+').replace(/_/g, '/');
+    const pts = JSON.parse(atob(b64));
+    return validateTrackPoints(pts) ? null : pts;
+  } catch (e) { return null; }
+}
+function validateTrackPoints(pts) {
+  if (!Array.isArray(pts) || pts.length < 4) return 'at least 4 points';
+  if (pts.length > 24) return 'at most 24 points';
+  for (const p of pts) {
+    if (!Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite) || Math.abs(p[0]) > 170 || Math.abs(p[1]) > 170) return 'point out of bounds';
+  }
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 8) return 'points too close (min 8m)';
+  }
+  return null;
+}
+function rebuildEditorPreview() {
+  if (editorGroup) { scene.remove(editorGroup); disposeGroup(editorGroup); }
+  editorGroup = new THREE.Group();
+  const markerGeo = new THREE.CylinderGeometry(1.3, 1.3, 3, 10);
+  editorPoints.forEach((p, i) => {
+    const m = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color: i === 0 ? 0x2ee66b : 0xff8c1a }));
+    m.position.set(p[0], 1.5, p[1]);
+    editorGroup.add(m);
+  });
+  if (editorPoints.length >= 3) {
+    const pts3 = editorPoints.map(p => V(p[0], 0, p[1]));
+    const curve = new THREE.CatmullRomCurve3(pts3, true, 'catmullrom', 0.5);
+    const N = 300;
+    const sp = curve.getSpacedPoints(N).slice(0, N);
+    const pos = [], idx = [];
+    for (let i = 0; i <= N; i++) {
+      const k = i % N, p = sp[k], pv = sp[(k - 1 + N) % N], q = sp[(k + 1) % N];
+      let tx = q.x - pv.x, tz = q.z - pv.z;
+      const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+      const nx = -tz, nz = tx;
+      pos.push(p.x - nx * ROAD_HALF, 0.05, p.z - nz * ROAD_HALF, p.x + nx * ROAD_HALF, 0.05, p.z + nz * ROAD_HALF);
+      if (i < N) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    editorGroup.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x3c414d })));
+  }
+  scene.add(editorGroup);
+}
+function enterEditor() {
+  state._editor = true;
+  el.menu.classList.add('hidden');
+  el.editorPanel.classList.remove('hidden');
+  try {
+    const saved = JSON.parse(localStorage.getItem('frf_editor_points') || '[]');
+    editorPoints = Array.isArray(saved) ? saved : [];
+  } catch (e) { editorPoints = []; }
+  rebuildEditorPreview();
+  renderEditorPanel();
+}
+function exitEditor() {
+  state._editor = false;
+  el.editorPanel.classList.add('hidden');
+  el.menu.classList.remove('hidden');
+  if (editorGroup) { scene.remove(editorGroup); disposeGroup(editorGroup); editorGroup = null; }
+  try { localStorage.setItem('frf_editor_points', JSON.stringify(editorPoints)); } catch (e) {}
+}
+function renderEditorPanel() {
+  if (!el.editorCount) return;
+  el.editorCount.textContent = editorPoints.length + ' points — click the ground to add (4–24 points, min 8m apart)';
+  el.editorRaceBtn.disabled = editorPoints.length < 4 || !!validateTrackPoints(editorPoints);
+  const lib = loadCustomLib();
+  el.editorLib.innerHTML = lib.length
+    ? lib.map((t, i) => '<div class="lib-row"><span class="lib-name">🛠 ' + escapeHtml(t.name || 'Track') + ' · ' + (t.points || []).length + ' pts</span>'
+      + '<button class="link-btn" data-lib="load" data-i="' + i + '">Load</button>'
+      + '<button class="link-btn" data-lib="race" data-i="' + i + '">Race</button>'
+      + '<button class="link-btn" data-lib="del" data-i="' + i + '">✕</button></div>').join('')
+    : '<small>No saved tracks yet — build one above and hit Save.</small>';
+}
+function raceCustomTrack(name, points) {
+  const err = validateTrackPoints(points);
+  if (err) { showBanner('⚠ ' + err, 1800); return; }
+  customTrackDef = { id: 'custom', name: name || 'My Track', palette: { ...TRACK_DEFS[0].palette }, points: points.map(p => [p[0], p[1]]) };
+  try { localStorage.setItem('frf_custom_loaded', JSON.stringify(customTrackDef)); } catch (e) {}
+  if (el.customTrackOpt) { el.customTrackOpt.hidden = false; el.customTrackOpt.textContent = '🛠 ' + customTrackDef.name; }
+  exitEditor();
+  el.trackSelect.value = 'custom';
+  switchTrack('custom');
+  currentDefs = defaultDefs(); renderLobby(currentDefs);
+  startRace();
 }
 
 function ribbonGeometry(halfWidth, y, mat) {
@@ -1281,6 +1389,11 @@ function updateCamera(dt) {
   if (!player) return;
   const p = player.mesh.position;
   if (state.raceState === 'menu') {
+    if (state._editor) { // top-down builder view
+      camera.position.set(0, 195, 0.01);
+      camera.lookAt(0, 0, 0);
+      return;
+    }
     const t = performance.now() * 0.00012;
     const c = samples[0];
     camera.position.set(c.x + Math.sin(t) * 55, 20 + Math.sin(t * 2.3) * 4, c.z + Math.cos(t) * 55);
@@ -2210,6 +2323,61 @@ function wireMenu() {
   $('helpBtn').addEventListener('click', () => $('helpPanel').classList.toggle('hidden'));
   $('historyBtn').addEventListener('click', showHistory);
   $('boardBtn').addEventListener('click', showLeaderboard);
+  $('editorBtn').addEventListener('click', enterEditor);
+  if (customTrackDef && el.customTrackOpt) { el.customTrackOpt.hidden = false; el.customTrackOpt.textContent = '🛠 ' + (customTrackDef.name || 'My track'); }
+  el.editorExitBtn.addEventListener('click', exitEditor);
+  el.editorUndoBtn.addEventListener('click', () => { editorPoints.pop(); rebuildEditorPreview(); renderEditorPanel(); });
+  el.editorClearBtn.addEventListener('click', () => { editorPoints = []; rebuildEditorPreview(); renderEditorPanel(); });
+  el.editorSaveBtn.addEventListener('click', () => {
+    const err = validateTrackPoints(editorPoints);
+    if (err) { showBanner('⚠ ' + err, 1800); return; }
+    const lib = loadCustomLib();
+    lib.push({ name: (el.editorNameInput.value.trim() || 'My Track').slice(0, 24), points: editorPoints.map(p => [Math.round(p[0]), Math.round(p[1])]) });
+    saveCustomLib(lib);
+    renderEditorPanel();
+    showBanner('💾 Track saved', 1600);
+  });
+  el.editorShareBtn.addEventListener('click', () => {
+    if (editorPoints.length < 4) { showBanner('⚠ Add at least 4 points first', 1600); return; }
+    el.shareCodeOutput.value = encodeTrackCode(editorPoints);
+    el.shareCodeOutput.select();
+    showBanner('🔗 Share code ready — copy it', 2000);
+  });
+  el.editorImportBtn.addEventListener('click', () => {
+    const pts = decodeTrackCode(el.importCodeInput.value);
+    if (!pts) { showBanner('⚠ Invalid track code', 1800); return; }
+    editorPoints = pts;
+    rebuildEditorPreview();
+    renderEditorPanel();
+    try { localStorage.setItem('frf_editor_points', JSON.stringify(editorPoints)); } catch (e) {}
+    showBanner('📥 Track imported (' + pts.length + ' points)', 1800);
+  });
+  el.editorRaceBtn.addEventListener('click', () => raceCustomTrack(el.editorNameInput.value.trim() || 'My Track', editorPoints));
+  el.editorLib.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-lib]');
+    if (!b) return;
+    const lib = loadCustomLib();
+    const t = lib[parseInt(b.dataset.i, 10)];
+    if (!t) return;
+    if (b.dataset.lib === 'del') { lib.splice(parseInt(b.dataset.i, 10), 1); saveCustomLib(lib); renderEditorPanel(); }
+    else if (b.dataset.lib === 'load') { editorPoints = (t.points || []).map(p => [p[0], p[1]]); rebuildEditorPreview(); renderEditorPanel(); }
+    else if (b.dataset.lib === 'race') raceCustomTrack(t.name, t.points || []);
+  });
+  renderer.domElement.addEventListener('pointerdown', ev => {
+    if (!state._editor) return;
+    const ndc = new THREE.Vector2((ev.clientX / innerWidth) * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, camera);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return;
+    if (Math.abs(hit.x) > 170 || Math.abs(hit.z) > 170) { showBanner('⚠ Outside the build area', 1400); return; }
+    if (editorPoints.length >= 24) { showBanner('⚠ Max 24 points', 1400); return; }
+    const near = editorPoints.some(p => Math.hypot(p[0] - hit.x, p[1] - hit.z) < 8);
+    if (near) { showBanner('⚠ Too close to another point (min 8m)', 1400); return; }
+    editorPoints.push([hit.x, hit.z]);
+    rebuildEditorPreview();
+    renderEditorPanel();
+  });
   el.boardBox.addEventListener('click', ev => {
     if (ev.target.id === 'boardPrev' && boardPage > 0) { boardPage--; loadBoardPage().catch(() => {}); }
     if (ev.target.id === 'boardNext' && boardCount >= BOARD_PAGE_SIZE) { boardPage++; loadBoardPage().catch(() => {}); }
@@ -2369,7 +2537,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen,
+      state: state.raceState, trackLen, editorPoints: editorPoints.length,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,

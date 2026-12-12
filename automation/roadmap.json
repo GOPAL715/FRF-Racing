@@ -503,8 +503,9 @@
     {
       "id": "track-editor",
       "title": "Track editor: place control points, preview loop, save/share by code, race offline",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "custom-track-online",
