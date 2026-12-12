@@ -102,6 +102,22 @@ async function main() {
     const lbModeBad = await call('GET', '/api/v1/leaderboard?trackId=coast&mode=nope');
     assert(lbModeBad.status === 400, 'leaderboard rejects unknown mode (400)');
 
+    // --- XP/levels: finish=100, win +50, podium +25; level=floor(sqrt(xp/100))+1 ---
+    const gx = await call('POST', '/api/v1/auth/guest', { displayName: 'XpMain', color: '#ffffff' });
+    assert(gx.status === 201 && gx.json.profile.xp === 0 && gx.json.profile.level === 1, 'new player starts at xp 0 level 1');
+    const xpPost = (suffix, pos) => call('POST', '/api/v1/races/' + suffix + '/results', {
+      playerId: gx.json.playerId, placements, playerPosition: pos, durationMs: 90000, mode: 'circuit', laps: 3, trackId: 'coast',
+    }, gx.json.token);
+    assert((await xpPost('xp_win', 1)).status === 201, 'xp win result recorded');
+    let profXp = await call('GET', '/api/v1/players/' + gx.json.playerId + '/profile', undefined, gx.json.token);
+    assert(profXp.json.xp === 150 && profXp.json.level === 2, 'win awards 150 xp → level 2 (xp=' + profXp.json.xp + ' level=' + profXp.json.level + ')');
+    assert((await xpPost('xp_mid', 5)).status === 201, 'xp mid-pack result recorded');
+    profXp = await call('GET', '/api/v1/players/' + gx.json.playerId + '/profile', undefined, gx.json.token);
+    assert(profXp.json.xp === 250 && profXp.json.level === 2, 'mid-pack finish adds 100 xp (xp=' + profXp.json.xp + ')');
+    assert((await xpPost('xp_win2', 1)).status === 201, 'xp second win recorded');
+    profXp = await call('GET', '/api/v1/players/' + gx.json.playerId + '/profile', undefined, gx.json.token);
+    assert(profXp.json.xp === 400 && profXp.json.level === 3, 'second win reaches 400 xp → level 3 (xp=' + profXp.json.xp + ' level=' + profXp.json.level + ')');
+
     const cancel = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid }, tok);
     const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId, undefined, tok);
     assert(del.status === 200, 'ticket can be cancelled');

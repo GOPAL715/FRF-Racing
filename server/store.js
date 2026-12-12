@@ -13,7 +13,7 @@
  *   getPlayerByEmail(email)      -> account player|null (login/register)
  *   rotateToken(playerId, token) -> replaces the stored opaque token
  *   updateProfile(playerId, {displayName?, color?}) -> updated player|null
- *   recordRace(record)           -> inserts result; bumps player races/wins if known
+ *   recordRace(record)           -> inserts result; bumps player races/wins/xp/level if known
  *   getLeaderboard(trackId, limit) -> [{playerId, displayName, timeMs, raceId, finishedAt}] best per player
  *   racesByTrack()               -> {trackId: count} (metrics)
  *   getHistory(playerId)         -> [record] newest first
@@ -35,6 +35,19 @@ const path = require('path');
 
 const DATA_FILE = path.join(__dirname, 'data.json');
 
+/* XP/levels: level = floor(sqrt(xp/100))+1 capped at 50 (L2@100, L3@400,
+ * L5@1600, L10@8100). Awarded inside recordRace so dedupe counts once. */
+function levelForXp(xp) {
+  const x = Math.max(0, xp | 0);
+  return Math.min(50, Math.floor(Math.sqrt(x / 100)) + 1);
+}
+function xpForRace(record) {
+  let g = 100; // finish bonus
+  if (record.playerPosition === 1) g += 50;
+  else if (record.playerPosition && record.playerPosition <= 3) g += 25;
+  return g;
+}
+
 /* ---------------- JSON file store (default) ---------------- */
 class JsonStore {
   /** @param file path to data.json, or null for pure in-memory (tests) */
@@ -54,7 +67,7 @@ class JsonStore {
     try { fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2)); } catch { /* ephemeral ok */ }
   }
   async createPlayer(p) {
-    this.data.players[p.playerId] = { ...p, createdAt: p.createdAt || new Date().toISOString(), races: 0, wins: 0 };
+    this.data.players[p.playerId] = { ...p, createdAt: p.createdAt || new Date().toISOString(), races: 0, wins: 0, xp: 0, level: 1 };
     this.data.history[p.playerId] = this.data.history[p.playerId] || [];
     this.save();
     return this.data.players[p.playerId];
@@ -95,6 +108,7 @@ class JsonStore {
     if (record.playerId && this.data.players[record.playerId]) {
       const pl = this.data.players[record.playerId];
       pl.races++; if (record.playerPosition === 1) pl.wins++;
+      pl.xp = (pl.xp || 0) + xpForRace(record); pl.level = levelForXp(pl.xp);
       (this.data.history[pl.playerId] = this.data.history[pl.playerId] || []).unshift(record);
     }
     this.save();
@@ -140,10 +154,14 @@ CREATE TABLE IF NOT EXISTS players (
   token TEXT NOT NULL,
   races INT NOT NULL DEFAULT 0,
   wins INT NOT NULL DEFAULT 0,
+  xp INT NOT NULL DEFAULT 0,
+  level INT NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE players ADD COLUMN IF NOT EXISTS email TEXT;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS pass_hash TEXT;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS xp INT NOT NULL DEFAULT 0;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS level INT NOT NULL DEFAULT 1;
 CREATE UNIQUE INDEX IF NOT EXISTS players_email_uidx ON players(email);
 CREATE TABLE IF NOT EXISTS races (
   id BIGSERIAL PRIMARY KEY,
@@ -177,7 +195,7 @@ function rowToPlayer(r) {
   return {
     playerId: r.player_id, displayName: r.display_name, color: r.color, token: r.token,
     email: r.email || null, passHash: r.pass_hash || null,
-    races: r.races, wins: r.wins,
+    races: r.races, wins: r.wins, xp: r.xp || 0, level: r.level || levelForXp(r.xp || 0),
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
   };
 }
@@ -270,8 +288,10 @@ class PgStore {
       const inserted = ins.rowCount > 0;
       if (inserted && record.playerId) {
         await client.query(
-          'UPDATE players SET races = races + 1, wins = wins + $2 WHERE player_id = $1',
-          [record.playerId, record.playerPosition === 1 ? 1 : 0]);
+          `UPDATE players SET races = races + 1, wins = wins + $2, xp = xp + $3,
+             level = LEAST(50, FLOOR(SQRT((xp + $3)::float / 100)) + 1)::int
+           WHERE player_id = $1`,
+          [record.playerId, record.playerPosition === 1 ? 1 : 0, xpForRace(record)]);
       }
       await client.query('COMMIT');
       return inserted;
@@ -341,4 +361,4 @@ function createStoreFromEnv(env = process.env) {
   return new JsonStore();
 }
 
-module.exports = { JsonStore, PgStore, createStoreFromEnv, DATA_FILE };
+module.exports = { JsonStore, PgStore, createStoreFromEnv, DATA_FILE, levelForXp, xpForRace };

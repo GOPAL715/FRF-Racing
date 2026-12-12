@@ -441,10 +441,11 @@
     {
       "id": "xp-levels",
       "title": "XP + levels: awarded on race finish, stored per player (both backends), shown in profile",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "achievements",

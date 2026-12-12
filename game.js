@@ -1718,7 +1718,7 @@ async function refreshProfile() {
   if (!playerId || !localStorage.getItem('frf_token')) { box.classList.add('hidden'); return; }
   try {
     const prof = await apiFetch('/api/v1/players/' + playerId + '/profile');
-    box.textContent = '🏎 ' + prof.displayName + ' · Races ' + (prof.races || 0) + ' · Wins ' + (prof.wins || 0);
+    box.textContent = '🏎 ' + prof.displayName + ' · Lv ' + (prof.level || 1) + ' · Races ' + (prof.races || 0) + ' · Wins ' + (prof.wins || 0);
     box.classList.remove('hidden');
   } catch (e) { box.classList.add('hidden'); }
 }
