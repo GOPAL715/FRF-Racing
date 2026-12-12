@@ -35,7 +35,9 @@ With no API running, the game falls back to a local practice lobby with
 ## Gameplay in this build
 
 - **Modes:** Circuit (1/2/3/5 laps) · Sprint (1 lap) · Stunt Show (airtime +
-  drift score) · Obstacle Survival (cone obstacles; shields smash through)
+  drift score) · Obstacle Survival (cone obstacles; shields smash through) ·
+  Time Trial (solo vs your best time per track/laps, stored on-device;
+  local-only — no matchmaking or race server)
 - **Tracks:** Coast Circuit · Canyon GP · Forest Ring · Harbor GP — grouped players race the same track
 - **Boosters:** ⚡ Boost (3 s speed) · 🛡 Shield (6 s, negates run-off slowdown
   and obstacle hits) · 🎯 Grip (6 s handling) — pads respawn after 8 s

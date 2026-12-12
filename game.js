@@ -655,7 +655,14 @@ let penaltySeconds = 0;
 function startRace() {
   ensureAudio();
   buildRacers(currentDefs);
-  if (state.online && pendingOnlineRace) {
+  if (state.mode === 'timetrial') {
+    // Solo against the clock: no field, no server — drop any stale socket.
+    intentionalClose = true; reconnecting = false; clearTimeout(reconnectTimer);
+    try { ws && ws.close(); } catch (e) {}
+    ws = null; state.online = false; pendingOnlineRace = false;
+    clearRemoteCars(); lastSnapshot = null; serverId = null;
+    setLocalAIVisible(false);
+  } else if (state.online && pendingOnlineRace) {
     pendingOnlineRace = false;
     setLocalAIVisible(false); clearRemoteCars(); // field comes from the race server now
   } else if (state.online) {
@@ -1151,6 +1158,15 @@ function projectedResults() {
 function onPlayerFinish() {
   if (state.raceState === 'finished') return; // local prediction and server event can both fire
   state.raceState = 'finished';
+  if (state.mode === 'timetrial') {
+    const t = state.raceTime + penaltySeconds;
+    const key = 'frf_best_' + state.trackId + '_' + getLaps();
+    const prev = parseFloat(localStorage.getItem(key) || '0');
+    if (!prev || t < prev) {
+      try { localStorage.setItem(key, String(t)); } catch (e) {}
+      showBanner('🏆 NEW BEST TIME!', 1600);
+    }
+  }
   if (engineGain) engineGain.gain.value = 0;
   beep(880, 0.15, 0.15); setTimeout(() => beep(1174, 0.2, 0.15), 140);
   setTimeout(showResults, 900);
@@ -1164,7 +1180,8 @@ function showResults() {
   $('resultsSummary').textContent =
     'Finished ' + ORDINAL(myIdx + 1) + ' in ' + fmtTime(myTime) +
     (penaltySeconds > 0 ? '  (+' + penaltySeconds + 's penalties)' : '') +
-    (state.mode === 'stunt' ? '  ·  Stunt score: ' + Math.round(player.stuntScore) : '');
+    (state.mode === 'stunt' ? '  ·  Stunt score: ' + Math.round(player.stuntScore) : '') +
+    (state.mode === 'timetrial' ? '  ·  Best ' + fmtTime(parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || Infinity) : '');
   const tb = el.resultsBody;
   tb.innerHTML = '';
   rows.forEach((row, i) => {
@@ -1702,6 +1719,12 @@ function wireMenu() {
   });
   $('findRaceBtn').addEventListener('click', async () => {
     state.playerName = $('nameInput').value.trim() || 'You';
+    if (state.mode === 'timetrial') {
+      // Local-only mode: no matchmaking, no race server, best time on device.
+      currentDefs = defaultDefs(); renderLobby(currentDefs);
+      startRace();
+      return;
+    }
     await findRaceOnline();
     await connectRaceWS(); // true once the race server starts the countdown; false = offline fallback
     startRace();
@@ -1756,7 +1779,7 @@ function animate() {
     updatePlayer(dt);
     // After player finishes, let the rest of the field keep rolling behind results.
     // Online, the field is simulated by the server — only send inputs + predict.
-    if (!state.online) { updateAI(dt); updateStandings(); }
+    if (!state.online) { if (state.mode !== 'timetrial') updateAI(dt); updateStandings(); }
     if (state.online && (inputDirty || ++frameCount % 3 === 0)) { sendInputs(); inputDirty = false; }
     updatePickups(dt);
   } else if (state.raceState === 'menu') {
@@ -1799,7 +1822,7 @@ try {
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
       state: state.raceState, trackLen,
-      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
+      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
       perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },

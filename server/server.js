@@ -497,6 +497,7 @@ function createServer(opts = {}) {
     instanceId,
     maxRooms: maxRoomsPerInstance,
     joinLimitPerMinute: opts.joinLimitPerMinute,
+    maxMessagesPerSecond: opts.maxMessagesPerSecond,
     // Cross-instance room relay over Redis pub/sub (backend.publish exists
     // only on RedisBackend): first claimer owns the sim, others proxy.
     relay: typeof backend.publish === 'function' ? backend : null,

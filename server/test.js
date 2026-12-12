@@ -361,6 +361,33 @@ async function main() {
       await rlSrv.closeStores();
     }
 
+    // --- WS message flood: per-connection rate limit closes the socket ---
+    {
+      const floodSrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), maxMessagesPerSecond: 50, instanceId: 'flood1' });
+      await new Promise(r => floodSrv.listen(0, '127.0.0.1', r));
+      const floodBase = 'http://127.0.0.1:' + floodSrv.address().port;
+      const fg = await (await fetch(floodBase + '/api/v1/auth/guest', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: 'Flood', color: '#ffffff' }),
+      })).json();
+      const closed = await new Promise(resolve => {
+        const ws = new WebSocket(floodBase.replace('http', 'ws') + '/race');
+        const to = setTimeout(() => { try { ws.close(); } catch { /* noop */ } resolve(false); }, 8000);
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'join', raceId: 'race_flood', playerId: fg.playerId, token: fg.token, name: 'Flood', mode: 'sprint', laps: 1 }));
+        ws.onmessage = e => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'welcome') {
+            const iv = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'input', gas: true, brake: false, left: false, right: false, drift: false })); }, 5);
+            ws.onclose = () => { clearInterval(iv); clearTimeout(to); resolve(true); };
+          }
+        };
+        ws.onerror = () => {};
+      });
+      assert(closed, 'message-flooding connection closed by per-connection rate limit');
+      floodSrv.close();
+      await floodSrv.closeStores();
+    }
+
     const home = await fetch(base + '/');
     const html = await home.text();
     assert(home.status === 200 && html.includes('FRF'), 'static game served at /');

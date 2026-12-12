@@ -60,6 +60,8 @@ class WSConn {
     this.buf = Buffer.alloc(0);
     this.fragments = [];
     this.fragBytes = 0;
+    this.msgTimes = [];      // timestamps of recent messages (rate limiting)
+    this.msgRateLimit = 0;   // max messages/sec; 0 = unlimited (set by attach)
     this.closed = false;
     this.onmessage = null;
     this.onclose = null;
@@ -102,6 +104,12 @@ class WSConn {
     if (op === 0x0 || op === 0x1 || op === 0x2) {
       this.fragBytes += payload.length;
       if (this.fragBytes > MAX_FRAG_BYTES) { this.close(); return; }
+      if (this.msgRateLimit > 0) {
+        const now = Date.now();
+        this.msgTimes = this.msgTimes.filter(t => now - t < 1000);
+        this.msgTimes.push(now);
+        if (this.msgTimes.length > this.msgRateLimit) { this.close(); return; }
+      }
       this.fragments.push(payload);
       if (!fin) return;
       const full = Buffer.concat(this.fragments).toString('utf8');
@@ -558,6 +566,7 @@ function attachRaceServer(httpServer, opts = {}) {
       'Sec-WebSocket-Accept: ' + acceptKey(key) + '\r\n\r\n'
     );
     const conn = new WSConn(socket);
+    conn.msgRateLimit = opts.maxMessagesPerSecond || 240; // legit clients send <= ~65/s
     let room = null, me = null;
 
     conn.onmessage = async text => {

@@ -59,7 +59,8 @@ ticket — the client pins straight to the instance that matched it.
 
 - Field: solo = player + 5 bots (6); multiplayer = humans only (2–8). Identical
   car stats for everyone, color-only differentiation.
-- Modes: Circuit / Sprint / Stunt Show / Survival.
+- Modes: Circuit / Sprint / Stunt Show / Survival / Time Trial (solo vs
+  best time per track+laps on-device; local-only, no server field).
 - Pickups: Boost 3 s · Shield 6 s · Grip 6 s, 8 s respawn.
 - Run-off slows you; barriers at the edge bounce you back; **R** resets to the
   last checkpoint with a **+2 s** penalty.
