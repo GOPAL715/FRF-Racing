@@ -479,10 +479,11 @@
     {
       "id": "rematch-vote",
       "title": "Rematch voting after finish (all-yes restarts the room with the same field)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "party-queue",
