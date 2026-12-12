@@ -1144,6 +1144,20 @@ function updateCamera(dt) {
     camera.lookAt(c.x, 1.5, c.z);
     return;
   }
+  // Spectating: follow the current leader's remote car from behind.
+  if (state._spectator && lastSnapshot) {
+    let leader = null;
+    for (const r of lastSnapshot.racers) if (!leader || r.progress > leader.progress) leader = r;
+    const ent = leader && remoteCars.get(leader.id);
+    if (ent) {
+      const p = ent.grp.position, yaw = ent.grp.rotation.y;
+      _v1.set(p.x - Math.sin(yaw) * 10, p.y + 4.5, p.z - Math.cos(yaw) * 10);
+      camera.position.lerp(_v1, 1 - Math.exp(-4 * dt));
+      _v2.set(p.x + Math.sin(yaw) * 6, p.y + 1.6, p.z + Math.cos(yaw) * 6);
+      camera.lookAt(_v2);
+      return;
+    }
+  }
   const baseDists = [[9.5, 3.6], [15, 6.5], [5.6, 2.0]][camMode];
   const portraitScale = camera.aspect < 1 ? Math.min(2, 0.95 / camera.aspect) : 1;
   const dists = [baseDists[0] * portraitScale, baseDists[1] * (0.7 + 0.3 * portraitScale)];
