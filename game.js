@@ -780,7 +780,7 @@ let penaltySeconds = 0;
 
 function startRace() {
   ensureAudio();
-  ttRecording = []; ttRecordTimer = 0; // fresh ghost recording for this run (offline modes)
+  ttRecording = []; ttRecordTimer = 0; lastSplit = null; // fresh ghost recording for this run (offline modes)
   elimNextAt = 20; // elimination mode: first elimination at raceTime 20s
   buildRacers(currentDefs);
   if (state.mode === 'timetrial') {
@@ -1003,7 +1003,15 @@ function updatePlayer(dt) {
     if (cpCount > r.lastCpCount) {
       r.lastCpCount = cpCount;
       r.lastCheckpointS = Math.max(r.startS, cpCount * cpLen);
-      showBanner('🚩 CHECKPOINT', 900); beep(880, 0.1, 0.12, 'triangle');
+      const splitDelta = (state.mode === 'timetrial' && ghost && ghost.cpTimesAbs && ghost.cpTimesAbs[cpCount] !== undefined)
+        ? (state.raceTime - ghost.cpTimesAbs[cpCount]) : null;
+      if (splitDelta !== null) {
+        lastSplit = splitDelta;
+        showBanner((splitDelta <= 0 ? '🟢 −' : '🔴 +') + Math.abs(splitDelta).toFixed(1) + 's', 1100);
+      } else {
+        showBanner('🚩 CHECKPOINT', 900);
+      }
+      beep(880, 0.1, 0.12, 'triangle');
     }
     // Lap timing (Time Trial best lap): crossing progress 0 arms the clock;
     // each subsequent wrap completes a lap (penalty-aware).
@@ -1147,6 +1155,7 @@ function updateAI(dt) {
    when a new best is set) replayed as a translucent car interpolated by
    raceTime. Cloned materials only — shared car geometries are never disposed. */
 let ghost = null, ttRecording = [], ttRecordTimer = 0;
+let lastSplit = null; // last TT checkpoint delta vs ghost (seconds, + = behind)
 let elimNextAt = 20; // offline elimination mode: next elimination at this raceTime
 /* Ghost storage keys: Time Trial keeps its original key for compatibility;
    offline races key by mode+track+laps. */
@@ -1172,8 +1181,27 @@ function loadGhost() {
   });
   built.grp.visible = false;
   scene.add(built.grp);
-  ghost = { grp: built.grp, wheels: built.wheelPivots, samples, idx: 0 };
+  ghost = { grp: built.grp, wheels: built.wheelPivots, samples, idx: 0, cpTimesAbs: computeGhostSplits(samples) };
 }
+/** Map absolute checkpoint index -> ghost raceTime, by walking the ghost's
+ *  samples along the track (nearest-sample progress accumulation). */
+function computeGhostSplits(samples) {
+  const cpTimes = {};
+  if (!samples.length) return cpTimes;
+  const cpLen = trackLen / 8;
+  let lastIdx = nearestSampleIdx(samples[0], idxFromS(0));
+  let prog = wrapDelta(lastIdx - idxFromS(0), SAMPLES) * segLen;
+  let lastCp = Math.floor(prog / cpLen);
+  for (let i = 1; i < samples.length; i++) {
+    const ni = nearestSampleIdx(samples[i], lastIdx);
+    prog += wrapDelta(ni - lastIdx, SAMPLES) * segLen;
+    lastIdx = ni;
+    const cp = Math.floor(prog / cpLen);
+    while (lastCp < cp) { lastCp++; cpTimes[lastCp] = samples[i].t; }
+  }
+  return cpTimes;
+}
+
 function removeGhost() {
   if (!ghost) return;
   scene.remove(ghost.grp);
@@ -2342,7 +2370,7 @@ try {
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
       state: state.raceState, trackLen,
-      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
+      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
       perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },

@@ -392,8 +392,9 @@
     {
       "id": "tt-split-deltas",
       "title": "TT checkpoint split deltas vs ghost/best pace",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "dotnet-parity",
