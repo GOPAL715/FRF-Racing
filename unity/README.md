@@ -91,8 +91,9 @@ the JSON file + in-memory backend. Results submitted for server-run races are
 store, ignoring client claims. Auth: guest bearer tokens are **enforced** by
 both HTTP backends (401 missing/invalid, 403 wrong player) and by the race
 server on WS join (`token` field) — send `Authorization: Bearer <token>` on
-every `BackendClient` request (already wired) and `token` on join. Still to
-do (next phase): signed JWTs/expiry enforcement for those tokens, regional
-dedicated-server allocation behind the ticket response (today the ticket's
-`server.host` already pins the client to its matching instance), and
-OpenTelemetry dashboards.
+every `BackendClient` request (already wired) and `token` on join. With
+`AUTH_SECRET` configured (same on all instances) the issued token is a signed
+JWT with enforced expiry — same client handling either way. Still to do
+(next phase): token refresh/rotation, regional dedicated-server allocation
+behind the ticket response (today the ticket's `server.host` already pins
+the client to its matching instance), and OpenTelemetry dashboards.

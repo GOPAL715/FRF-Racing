@@ -26,6 +26,7 @@ const crypto = require('crypto');
 const { attachRaceServer } = require('./race-server');
 const { createStoreFromEnv } = require('./store');
 const { createBackendFromEnv } = require('./queue');
+const { signToken, verifyToken } = require('./auth');
 
 const ROOT = path.join(__dirname, '..');
 const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
@@ -74,6 +75,10 @@ function createServer(opts = {}) {
     catch (e) { console.error('[server] ignoring invalid REGION_HOSTS JSON:', e.message); regionHosts = {}; }
   }
   const maxHumansPerInstance = opts.maxHumansPerInstance || parseInt(process.env.MAX_HUMANS_PER_INSTANCE, 10) || 64;
+  // AUTH_SECRET set -> signed JWT guest tokens (expiry enforced, stateless);
+  // unset -> opaque stored tokens (zero-config dev). See auth.js.
+  const authSecret = opts.authSecret ?? process.env.AUTH_SECRET ?? '';
+  const tokenTtlSec = opts.tokenTtlSec || parseInt(process.env.TOKEN_TTL_SEC, 10) || 3600;
   const rateHits = new Map();  // ip -> [ts]
   const SOLO_FILL_MS = 6000;   // start with bots if no second human joins in time
 
@@ -141,7 +146,12 @@ function createServer(opts = {}) {
     const h = (req.headers && req.headers.authorization) || '';
     const m = String(h).match(/^Bearer\s+(.+)$/i);
     if (!m) return null;
-    return store.getPlayerByToken(m[1].trim());
+    const token = m[1].trim();
+    if (authSecret) {
+      const payload = verifyToken(token, authSecret);
+      return payload ? store.getPlayer(payload.sub) : null;
+    }
+    return store.getPlayerByToken(token);
   }
   async function requirePlayer(req, res, expectedPlayerId) {
     const me = await authPlayer(req);
@@ -210,7 +220,7 @@ function createServer(opts = {}) {
         if (p === '/api/v1/auth/guest' && req.method === 'POST') {
           const body = await readBody(req).catch(() => ({}));
           const playerId = 'p_' + crypto.randomBytes(6).toString('hex');
-          const token = crypto.randomBytes(18).toString('hex'); // short-lived access token
+          const token = authSecret ? signToken(playerId, authSecret, tokenTtlSec) : crypto.randomBytes(18).toString('hex');
           const profile = {
             playerId,
             displayName: (body.displayName || 'Racer').toString().slice(0, 20),
@@ -218,7 +228,7 @@ function createServer(opts = {}) {
             createdAt: new Date().toISOString(),
           };
           await store.createPlayer({ ...profile, token });
-          return sendJson(res, 201, { playerId, token, expiresInSec: 3600, profile });
+          return sendJson(res, 201, { playerId, token, expiresInSec: tokenTtlSec, profile });
         }
 
         // POST /api/v1/matchmaking/tickets {playerId, region, mode, ...} -> {ticketId}
@@ -410,6 +420,10 @@ function createServer(opts = {}) {
     onRoomClosed: raceId => backend.unregisterRoom(raceId),
     validatePlayer: async (playerId, token) => {
       if (!token) return false;
+      if (authSecret) {
+        const payload = verifyToken(token, authSecret);
+        return !!payload && payload.sub === playerId && !!(await store.getPlayer(playerId));
+      }
       const p = await store.getPlayer(playerId);
       return !!p && p.token === token;
     },

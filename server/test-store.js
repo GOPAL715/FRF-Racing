@@ -20,6 +20,7 @@
 const { createServer } = require('./server');
 const { PgStore } = require('./store');
 const { RedisBackend } = require('./queue');
+const { signToken } = require('./auth');
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
 const REDIS_URL = process.env.TEST_REDIS_URL || process.env.REDIS_URL;
@@ -58,7 +59,7 @@ async function main() {
     return { status: res.status, json: await res.json().catch(() => ({})) };
   };
 
-  let pid = null, tok = null;
+  let pid = null, tok = null, pidD = null;
   try {
     console.log(`PostgreSQL/Redis test: A=${baseA} B=${baseB} (shared PG + Redis)`);
 
@@ -171,6 +172,23 @@ async function main() {
     assert(lobbyC.status === 200 && lobbyC.json.region === 'eu' && lobbyC.json.trackId === 'forest', 'regional lobby carries eu region + requested track');
     srvC.close(); // http only — store/backend are shared with B (closed in finally)
 
+    // JWT mode: instance D signs tokens with AUTH_SECRET (shared PG store);
+    // a token signed with the wrong secret is rejected.
+    {
+      const srvD = createServer({ store: storeB, backend: backendB, region: 'us', authSecret: 'test-secret-store' });
+      await new Promise(r => srvD.listen(0, '127.0.0.1', r));
+      const baseD = 'http://127.0.0.1:' + srvD.address().port;
+      const gd = await call(baseD, 'POST', '/api/v1/auth/guest', { displayName: 'JwtStore', color: '#b44dff' });
+      assert(gd.status === 201 && gd.json.token.split('.').length === 3, 'JWT guest via D (PostgreSQL-backed instance)');
+      pidD = gd.json.playerId;
+      const td = await call(baseD, 'POST', '/api/v1/matchmaking/tickets', { playerId: pidD, mode: 'sprint' }, gd.json.token);
+      assert(td.status === 201, 'ticket accepted with JWT via D');
+      const bad = signToken(pidD, 'wrong-secret', 3600);
+      const tb = await call(baseD, 'POST', '/api/v1/matchmaking/tickets', { playerId: pidD, mode: 'sprint' }, bad);
+      assert(tb.status === 401, 'wrong-secret JWT rejected via D (401)');
+      srvD.close();
+    }
+
     console.log('\nPOSTGRESQL/REDIS MULTI-INSTANCE TEST PASSED');
   } finally {
     srvA.close(); srvB.close();
@@ -182,6 +200,10 @@ async function main() {
       if (pid) {
         await pool.query('DELETE FROM races WHERE player_id = $1', [pid]);
         await pool.query('DELETE FROM players WHERE player_id = $1', [pid]);
+      }
+      if (pidD) {
+        await pool.query('DELETE FROM races WHERE player_id = $1', [pidD]);
+        await pool.query('DELETE FROM players WHERE player_id = $1', [pidD]);
       }
       await pool.query("DELETE FROM verified_results WHERE race_id = 'race_shared'");
       await pool.end();

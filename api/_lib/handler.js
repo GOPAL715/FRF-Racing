@@ -14,6 +14,9 @@
  */
 const crypto = require('crypto');
 const { store } = require('./store');
+const { signToken, verifyToken } = require('./auth'); // keep in sync with server/auth.js
+const AUTH_SECRET = process.env.AUTH_SECRET || '';
+const TOKEN_TTL_SEC = parseInt(process.env.TOKEN_TTL_SEC, 10) || 3600;
 
 const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
 const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f5f5', '#ff6ec7'];
@@ -55,7 +58,15 @@ async function requirePlayer(req, res, expectedPlayerId) {
   const s = await store();
   const h = (req.headers && req.headers.authorization) || '';
   const m = String(h).match(/^Bearer\s+(.+)$/i);
-  const me = m ? await s.getPlayerByToken(m[1].trim()) : null;
+  let me = null;
+  if (m) {
+    if (AUTH_SECRET) {
+      const payload = verifyToken(m[1].trim(), AUTH_SECRET);
+      me = payload ? await s.getPlayer(payload.sub) : null;
+    } else {
+      me = await s.getPlayerByToken(m[1].trim());
+    }
+  }
   if (!me) { sendJson(res, 401, { error: 'unauthorized — sign in via POST /api/v1/auth/guest and send Authorization: Bearer <token>' }); return null; }
   if (expectedPlayerId && me.playerId !== expectedPlayerId) {
     sendJson(res, 403, { error: 'forbidden — token does not belong to this player' });
@@ -168,7 +179,7 @@ const handleGuest = wrap(async (req, res) => {
   const body = await readBody(req);
   const s = await store();
   const playerId = 'p_' + hex(6);
-  const token = hex(18);
+  const token = AUTH_SECRET ? signToken(playerId, AUTH_SECRET, TOKEN_TTL_SEC) : hex(18);
   const profile = {
     playerId,
     displayName: (body.displayName || 'Racer').toString().slice(0, 20),
@@ -176,7 +187,7 @@ const handleGuest = wrap(async (req, res) => {
     createdAt: new Date().toISOString(),
   };
   await s.savePlayer({ ...profile, token, races: 0, wins: 0 });
-  return sendJson(res, 201, { playerId, token, expiresInSec: 3600, profile });
+  return sendJson(res, 201, { playerId, token, expiresInSec: TOKEN_TTL_SEC, profile });
 });
 
 const handleCreateTicket = wrap(async (req, res) => {

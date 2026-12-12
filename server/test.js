@@ -99,6 +99,33 @@ async function main() {
     assert(profNoTok.status === 401, 'profile without token rejected (401)');
     const profWrongTok = await call('GET', '/api/v1/players/' + pid + '/profile', undefined, gB.json.token);
     assert(profWrongTok.status === 403, 'profile with another player token rejected (403)');
+
+    // --- JWT mode: AUTH_SECRET signs expiring tokens; wrong-secret/expired rejected ---
+    {
+      const { signToken } = require('./auth');
+      const jwtSrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), authSecret: 'test-secret-1' });
+      await new Promise(r => jwtSrv.listen(0, '127.0.0.1', r));
+      const jb = 'http://127.0.0.1:' + jwtSrv.address().port;
+      const jcall = async (method, path, body, token) => {
+        const res = await fetch(jb + path, {
+          method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        return { status: res.status, json: await res.json().catch(() => ({})) };
+      };
+      const jg = await jcall('POST', '/api/v1/auth/guest', { displayName: 'Jwt', color: '#ffd23f' });
+      assert(jg.status === 201 && typeof jg.json.token === 'string' && jg.json.token.split('.').length === 3, 'JWT guest token issued (signed 3-part token)');
+      const jt = await jcall('POST', '/api/v1/matchmaking/tickets', { playerId: jg.json.playerId }, jg.json.token);
+      assert(jt.status === 201, 'ticket accepted with valid JWT');
+      const wrongSecret = signToken(jg.json.playerId, 'wrong-secret', 3600);
+      const jt2 = await jcall('POST', '/api/v1/matchmaking/tickets', { playerId: jg.json.playerId }, wrongSecret);
+      assert(jt2.status === 401, 'ticket with wrong-secret JWT rejected (401)');
+      const expired = signToken(jg.json.playerId, 'test-secret-1', -60);
+      const jt3 = await jcall('POST', '/api/v1/matchmaking/tickets', { playerId: jg.json.playerId }, expired);
+      assert(jt3.status === 401, 'ticket with expired JWT rejected (401)');
+      jwtSrv.close();
+      await jwtSrv.closeStores();
+    }
     assert(mB.server && mB.server.protocol === 'websocket' && mB.server.tickRate >= 30, 'matched ticket carries race-server details (30 Hz)');
 
     // --- Track definitions: all three layouts build sane sampled circuits ---

@@ -74,7 +74,10 @@ Client ──HTTP──▶ API (auth · matchmaking · lobbies · results · pro
    `Authorization: Bearer <token>` (401 missing/invalid), mutating/personal
    endpoints require it to belong to the acting player (403 otherwise), and
    the race server rejects WS joins whose token doesn't match the claimed
-   `playerId` — in both the Node and Vercel handlers.
+   `playerId` — in both the Node and Vercel handlers. With `AUTH_SECRET` set
+   (same on every instance) tokens are signed HS256 JWTs with enforced
+   expiry (`TOKEN_TTL_SEC`, default 3600) validated statelessly; unset, they
+   are opaque random tokens validated against the store (`server/auth.js`).
 2. Matchmaking ticket with region + mode + track (`POST /api/v1/matchmaking/tickets`, poll GET).
    The queue **gathers real players into one lobby/race** (same mode/region/track):
    3+ match immediately, 2 match after a 2.5 s grace window — **multiplayer races

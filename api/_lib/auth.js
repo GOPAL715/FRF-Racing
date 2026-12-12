@@ -1,0 +1,45 @@
+'use strict';
+/**
+ * FRF Race — guest token signing (HS256 JWT, dependency-free).
+ * Vercel copy of server/auth.js — keep in sync.
+ *
+ * Two modes, selected by configuration (see server.js):
+ *  - AUTH_SECRET set  -> tokens are signed JWTs {sub, iat, exp}; expiry is
+ *    enforced and validation is stateless (the same secret on every instance
+ *    validates everywhere). Use this in production / multi-instance setups.
+ *  - AUTH_SECRET unset -> opaque random tokens stored on the player record
+ *    (zero-config local dev; validation is a store lookup by token).
+ */
+const crypto = require('crypto');
+
+const b64url = buf => Buffer.from(buf).toString('base64url');
+const fromB64url = s => Buffer.from(s, 'base64url');
+
+function signToken(playerId, secret, ttlSec = 3600) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const payload = b64url(JSON.stringify({ sub: String(playerId), iat: now, exp: now + ttlSec }));
+  const sig = crypto.createHmac('sha256', secret).update(header + '.' + payload).digest();
+  return header + '.' + payload + '.' + b64url(sig);
+}
+
+/** Returns the payload ({sub, iat, exp}) or null for any invalid/expired token. */
+function verifyToken(token, secret) {
+  if (!token || typeof token !== 'string' || !secret) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [header, payload, sig] = parts;
+  let hdr;
+  try { hdr = JSON.parse(fromB64url(header).toString('utf8')); } catch { return null; }
+  if (!hdr || hdr.alg !== 'HS256') return null;
+  const expected = crypto.createHmac('sha256', secret).update(header + '.' + payload).digest();
+  const actual = fromB64url(sig);
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+  let body;
+  try { body = JSON.parse(fromB64url(payload).toString('utf8')); } catch { return null; }
+  if (!body || typeof body.sub !== 'string' || !body.sub) return null;
+  if (typeof body.exp !== 'number' || Math.floor(Date.now() / 1000) >= body.exp) return null; // expired
+  return body;
+}
+
+module.exports = { signToken, verifyToken };
