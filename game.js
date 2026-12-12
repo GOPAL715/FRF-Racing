@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1227,18 +1227,36 @@ async function findRaceOnline() {
   state.session = null; // fresh matchmaking for this race
   const setStatus = s => { status.textContent = s; };
   try {
-    setStatus('Signing in as guest…');
+    setStatus('Signing in…');
     let playerId = localStorage.getItem('frf_playerId');
-    let auth = null;
-    try {
-      auth = await apiFetch('/api/v1/auth/guest', {
-        method: 'POST',
-        body: JSON.stringify({ displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0') }),
-      });
-      playerId = auth.playerId;
-      localStorage.setItem('frf_playerId', playerId);
-      if (auth.token) localStorage.setItem('frf_token', auth.token);
-    } catch (e) { throw new Error('noserver'); }
+    // Persistent identity: reuse the stored guest when its token still
+    // validates (profile/history accumulate across sessions); sync any
+    // menu name/color edits to the server record. Otherwise sign in fresh.
+    let reused = false;
+    if (playerId && localStorage.getItem('frf_token')) {
+      try {
+        const prof = await apiFetch('/api/v1/players/' + playerId + '/profile');
+        if (prof && prof.playerId === playerId) {
+          reused = true;
+          const myColor = '#' + state.playerColor.toString(16).padStart(6, '0');
+          if (prof.displayName !== state.playerName || String(prof.color || '').toLowerCase() !== myColor) {
+            try { await apiFetch('/api/v1/players/' + playerId + '/profile', { method: 'PATCH', body: JSON.stringify({ displayName: state.playerName, color: myColor }) }); } catch (e2) { /* cosmetic only */ }
+          }
+        }
+      } catch (e) { reused = false; }
+    }
+    if (!reused) {
+      try {
+        const auth = await apiFetch('/api/v1/auth/guest', {
+          method: 'POST',
+          body: JSON.stringify({ displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0') }),
+        });
+        playerId = auth.playerId;
+        localStorage.setItem('frf_playerId', playerId);
+        if (auth.token) localStorage.setItem('frf_token', auth.token);
+      } catch (e) { throw new Error('noserver'); }
+    }
+    refreshProfile().catch(() => {});
 
     setStatus('Searching for a race in region "' + $('regionSelect').value + '"…');
     const ticket = await apiFetch('/api/v1/matchmaking/tickets', {
@@ -1300,6 +1318,7 @@ async function submitResult(rows, myTime) {
       });
       note.textContent = '✔ Result saved to your profile.';
       saveLocalHistory(record);
+      refreshProfile().catch(() => {});
       return;
     } catch (e) { /* fall through to local */ }
   }
@@ -1313,6 +1332,18 @@ function saveLocalHistory(record) {
     h.unshift({ at: new Date().toISOString(), mode: record.mode, laps: record.laps, position: record.playerPosition, durationMs: record.durationMs });
     localStorage.setItem('frf_history', JSON.stringify(h.slice(0, 20)));
   } catch (e) {}
+}
+
+async function refreshProfile() {
+  const box = el.profileBox;
+  if (!box) return;
+  const playerId = localStorage.getItem('frf_playerId');
+  if (!playerId || !localStorage.getItem('frf_token')) { box.classList.add('hidden'); return; }
+  try {
+    const prof = await apiFetch('/api/v1/players/' + playerId + '/profile');
+    box.textContent = '🏎 ' + prof.displayName + ' · Races ' + (prof.races || 0) + ' · Wins ' + (prof.wins || 0);
+    box.classList.remove('hidden');
+  } catch (e) { box.classList.add('hidden'); }
 }
 
 async function showHistory() {
@@ -1752,6 +1783,7 @@ try {
   buildRacers(currentDefs);
   wireMenu();
   renderLobby(currentDefs);
+  refreshProfile().catch(() => {}); // returning player sees their stats in the menu
   // Small read-only debug handle (used by automated drive tests / troubleshooting)
   window.__frfDropWS = () => { try { ws && ws.close(); } catch (e) {} }; // test hook: simulate a connection drop
   window.__frfDebug = () => {

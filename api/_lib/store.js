@@ -54,6 +54,13 @@ const memStore = {
     p.token = token;
     return true;
   },
+  async updateProfile(playerId, fields) {
+    const p = mem.players.get(playerId);
+    if (!p) return null;
+    if (fields.displayName !== undefined) p.displayName = fields.displayName;
+    if (fields.color !== undefined) p.color = fields.color;
+    return p;
+  },
   async playerCount() { return mem.players.size; },
   async saveTicket(t) { mem.tickets.set(t.ticketId, t); },
   async getTicket(id) { return mem.tickets.get(id) || null; },
@@ -92,6 +99,14 @@ const redisStore = {
     p.token = token;
     await redisStore.savePlayer(p);
     return true;
+  },
+  async updateProfile(playerId, fields) {
+    const p = await redisStore.getPlayer(playerId);
+    if (!p) return null;
+    if (fields.displayName !== undefined) p.displayName = fields.displayName;
+    if (fields.color !== undefined) p.color = fields.color;
+    await redisStore.savePlayer(p);
+    return p;
   },
   async playerCount() { return Number(await redisCmd('HLEN', 'frf:players:index')); },
   async saveTicket(t) { await redisCmd('SET', 'frf:ticket:' + t.ticketId, JSON.stringify(t), 'EX', 3600); },

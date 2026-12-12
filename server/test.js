@@ -99,6 +99,12 @@ async function main() {
     assert(profNoTok.status === 401, 'profile without token rejected (401)');
     const profWrongTok = await call('GET', '/api/v1/players/' + pid + '/profile', undefined, gB.json.token);
     assert(profWrongTok.status === 403, 'profile with another player token rejected (403)');
+    const patched = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'TesterTwo', color: '#123456' }, tok);
+    assert(patched.status === 200 && patched.json.displayName === 'TesterTwo' && patched.json.color === '#123456' && !patched.json.token, 'profile PATCH updates own name/color (token not leaked)');
+    const patchWrong = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' }, gB.json.token);
+    assert(patchWrong.status === 403, 'profile PATCH with another player token rejected (403)');
+    const patchNoTok = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' });
+    assert(patchNoTok.status === 401, 'profile PATCH without token rejected (401)');
 
     // --- JWT mode: AUTH_SECRET signs expiring tokens; wrong-secret/expired rejected ---
     {

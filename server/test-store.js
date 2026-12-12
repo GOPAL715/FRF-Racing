@@ -287,6 +287,8 @@ async function main() {
     assert(oldP.status === 401, 'pre-rotation token rejected after PG refresh (401)');
     const newP = await call(baseB, 'GET', '/api/v1/players/' + pid + '/profile', undefined, rr.json.token);
     assert(newP.status === 200 && newP.json.races >= 1, 'profile readable with rotated PG token');
+    const patchedPG = await call(baseB, 'PATCH', '/api/v1/players/' + pid + '/profile', { color: '#654321' }, rr.json.token);
+    assert(patchedPG.status === 200 && patchedPG.json.color === '#654321', 'profile PATCH persists via PostgreSQL');
 
     console.log('\nPOSTGRESQL/REDIS MULTI-INSTANCE TEST PASSED');
   } finally {

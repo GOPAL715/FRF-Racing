@@ -323,6 +323,20 @@ const handleGetProfile = wrap(async (req, res) => {
   return sendJson(res, 200, pub);
 });
 
+const handlePatchProfile = wrap(async (req, res) => {
+  const me = await requirePlayer(req, res, req.query.playerId);
+  if (!me) return;
+  const body = await readBody(req);
+  const fields = {};
+  if (typeof body.displayName === 'string' && body.displayName.trim()) fields.displayName = body.displayName.trim().slice(0, 20);
+  if (typeof body.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.color)) fields.color = body.color;
+  const s = await store();
+  const updated = await s.updateProfile(req.query.playerId, fields);
+  if (!updated) return sendJson(res, 404, { error: 'player not found' });
+  const { token, ...pub } = updated;
+  return sendJson(res, 200, pub);
+});
+
 const handleGetHistory = wrap(async (req, res) => {
   const me = await requirePlayer(req, res, req.query.playerId);
   if (!me) return;
@@ -334,5 +348,5 @@ const handleGetHistory = wrap(async (req, res) => {
 
 module.exports = {
   handleHealth, handleMetrics, handleGuest, handleRefresh, handleCreateTicket, handleTicketById,
-  handleGetLobby, handlePostResults, handleGetProfile, handleGetHistory,
+  handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory,
 };

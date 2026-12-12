@@ -80,7 +80,10 @@ Client ──HTTP──▶ API (auth · matchmaking · lobbies · results · pro
    are opaque random tokens validated against the store (`server/auth.js`).
    `POST /api/v1/auth/refresh` (Bearer = current token) rotates opaque tokens
    (old one dies) or re-issues JWTs within a 10-minute post-expiry grace
-   window; the web client refreshes transparently once on any 401.
+   window; the web client refreshes transparently once on any 401. The web
+   client also reuses its stored guest identity across sessions (validated
+   via `GET profile`, name/color edits synced via `PATCH profile`), so
+   races/wins/history accumulate — shown in the menu profile box.
 2. Matchmaking ticket with region + mode + track (`POST /api/v1/matchmaking/tickets`, poll GET).
    The queue **gathers real players into one lobby/race** (same mode/region/track):
    3+ match immediately, 2 match after a 2.5 s grace window — **multiplayer races

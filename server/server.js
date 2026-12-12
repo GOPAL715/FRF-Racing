@@ -407,6 +407,18 @@ function createServer(opts = {}) {
           const { token, ...pub } = pl;
           return sendJson(res, 200, pub);
         }
+        if (profileMatch && req.method === 'PATCH') {
+          const me = await requirePlayer(req, res, profileMatch[1]);
+          if (!me) return;
+          const body = await readBody(req).catch(() => ({}));
+          const fields = {};
+          if (typeof body.displayName === 'string' && body.displayName.trim()) fields.displayName = body.displayName.trim().slice(0, 20);
+          if (typeof body.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.color)) fields.color = body.color;
+          const updated = await store.updateProfile(profileMatch[1], fields);
+          if (!updated) return sendJson(res, 404, { error: 'player not found' });
+          const { token, ...pub } = updated;
+          return sendJson(res, 200, pub);
+        }
 
         // GET /api/v1/players/{id}/race-history
         const historyMatch = p.match(/^\/api\/v1\/players\/([\w-]+)\/race-history$/);
