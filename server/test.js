@@ -476,6 +476,16 @@ async function main() {
       await specSrv.closeStores();
     }
 
+    // --- Guest creation cap: burst of sign-ins from one IP gets 429 ---
+    {
+      let saw429 = false;
+      for (let i = 0; i < 15 && !saw429; i++) {
+        const r = await call('POST', '/api/v1/auth/guest', { displayName: 'Spam' + i, color: '#ffffff' });
+        if (r.status === 429) saw429 = true;
+      }
+      assert(saw429, 'guest creation capped per IP (429 after burst)');
+    }
+
     const home = await fetch(base + '/');
     const html = await home.text();
     assert(home.status === 200 && html.includes('FRF'), 'static game served at /');
