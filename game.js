@@ -911,8 +911,14 @@ function updatePlayer(dt) {
           const lapTime = state.raceTime - r._lapStartTime + (penaltySeconds - r._lapStartPenalty);
           const bkey = 'frf_bestlap_' + state.trackId + '_' + getLaps();
           const prevBest = parseFloat(localStorage.getItem(bkey) || '0');
-          if (lapTime > 0 && (!prevBest || lapTime < prevBest)) {
-            try { localStorage.setItem(bkey, String(lapTime)); } catch (e) {}
+          if (lapTime > 0) {
+            if (!prevBest || lapTime < prevBest) {
+              try { localStorage.setItem(bkey, String(lapTime)); } catch (e) {}
+              showBanner('🏆 LAP ' + fmtTime(lapTime) + ' — BEST!', 1400);
+            } else {
+              const d = lapTime - prevBest;
+              showBanner('LAP ' + fmtTime(lapTime) + ' (' + (d <= 0 ? '−' : '+') + Math.abs(d).toFixed(1) + 's)', 1200);
+            }
           }
           r._lapStartTime = state.raceTime; r._lapStartPenalty = penaltySeconds;
         }

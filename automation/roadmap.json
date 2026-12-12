@@ -184,8 +184,9 @@
     {
       "id": "lap-delta-banner",
       "title": "TT lap-delta banner vs best lap at line crossing",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "spectator-follow-cam",
