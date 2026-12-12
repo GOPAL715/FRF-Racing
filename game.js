@@ -1492,7 +1492,7 @@ async function showWatchList() {
   try {
     const data = await apiFetch('/api/v1/rooms');
     box.innerHTML = '<b>👀 Live races — click to watch</b><br>' + (data.rooms && data.rooms.length
-      ? data.rooms.map(r => '<div class="watch-row" data-race="' + escapeHtml(r.raceId) + '">🏁 ' + escapeHtml(r.trackId || '?') + ' · ' + escapeHtml(r.mode || '?') + ' · ' + (r.laps || '?') + ' laps</div>').join('')
+      ? data.rooms.map(r => '<div class="watch-row" data-race="' + escapeHtml(r.raceId) + '">🏁 ' + escapeHtml(r.trackId || '?') + ' · ' + escapeHtml(r.mode || '?') + ' · ' + (r.laps || '?') + ' laps · ' + escapeHtml(r.phase || '?') + ' · ' + (r.humans || 0) + ' racing</div>').join('')
       : 'No live races right now.');
   } catch (e) {
     box.innerHTML = '<b>👀 Live races</b><br>Unavailable (API offline or sign in first).';

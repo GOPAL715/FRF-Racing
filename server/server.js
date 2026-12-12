@@ -459,6 +459,7 @@ function createServer(opts = {}) {
             rooms: rooms.map(r => ({
               raceId: r.raceId, trackId: r.trackId || null, mode: r.mode || null,
               laps: r.laps || null, instanceId: r.instanceId || null, createdAt: r.createdAt || null,
+              phase: r.phase || null, humans: r.humans || 0, spectators: r.spectators || 0,
             })),
           });
         }
