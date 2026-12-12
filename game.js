@@ -655,6 +655,7 @@ let penaltySeconds = 0;
 
 function startRace() {
   ensureAudio();
+  ttRecording = []; ttRecordTimer = 0; // fresh ghost recording for this run (offline modes)
   buildRacers(currentDefs);
   if (state.mode === 'timetrial') {
     // Solo against the clock: no field, no server — drop any stale socket.
@@ -673,6 +674,9 @@ function startRace() {
     intentionalClose = true;
     try { ws && ws.close(); } catch (e) {}
     ws = null; state.online = false; clearRemoteCars(); lastSnapshot = null; serverId = null;
+    loadGhost();
+  } else {
+    loadGhost(); // offline fallback race: replay stored ghost if any
   }
   if (state._spectator && player) player.mesh.visible = false; // spectating: no car of our own
   lastServerDelta = 0;
@@ -1006,10 +1010,17 @@ function updateAI(dt) {
    when a new best is set) replayed as a translucent car interpolated by
    raceTime. Cloned materials only — shared car geometries are never disposed. */
 let ghost = null, ttRecording = [], ttRecordTimer = 0;
+/* Ghost storage keys: Time Trial keeps its original key for compatibility;
+   offline races key by mode+track+laps. */
+function ghostKeyFor(mode) {
+  return mode === 'timetrial'
+    ? 'frf_ghost_' + state.trackId + '_' + getLaps()
+    : 'frf_ghost_' + mode + '_' + state.trackId + '_' + getLaps();
+}
 function loadGhost() {
   removeGhost();
   let samples = null;
-  try { samples = JSON.parse(localStorage.getItem('frf_ghost_' + state.trackId + '_' + getLaps()) || 'null'); } catch (e) {}
+  try { samples = JSON.parse(localStorage.getItem(ghostKeyFor(state.mode)) || 'null'); } catch (e) {}
   if (!samples || samples.length < 2) return;
   const built = makeCarMesh({ name: 'GHOST', color: 0x9fd8ff });
   built.grp.traverse(o => {
@@ -1062,7 +1073,7 @@ function applyAutoDrive() {
   keys.brake = Math.abs(err) > 0.55 && Math.abs(player.speedF || 0) > 15;
 }
 
-function recordTimeTrial(dt) {
+function recordGhostRun(dt) {
   ttRecordTimer += dt;
   if (ttRecordTimer < 0.2 || !player) return;
   ttRecordTimer = 0;
@@ -1262,13 +1273,17 @@ function projectedResults() {
 function onPlayerFinish() {
   if (state.raceState === 'finished') return; // local prediction and server event can both fire
   state.raceState = 'finished';
-  if (state.mode === 'timetrial') {
+  if (!state.online) {
+    // Offline best tracking (Time Trial + offline races): on a new best,
+    // save the time and the ghost recording for next time.
     const t = state.raceTime + penaltySeconds;
-    const key = 'frf_best_' + state.trackId + '_' + getLaps();
+    const key = state.mode === 'timetrial'
+      ? 'frf_best_' + state.trackId + '_' + getLaps()
+      : 'frf_best_' + state.mode + '_' + state.trackId + '_' + getLaps();
     const prev = parseFloat(localStorage.getItem(key) || '0');
     if (!prev || t < prev) {
       try { localStorage.setItem(key, String(t)); } catch (e) {}
-      try { localStorage.setItem('frf_ghost_' + state.trackId + '_' + getLaps(), JSON.stringify(ttRecording)); } catch (e) { /* quota — best time still saved */ }
+      try { localStorage.setItem(ghostKeyFor(state.mode), JSON.stringify(ttRecording)); } catch (e) { /* quota — best time still saved */ }
       showBanner('🏆 NEW BEST TIME!', 1600);
     }
   }
@@ -1967,7 +1982,7 @@ function animate() {
     // After player finishes, let the rest of the field keep rolling behind results.
     // Online, the field is simulated by the server — only send inputs + predict.
     if (!state.online) { if (state.mode !== 'timetrial') updateAI(dt); updateStandings(); }
-    if (state.mode === 'timetrial' && state.raceState === 'racing') { recordTimeTrial(dt); updateGhost(); }
+    if (!state.online && state.raceState === 'racing') { recordGhostRun(dt); updateGhost(); }
     if (state.online && (inputDirty || ++frameCount % 3 === 0)) { sendInputs(); inputDirty = false; }
     updatePickups(dt);
   } else if (state.raceState === 'menu') {
