@@ -116,6 +116,14 @@
       <button id="findRaceBtn" class="primary-btn">FIND RACE ▸</button>
       <div id="onlineStatus">Offline practice lobby ready — start the local API server (<code>node server/server.js</code>) for accounts &amp; matchmaking.</div>
       <div id="profileBox" class="hidden"></div>
+      <div class="fld-row" style="margin-top:8px">
+        <label class="fld" style="flex:1">EMAIL<input id="loginEmail" type="email" autocomplete="username"></label>
+        <label class="fld" style="flex:1">PASSWORD<input id="loginPass" type="password" autocomplete="current-password"></label>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:2px">
+        <button id="loginBtn" class="ghost-btn" style="flex:1;margin-top:0">LOG IN</button>
+        <button id="registerBtn" class="ghost-btn" style="flex:1;margin-top:0">REGISTER</button>
+      </div>
       <div id="boardBox" class="hidden"></div>
       <div id="watchBox" class="hidden"></div>
 

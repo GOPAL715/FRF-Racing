@@ -330,8 +330,9 @@
     {
       "id": "accounts-client",
       "title": "Accounts client UI: login/register form + session plumbing",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "private-rooms",
