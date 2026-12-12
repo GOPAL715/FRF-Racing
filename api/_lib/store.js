@@ -185,4 +185,16 @@ const redisStore = {
   },
 };
 
-module.exports = { store, redisAvailable: useRedis };
+/* XP/levels — keep in sync with server/store.js */
+function levelForXp(xp) {
+  const x = Math.max(0, xp | 0);
+  return Math.min(50, Math.floor(Math.sqrt(x / 100)) + 1);
+}
+function xpForRace(record) {
+  let g = 100;
+  if (record.playerPosition === 1) g += 50;
+  else if (record.playerPosition && record.playerPosition <= 3) g += 25;
+  return g;
+}
+
+module.exports = { store, redisAvailable: useRedis, levelForXp, xpForRace };
