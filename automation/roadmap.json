@@ -517,10 +517,11 @@
     {
       "id": "drift-king",
       "title": "Drift King mode: timed drift scoring with chains (server + offline), placements by score",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "post-launch-scale",

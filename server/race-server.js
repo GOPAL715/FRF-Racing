@@ -29,6 +29,7 @@ const { createTrack } = require('./track');
 
 const TICK_HZ = 30;
 const DT = 1 / TICK_HZ;
+const DRIFT_HEAT_S = 90; // Drift King: heats last 90 s, placements by score
 const MAX_HUMANS_PER_ROOM = 8; // matches the lobby field cap (server.js RACE_SIZE)
 const COUNTDOWN_S = 3.0; // matches the client's 3-2-1-GO (its timer shows GO at 3.0 s)
 // Latency hardening: a human's last input is trusted for at most this many
@@ -218,6 +219,7 @@ class RaceRoom {
       finished: false, finishTime: Infinity, place: 0, speedF: 0, eliminated: false,
       fx: { boostEnd: -1, shieldEnd: -1, handlingEnd: -1 },
       penalty: 0, skill: def.skill || 28, phase: def.phase || 0,
+      driftScore: 0, driftChainT: 0, driftIdleT: 0,
       lastRampHit: -10, connected: !!def.isBot, inputAgeTicks: 0,
     };
   }
@@ -272,6 +274,18 @@ class RaceRoom {
       }
       this.checkPickups();
       if (this.mode === 'elimination') this.stepElimination();
+      if (this.mode === 'drift' && this.simTime >= DRIFT_HEAT_S) {
+        const ordered = [...this.racers.values()].sort((a, b) => (b.driftScore || 0) - (a.driftScore || 0));
+        ordered.forEach((r, i) => {
+          if (!r.finished) {
+            r.finished = true;
+            r.finishTime = this.simTime + r.penalty;
+            r.place = i + 1;
+            this.events.push({ type: 'finished', id: r.id, position: r.place, time: +r.finishTime.toFixed(3) });
+          }
+        });
+        this.finishCounter = ordered.length;
+      }
       // Race ends 5 s after the last connected human finishes (or is eliminated)
       const hs = this.humans().filter(r => r.connected);
       if (hs.length && hs.every(r => r.finished || r.eliminated)) {
@@ -308,6 +322,7 @@ class RaceRoom {
     r.x = pos.x; r.z = pos.z; r.y = y; r.yaw = this.track.yawOf(tan);
     r.vx = Math.sin(r.yaw) * target; r.vz = Math.cos(r.yaw) * target;
     r.lastIdx = this.track.idxFromS(r.s);
+    if (this.mode === 'drift') r.driftScore += DT * (r.skill * 0.32) * (0.75 + 0.25 * Math.sin(this.simTime * 0.6 + r.phase * 3));
     this.checkFinish(r, prev);
   }
 
@@ -331,6 +346,17 @@ class RaceRoom {
       speedF = r.vx * fx + r.vz * fz;
       let latx = r.vx - fx * speedF, latz = r.vz - fz * speedF;
       const gripK = Math.exp(-(drift ? 2.0 : grippy ? 11 : 7) * DT);
+      if (this.mode === 'drift') {
+        const latSpeed = Math.hypot(latx, latz);
+        if (drift && latSpeed > 2) {
+          r.driftChainT += DT; r.driftIdleT = 0;
+          const mult = 1 + Math.min(4, Math.floor(r.driftChainT / 2));
+          r.driftScore += latSpeed * 2 * mult * DT;
+        } else {
+          r.driftIdleT += DT;
+          if (r.driftIdleT > 1.5) r.driftChainT = 0;
+        }
+      }
       latx *= gripK; latz *= gripK;
       r.vx = fx * speedF + latx; r.vz = fz * speedF + latz;
       const dragK = Math.exp(-0.28 * DT);
@@ -404,6 +430,7 @@ class RaceRoom {
   }
 
   checkFinish(r, prevProgress) {
+    if (this.mode === 'drift') return; // heats end on the timer, placements by score
     if (!r.finished && !r.eliminated && r.progress >= this.laps * this.track.trackLen) {
       r.finished = true;
       r.finishTime = this.simTime + r.penalty;
@@ -444,6 +471,18 @@ class RaceRoom {
   /** Authoritative placements from the simulation — the results API stores
    *  these instead of trusting client-submitted times for online races. */
   collectResults() {
+    if (this.mode === 'drift') {
+      const ordered = [...this.racers.values()].sort((a, b) => (b.driftScore || 0) - (a.driftScore || 0));
+      return {
+        raceId: this.raceId, mode: this.mode, laps: this.laps, trackId: this.track.id,
+        verifiedAt: new Date().toISOString(),
+        placements: ordered.map((r, i) => ({
+          playerId: r.id, playerName: r.name, position: i + 1,
+          timeMs: Math.max(1000, Math.round(DRIFT_HEAT_S * 1000 - (r.driftScore || 0))),
+          projected: false, score: Math.round(r.driftScore || 0),
+        })),
+      };
+    }
     const ordered = this.standings();
     return {
       raceId: this.raceId, mode: this.mode, laps: this.laps, trackId: this.track.id,
@@ -459,6 +498,11 @@ class RaceRoom {
 
   standings() {
     const arr = [...this.racers.values()];
+    if (this.mode === 'drift') {
+      arr.sort((a, b) => (b.driftScore || 0) - (a.driftScore || 0));
+      arr.forEach((r, i) => r.place = i + 1);
+      return arr;
+    }
     arr.sort((a, b) => {
       if (a.finished && b.finished) return a.finishTime - b.finishTime;
       if (a.finished) return -1; if (b.finished) return 1;
@@ -478,7 +522,7 @@ class RaceRoom {
         x: +r.x.toFixed(2), z: +r.z.toFixed(2), y: +r.y.toFixed(2),
         yaw: +r.yaw.toFixed(3), speedF: +r.speedF.toFixed(1),
         vx: +r.vx.toFixed(2), vz: +r.vz.toFixed(2),
-        progress: +r.progress.toFixed(1), place: r.place,
+        progress: +r.progress.toFixed(1), place: r.place, driftScore: Math.round(r.driftScore || 0),
         finished: r.finished, eliminated: !!r.eliminated, finishTime: r.finished ? +r.finishTime.toFixed(3) : null,
         fx: {
           boost: Math.max(0, +(r.fx.boostEnd - this.simTime).toFixed(2)),

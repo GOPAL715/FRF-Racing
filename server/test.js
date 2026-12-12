@@ -101,6 +101,8 @@ async function main() {
     assert(lbCircuit.status === 200 && lbCircuit.json.entries.every(e => e.playerId !== g3rd.json.playerId), 'leaderboard mode=circuit excludes sprint-only player');
     const lbModeBad = await call('GET', '/api/v1/leaderboard?trackId=coast&mode=nope');
     assert(lbModeBad.status === 400, 'leaderboard rejects unknown mode (400)');
+    const lbDrift = await call('GET', '/api/v1/leaderboard?trackId=coast&mode=drift');
+    assert(lbDrift.status === 200 && lbDrift.json.mode === 'drift', 'leaderboard accepts drift mode filter');
 
     const cancel = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid }, tok);
     const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId, undefined, tok);
@@ -300,6 +302,23 @@ async function main() {
       assert(stale.r.speedF < fresh.r.speedF * 0.6, 'stale gas is ignored — car coasts down instead of driving blind');
       stale.room.setInput(stale.r, GAS);
       assert(stale.r.inputAgeTicks === 0, 'fresh input resets the staleness budget');
+
+      // --- Drift King: 90 s heat ends the race, placements by score ---
+      {
+        const room = new RaceRoom(createTrack(), 'race_drift', { mode: 'drift', laps: 3 });
+        const rd = room.addHuman({ send: () => {}, close: () => {} }, { playerId: 'pd', name: 'Drifter', color: '#ffffff', slot: 0 });
+        room.fillBots(4);
+        room.phase = 'racing';
+        rd.driftScore = 500; // parked player: score frozen, bots accumulate theirs
+        let now = Date.now();
+        for (let i = 0; i < 4000 && room.phase !== 'finished'; i++) { now += 33; room.step(now); }
+        assert(room.phase === 'finished', 'drift heat ended at the timer');
+        assert(room.results && room.results.placements.length === 4, 'drift results recorded for the field');
+        const scores = room.results.placements.map(p => p.score);
+        assert(scores.every((s, i) => i === 0 || scores[i - 1] >= s), 'drift placements ordered by score desc');
+        const mine = room.results.placements.find(p => p.playerId === 'pd');
+        assert(mine && mine.timeMs === 89500 && mine.score === 500, 'drift timeMs encodes score (90000-score)');
+      }
 
       const fakeSocket = { ended: false, destroyed: false, on: () => {}, write: () => {}, end: function () { this.ended = true; } };
       const conn = new WSConn(fakeSocket);
