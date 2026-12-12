@@ -93,6 +93,12 @@ queue survives via ticket TTLs) but guest profiles and results persist
   `?format=prometheus`) expose rooms/humans/tickets/utilization for alerting
   and autoscaling; `/api/v1/ready` is the load-balancer readiness probe
   (503 unless the store and matchmaking backend both answer)
+- Grafana: import `grafana/frf-race-dashboard.json` (Dashboards → New →
+  Import) against a Prometheus datasource scraping each instance's
+  `/api/v1/metrics/prometheus` — panels for humans/rooms/tickets/utilization,
+  tick duration, rooms-by-instance and race throughput, with instance+region
+  template variables. All dashboard queries are cross-checked against the
+  live exposition (every `frf_*` series it references is emitted)
 - With `DATABASE_URL` + `REDIS_URL` set, multiple API instances already share
   players/results (PostgreSQL) and the matchmaking queue/lobbies (Redis,
   leader-elected matcher) — plain API traffic (auth, tickets, profiles,
