@@ -262,8 +262,9 @@
     {
       "id": "offline-ghost",
       "title": "Offline-race ghost: record/replay best offline run (generalizes TT ghost)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "leaderboard-pagination",
