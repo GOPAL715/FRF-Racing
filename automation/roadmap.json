@@ -117,6 +117,13 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "static-caching",
+      "title": "Static asset gzip + ETag revalidation in the Node server",
+      "status": "done",
+      "notes": "gzip for eligible static GETs (Accept-Encoding aware, Vary set) and SHA-256 ETag with 304s; Cache-Control: no-cache semantics preserved (always revalidate, deploys still instant).",
+      "doneAt": "2026-12-12"
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",

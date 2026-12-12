@@ -424,6 +424,16 @@ async function main() {
     const html = await home.text();
     assert(home.status === 200 && html.includes('FRF'), 'static game served at /');
 
+    const jsGz = await fetch(base + '/game.js', { headers: { 'Accept-Encoding': 'gzip' } });
+    const jsText = await jsGz.text();
+    assert(jsGz.status === 200 && jsGz.headers.get('content-encoding') === 'gzip' && jsText.includes('FRF Race'), 'static game.js served gzip when accepted');
+    const etag = jsGz.headers.get('etag');
+    assert(!!etag, 'static game.js carries an ETag');
+    const js304 = await fetch(base + '/game.js', { headers: { 'If-None-Match': etag } });
+    assert(js304.status === 304, 'static revalidation with matching ETag returns 304');
+    const jsPlain = await fetch(base + '/game.js', { headers: { 'Accept-Encoding': 'identity' } });
+    assert(!jsPlain.headers.get('content-encoding'), 'no gzip when client sends identity encoding');
+
     console.log('\nALL API TESTS PASSED');
   } finally {
     server.close();

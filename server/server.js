@@ -22,6 +22,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const crypto = require('crypto');
 const { attachRaceServer } = require('./race-server');
 const { createStoreFromEnv } = require('./store');
@@ -481,12 +482,27 @@ function createServer(opts = {}) {
         if (err) { res.writeHead(404); return res.end('not found'); }
         const ext = path.extname(file).toLowerCase();
         const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.md': 'text/plain; charset=utf-8' }[ext] || 'application/octet-stream';
-        res.writeHead(200, {
-          'Content-Type': mime, 'Content-Length': data.length,
+        // ETag revalidation (Cache-Control stays no-cache: browsers revalidate
+        // every load so deploys land instantly, but unchanged files cost a
+        // 304 instead of a full re-download) + gzip for larger text assets.
+        const etag = '"' + crypto.createHash('sha256').update(data).digest('hex').slice(0, 16) + '"';
+        const baseHeaders = {
+          'Content-Type': mime,
           'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
-          'Cache-Control': 'no-cache', // deploys must reach browsers immediately
-        });
-        res.end(req.method === 'HEAD' ? undefined : data);
+          'Cache-Control': 'no-cache', 'ETag': etag,
+        };
+        if (req.headers['if-none-match'] === etag) {
+          res.writeHead(304, baseHeaders);
+          return res.end();
+        }
+        const wantsGzip = req.method === 'GET' && data.length > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+        let body = data;
+        if (wantsGzip) {
+          try { body = zlib.gzipSync(data); baseHeaders['Content-Encoding'] = 'gzip'; baseHeaders['Vary'] = 'Accept-Encoding'; }
+          catch { body = data; }
+        }
+        res.writeHead(200, { ...baseHeaders, 'Content-Length': body.length });
+        res.end(req.method === 'HEAD' ? undefined : body);
       });
       return;
     }
