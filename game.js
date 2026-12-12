@@ -20,7 +20,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
    forever (GC churn in per-frame code is the #1 source of hitching). */
 const el = {};
 const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pauseMenu', 'banner', 'countdown',
-  'posBig', 'lapTxt', 'timeTxt', 'cpTxt', 'lapTimeRow', 'lapTimeTxt', 'speedTxt', 'stuntTxt', 'stuntBox', 'fxBoost', 'fxShield', 'fxHandle',
+  'posBig', 'lapTxt', 'timeTxt', 'cpTxt', 'lapTimeRow', 'lapTimeTxt', 'elimRow', 'elimTxt', 'standingsBox', 'speedTxt', 'stuntTxt', 'stuntBox', 'fxBoost', 'fxShield', 'fxHandle',
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
@@ -769,6 +769,7 @@ function startRace() {
   el.hud.classList.remove('hidden');
   el.stuntBox.classList.toggle('hidden', state.mode !== 'stunt');
   el.lapTimeRow.classList.toggle('hidden', state.mode !== 'timetrial');
+  el.elimRow.classList.toggle('hidden', state.mode !== 'elimination');
   el.modeTxt.textContent = state.mode.toUpperCase() + ' · ' + getLaps() + (getLaps() === 1 ? ' LAP' : ' LAPS');
   const og = scene.getObjectByName('obstacleGroup');
   if (og) og.visible = state.mode === 'survival';
@@ -1255,7 +1256,7 @@ function showBanner(txt, ms = 1200) {
 
 /* HUD writes only when a value actually changes (text writes every frame
    force style/layout work). `hudCache` holds the last-written strings/flags. */
-const hudCache = { place: -1, lap: '', time: '', cp: '', lapTime: '', speed: -1, stunt: -1, boost: null, shield: null, grip: null, wrong: null, vignette: null, gateK: -1 };
+const hudCache = { place: -1, lap: '', time: '', cp: '', lapTime: '', elim: '', standings: '', speed: -1, stunt: -1, boost: null, shield: null, grip: null, wrong: null, vignette: null, gateK: -1 };
 function updateHUD() {
   if (!player || state.raceState === 'menu') return;
   const place = player.place || 1;
@@ -1304,6 +1305,35 @@ function updateHUD() {
     else { if (g.mat.opacity !== 0.22) g.mat.opacity = 0.22; if (hudCache.gateK === g.k) g.mat.emissive.setHex(0x0a4a55); }
   }
   hudCache.gateK = nextK;
+  // Elimination countdown (seconds to next elimination tick)
+  if (state.mode === 'elimination') {
+    const simT = state.online && lastSnapshot ? (lastSnapshot.simTime || 0) : state.raceTime;
+    const elimTxt = Math.ceil(20 - (simT % 20)) + 's';
+    if (elimTxt !== hudCache.elim) { hudCache.elim = elimTxt; el.elimTxt.textContent = elimTxt; }
+  }
+  // Live standings tower (hidden in Time Trial: field is frozen/hidden)
+  let standingsTxt = '';
+  if (state.mode !== 'timetrial') {
+    if (state.online && lastSnapshot) {
+      const rows = [...lastSnapshot.racers].sort((a, b) => (a.place || 99) - (b.place || 99));
+      const lead = rows[0];
+      standingsTxt = rows.map(r => {
+        const gap = r.id === (lead && lead.id) ? '' : ' +' + (((lead.progress - r.progress) / Math.max(8, r.speedF || 25))).toFixed(1) + 's';
+        const cls = r.id === serverId ? ' class="st-me"' : (r.eliminated ? ' class="st-out"' : '');
+        return '<div' + cls + '>' + (r.place || '?') + '. ' + escapeHtml(r.id === serverId ? 'You' : r.name) + (r.eliminated ? ' 💥' : gap) + '</div>';
+      }).join('');
+    } else if (!state.online) {
+      const sorted = updateStandings();
+      const leadP = sorted.length ? sorted[0].totalProgress : 0;
+      standingsTxt = sorted.map(r => {
+        const gap = r === sorted[0] ? '' : ' +' + (((leadP - r.totalProgress) / Math.max(8, r.speedF || r.def.skill || 25))).toFixed(1) + 's';
+        const cls = r.isPlayer ? ' class="st-me"' : (r.eliminated ? ' class="st-out"' : '');
+        return '<div' + cls + '>' + (r.place || '?') + '. ' + escapeHtml(r.def.name) + (r.eliminated ? ' 💥' : gap) + '</div>';
+      }).join('');
+    }
+  }
+  if (standingsTxt !== hudCache.standings) { hudCache.standings = standingsTxt; el.standingsBox.innerHTML = standingsTxt; }
+  el.standingsBox.classList.toggle('hidden', !standingsTxt);
 }
 
 /* The track outline never changes within a race — render it once per track

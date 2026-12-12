@@ -312,6 +312,13 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "standings-tower",
+      "title": "Live standings tower HUD + elimination countdown row",
+      "status": "done",
+      "notes": "Position tower (place, name, gap) from snapshots offline/online, player highlighted, eliminated struck through; elimination mode shows seconds to next elimination. Verify via browser smoke (tower text, elim row).",
+      "doneAt": "2026-12-12"
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",
