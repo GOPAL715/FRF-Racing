@@ -335,6 +335,52 @@ function spawnPickupRing(x, z, color) {
   ring.mesh.position.set(x, 0.15, z); ring.mesh.scale.set(1, 1, 1); ring.mesh.visible = true;
 }
 
+/* Finish-line confetti: one pooled THREE.Points burst, reused every finish
+   (no per-finish allocations beyond the initial buffers). */
+let confetti = null;
+function ensureConfetti() {
+  if (confetti) return confetti;
+  const N = 140;
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), vel = new Float32Array(N * 3);
+  const c = new THREE.Color();
+  const palette = [0xff8c1a, 0xffd23f, 0x2e7bff, 0xff2e4d, 0x2ee66b, 0xff6ec7];
+  for (let i = 0; i < N; i++) { const cc = c.setHex(palette[i % palette.length]); col[i * 3] = cc.r; col[i * 3 + 1] = cc.g; col[i * 3 + 2] = cc.b; }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.PointsMaterial({ size: 0.5, vertexColors: true, transparent: true, opacity: 0, depthWrite: false });
+  const points = new THREE.Points(geo, mat);
+  points.visible = false; points.frustumCulled = false;
+  scene.add(points);
+  confetti = { points, pos, vel, life: 0, active: false };
+  return confetti;
+}
+function spawnConfetti(x, y, z) {
+  const cf = ensureConfetti();
+  const N = cf.pos.length / 3;
+  for (let i = 0; i < N; i++) {
+    cf.pos[i * 3] = x; cf.pos[i * 3 + 1] = y; cf.pos[i * 3 + 2] = z;
+    const a = Math.random() * Math.PI * 2, sp = 3 + Math.random() * 7;
+    cf.vel[i * 3] = Math.cos(a) * sp; cf.vel[i * 3 + 1] = 4 + Math.random() * 7; cf.vel[i * 3 + 2] = Math.sin(a) * sp;
+  }
+  cf.points.geometry.attributes.position.needsUpdate = true;
+  cf.life = 0; cf.active = true; cf.points.visible = true; cf.points.material.opacity = 1;
+}
+function updateConfetti(dt) {
+  if (!confetti || !confetti.active) return;
+  confetti.life += dt;
+  const { pos, vel } = confetti;
+  const N = pos.length / 3;
+  for (let i = 0; i < N; i++) {
+    vel[i * 3 + 1] -= 9.8 * dt;
+    pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+    if (pos[i * 3 + 1] < 0.05) { pos[i * 3 + 1] = 0.05; vel[i * 3 + 1] *= -0.35; vel[i * 3] *= 0.7; vel[i * 3 + 2] *= 0.7; }
+  }
+  confetti.points.geometry.attributes.position.needsUpdate = true;
+  confetti.points.material.opacity = Math.max(0, 1 - confetti.life / 1.8);
+  if (confetti.life > 1.8) { confetti.active = false; confetti.points.visible = false; }
+}
+
 function buildObstacles() {
   const coneGeo = new THREE.ConeGeometry(0.75, 1.7, 12);
   const coneMat = new THREE.MeshLambertMaterial({ color: 0xff6a00 });
@@ -1320,6 +1366,7 @@ function onPlayerFinish() {
       showBanner('🏆 NEW BEST TIME!', 1600);
     }
   }
+  if (player) spawnConfetti(player.mesh.position.x, player.mesh.position.y + 1.5, player.mesh.position.z);
   if (engineGain) engineGain.gain.value = 0;
   beep(880, 0.15, 0.15); setTimeout(() => beep(1174, 0.2, 0.15), 140);
   setTimeout(showResults, 900);
@@ -2027,6 +2074,7 @@ function animate() {
     if (state.mode === 'timetrial' && state.raceState === 'racing') { recordTimeTrial(dt); updateGhost(); }
     if (state.online && (inputDirty || ++frameCount % 3 === 0)) { sendInputs(); inputDirty = false; }
     updatePickups(dt);
+    updateConfetti(dt);
   } else if (state.raceState === 'menu') {
     updatePickups(dt);
   }
