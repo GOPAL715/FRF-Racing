@@ -189,8 +189,9 @@
     {
       "id": "spectator-follow-cam",
       "title": "Spectator follow-leader camera",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "finish-confetti",
