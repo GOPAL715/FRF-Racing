@@ -235,6 +235,13 @@ async function main() {
       let serverClosed = false; conn.onclose = () => { serverClosed = true; };
       conn.feed(Buffer.from([0x81, 126, 0x4e, 0x20])); // text frame declaring 20000 bytes (> 16 KiB cap)
       assert(serverClosed && fakeSocket.ended, 'oversized WS frame refused (payload cap)');
+      const slowSocket = { ended: false, destroyed: false, writableLength: 999999, on: () => {}, write: function () { this.wrote = (this.wrote || 0) + 1; }, end: function () { this.ended = true; } };
+      const sc = new WSConn(slowSocket);
+      sc.send({ type: 'state' });
+      assert(!slowSocket.wrote, 'frame shed for slow client (backpressure)');
+      slowSocket.writableLength = 0;
+      sc.send({ type: 'state' });
+      assert(slowSocket.wrote === 1, 'frame sent once socket drains');
     }
 
     // --- WebSocket race: two clients join, server simulates, both see each other ---
