@@ -456,6 +456,11 @@ function attachRaceServer(httpServer, opts = {}) {
   function recordResults(raceId, record) {
     resultsStore.set(raceId, record);
     while (resultsStore.size > 500) resultsStore.delete(resultsStore.keys().next().value);
+    // Persist to the shared store too (when wired by server.js) so a results
+    // POST landing on ANOTHER instance can still be verified against this.
+    if (typeof opts.onResultsPersist === 'function') {
+      Promise.resolve(opts.onResultsPersist(record)).catch(err => console.error('[race-server] persist verified results failed:', err.message));
+    }
   }
   const tickMs = Math.round(1000 / TICK_HZ);
 

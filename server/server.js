@@ -78,7 +78,7 @@ function createServer(opts = {}) {
     });
     for (const t of group) {
       t.status = 'matched'; t.lobbyId = lobbyId; t.raceId = raceId; t.laps = laps; t.trackId = trackId;
-      t.server = { host: 'ws://' + (t.host || 'localhost:3000') + '/race', region: t.region, tickRate: TICK_RATE, protocol: 'websocket' };
+      t.server = { host: t.wsHost || 'ws://localhost:3000/race', region: t.region, tickRate: TICK_RATE, protocol: 'websocket' };
       await backend.saveTicket(t);
     }
   }
@@ -184,11 +184,16 @@ function createServer(opts = {}) {
           if (!body.playerId || !(await store.getPlayer(body.playerId)))
             return sendJson(res, 401, { error: 'unknown playerId — sign in via POST /api/v1/auth/guest first' });
           const ticketId = 't_' + crypto.randomBytes(6).toString('hex');
+          // Full race-server URL for THIS instance (ws or wss behind TLS
+          // terminators) — the client connects straight here, pinning the
+          // race to this instance even behind a load balancer.
+          const fwdProto = String((req.headers && req.headers['x-forwarded-proto']) || '').split(',')[0].trim();
+          const wsProto = (fwdProto || (req.socket.encrypted ? 'https' : 'http')) === 'https' ? 'wss' : 'ws';
           const ticket = {
             ticketId, playerId: body.playerId, status: 'queued',
             region: body.region || 'auto', mode: body.mode || 'circuit', laps: body.laps ?? null,
             trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
-            host: (req.headers && req.headers.host) || 'localhost:3000',
+            wsHost: wsProto + '://' + ((req.headers && req.headers.host) || 'localhost:3000') + '/race',
             createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
           };
           await backend.createTicket(ticket); // matcher pairs humans together, or fills with bots after SOLO_FILL_MS
@@ -224,7 +229,8 @@ function createServer(opts = {}) {
           // authoritative race server we store ITS placements/times and ignore
           // whatever the client claims. Offline races use the validated client
           // submission (verified:false) — see the 400 checks below.
-          const verifiedRecord = server.raceServer && server.raceServer.getRoomResults(raceId);
+          // Local room cache first, then the shared store (race ran on another instance)
+          const verifiedRecord = (server.raceServer && server.raceServer.getRoomResults(raceId)) || (await store.getVerifiedResult(raceId));
           let placements, verified = false, serverPlayer = null;
           if (verifiedRecord) {
             verified = true;
@@ -322,7 +328,9 @@ function createServer(opts = {}) {
   server.store = store;
   server.backend = backend;
   server.closeStores = async () => { await store.close().catch(() => {}); await backend.close().catch(() => {}); };
-  server.raceServer = attachRaceServer(server); // ws://<host>/race — authoritative 30 Hz race sim
+  // Verified room results are ALSO persisted to the shared store, so a results
+  // POST landing on a different instance still verifies (see results handler).
+  server.raceServer = attachRaceServer(server, { onResultsPersist: rec => store.saveVerifiedResult(rec) }); // ws://<host>/race — authoritative 30 Hz race sim
   return server;
 }
 

@@ -97,6 +97,29 @@ async function main() {
     assert(history.json.history.length === 1 && history.json.history[0].mode === 'circuit' && history.json.history[0].verified === false,
       'race history via A has the PG record');
 
+    // Verified results: a record produced by instance A's race server must
+    // verify a results POST that lands on instance B (shared store).
+    const fakeVerified = {
+      raceId: 'race_shared', mode: 'sprint', laps: 1, verifiedAt: new Date().toISOString(),
+      placements: [
+        { playerId: pid, playerName: 'PgTester', position: 1, timeMs: 424242, projected: false },
+        { playerId: 'bot_shared', playerName: 'Vex', position: 2, timeMs: 434343, projected: false },
+      ],
+    };
+    srvA.raceServer.recordResults('race_shared', fakeVerified);
+    let shared = null;
+    for (let i = 0; i < 20 && !shared; i++) {
+      await new Promise(r => setTimeout(r, 250));
+      shared = await storeB.getVerifiedResult('race_shared');
+    }
+    assert(shared && shared.placements[0].timeMs === 424242, 'verified record persisted by A is visible via B (shared store)');
+    const sharedResult = await call(baseB, 'POST', '/api/v1/races/race_shared/results', {
+      playerId: pid, playerPosition: 2, durationMs: 1,
+      placements: fakeVerified.placements.map(x => ({ playerName: x.playerName, position: x.position, timeMs: 1 })),
+    });
+    assert(sharedResult.status === 201 && sharedResult.json.verified === true && sharedResult.json.playerPosition === 1,
+      'results POST to B verifies against A authoritative record (client claim ignored)');
+
     const t2 = await call(baseB, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, mode: 'sprint' });
     const del = await call(baseA, 'DELETE', '/api/v1/matchmaking/tickets/' + t2.json.ticketId);
     const gone = await call(baseB, 'GET', '/api/v1/matchmaking/tickets/' + t2.json.ticketId);
@@ -117,6 +140,7 @@ async function main() {
         await pool.query('DELETE FROM races WHERE player_id = $1', [pid]);
         await pool.query('DELETE FROM players WHERE player_id = $1', [pid]);
       }
+      await pool.query("DELETE FROM verified_results WHERE race_id = 'race_shared'");
       await pool.end();
       const Redis = require('ioredis');
       const r = new Redis(testRedisUrl(REDIS_URL));

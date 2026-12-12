@@ -1232,7 +1232,12 @@ async function findRaceOnline() {
     }
     if (!matched) throw new Error('timeout');
     const lobby = await apiFetch('/api/v1/lobbies/' + matched.lobbyId);
-    state.session = { playerId, raceId: matched.raceId, lobbyId: matched.lobbyId, laps: matched.laps || null, trackId: matched.trackId || lobby.trackId || null, tickRate: (matched.server && matched.server.tickRate) || 30 };
+    state.session = {
+      playerId, raceId: matched.raceId, lobbyId: matched.lobbyId,
+      laps: matched.laps || null, trackId: matched.trackId || lobby.trackId || null,
+      tickRate: (matched.server && matched.server.tickRate) || 30,
+      wsUrl: (matched.server && matched.server.host) || null, // race host from our ticket — pin the socket to that instance
+    };
     currentDefs = lobby.racers.map(r => ({
       name: r.displayName, color: parseInt(r.color.replace('#', ''), 16),
       isPlayer: r.playerId === playerId, skill: r.skill || 27, lane: r.lane, phase: Math.random() * 6,
@@ -1356,6 +1361,9 @@ function raceWSUrl() {
   // Vercel serverless cannot host the persistent WebSocket race server:
   // skip straight to the offline race there (API/matchmaking still work).
   if (location.hostname.endsWith('vercel.app')) return null;
+  // Prefer the race host our ticket was issued by (correct ws/wss + instance
+  // when API instances sit behind a balancer); falls back to this origin.
+  if (state.session && state.session.wsUrl) return state.session.wsUrl;
   return apiBase().replace(/^http/, 'ws') + '/race';
 }
 function sendJoin(inst) {

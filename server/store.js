@@ -12,6 +12,10 @@
  *   recordRace(record)           -> inserts result; bumps player races/wins if known
  *   getHistory(playerId)         -> [record] newest first
  *   countPlayers() / countRaces()
+ *   saveVerifiedResult(record)   -> authoritative placements from a race-server
+ *                                   room, keyed by raceId (shared across instances
+ *                                   so any instance can verify a results POST)
+ *   getVerifiedResult(raceId)    -> record|null
  *   close()
  *
  * The HTTP layer (server.js) only ever talks to this interface, so swapping
@@ -30,12 +34,13 @@ class JsonStore {
   /** @param file path to data.json, or null for pure in-memory (tests) */
   constructor(file = DATA_FILE) {
     this.file = file;
-    this.data = { players: {}, races: [], history: {} };
+    this.data = { players: {}, races: [], history: {}, verified: {} };
     if (file) {
       try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* start empty */ }
       this.data.players = this.data.players || {};
       this.data.races = this.data.races || [];
       this.data.history = this.data.history || {};
+      this.data.verified = this.data.verified || {};
     }
   }
   save() {
@@ -59,6 +64,13 @@ class JsonStore {
     this.save();
   }
   async getHistory(playerId) { return this.data.history[playerId] || []; }
+  async saveVerifiedResult(record) {
+    this.data.verified[record.raceId] = record;
+    const keys = Object.keys(this.data.verified);
+    while (keys.length > 500) delete this.data.verified[keys.shift()]; // evict oldest, like race-server's cache
+    this.save();
+  }
+  async getVerifiedResult(raceId) { return this.data.verified[raceId] || null; }
   async countPlayers() { return Object.keys(this.data.players).length; }
   async countRaces() { return this.data.races.length; }
   async close() { /* nothing to release */ }
@@ -90,6 +102,11 @@ CREATE TABLE IF NOT EXISTS races (
   finished_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS races_player_finished_idx ON races(player_id, finished_at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS verified_results (
+  race_id TEXT PRIMARY KEY,
+  record JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 function rowToPlayer(r) {
@@ -169,6 +186,18 @@ class PgStore {
     const { rows } = await this.pool.query(
       'SELECT * FROM races WHERE player_id = $1 ORDER BY finished_at DESC, id DESC LIMIT 100', [playerId]);
     return rows.map(rowToRecord);
+  }
+  async saveVerifiedResult(record) {
+    await this.ready;
+    await this.pool.query(
+      `INSERT INTO verified_results (race_id, record) VALUES ($1, $2::jsonb)
+       ON CONFLICT (race_id) DO UPDATE SET record = EXCLUDED.record, created_at = now()`,
+      [record.raceId, JSON.stringify(record)]);
+  }
+  async getVerifiedResult(raceId) {
+    await this.ready;
+    const { rows } = await this.pool.query('SELECT record FROM verified_results WHERE race_id = $1', [raceId]);
+    return rows.length ? rows[0].record : null;
   }
   async countPlayers() {
     await this.ready;
