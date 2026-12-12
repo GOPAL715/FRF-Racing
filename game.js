@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'roomCode', 'createRoomBtn', 'joinRoomBtn'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -798,6 +798,7 @@ function quitToMenu() {
   // intentionalClose stays true until the next connectRaceWS() — the close event is async
   clearRemoteCars(); lastSnapshot = null; serverId = null;
   state._spectator = false;
+  state._roomCode = null;
   removeGhost();
   state.raceState = 'menu';
   el.hud.classList.add('hidden'); el.pauseMenu.classList.add('hidden'); el.results.classList.add('hidden');
@@ -1532,7 +1533,7 @@ async function findRaceOnline() {
     setStatus('Searching for a race in region "' + $('regionSelect').value + '"…');
     const ticket = await apiFetch('/api/v1/matchmaking/tickets', {
       method: 'POST',
-      body: JSON.stringify({ playerId, region: $('regionSelect').value, mode: state.mode, laps: getLaps(), trackId: state.trackId, displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0') }),
+      body: JSON.stringify({ playerId, region: $('regionSelect').value, mode: state.mode, laps: getLaps(), trackId: state.trackId, displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'), ...(state._roomCode ? { code: state._roomCode } : {}) }),
     });
     let matched = null;
     for (let i = 0; i < 44 && !matched; i++) {
@@ -1774,7 +1775,7 @@ function raceWSUrl() {
 }
 function sendJoin(inst) {
   inst.send(JSON.stringify({
-    type: 'join', raceId: state.session.raceId, playerId: state.session.playerId, token: localStorage.getItem('frf_token') || '', spectate: !!state._spectator,
+    type: 'join', raceId: state.session.raceId, playerId: state.session.playerId, token: localStorage.getItem('frf_token') || '', spectate: !!state._spectator, code: state._roomCode || undefined,
     name: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'),
     mode: state.mode, laps: getLaps(), trackId: state.trackId, slot: state.session.slot ?? 0,
   }));
@@ -2109,6 +2110,20 @@ function wireMenu() {
     if (ev.target.id === 'boardNext' && boardCount >= BOARD_PAGE_SIZE) { boardPage++; loadBoardPage().catch(() => {}); }
   });
   $('watchBtn').addEventListener('click', showWatchList);
+  $('createRoomBtn').addEventListener('click', () => {
+    const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    el.roomCode.value = code;
+    state._roomCode = code;
+    showBanner('🔑 Private code: ' + code + ' — share it, then FIND RACE', 3000);
+  });
+  $('joinRoomBtn').addEventListener('click', () => {
+    const code = el.roomCode.value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,8}$/.test(code)) { showBanner('Enter a 4-8 character code (letters/digits)', 1600); return; }
+    state._roomCode = code;
+    $('findRaceBtn').click();
+  });
   $('settingsBtn').addEventListener('click', () => { syncSettingsUI(); el.settingsMenu.classList.remove('hidden'); });
   $('settingsClose').addEventListener('click', () => el.settingsMenu.classList.add('hidden'));
   $('qualitySelect').addEventListener('change', ev => { settings.quality = ev.target.value; applyQualitySetting(); saveSettings(); });

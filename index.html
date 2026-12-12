@@ -113,6 +113,16 @@
         </label>
       </div>
 
+      <div class="fld-row" style="margin-top:2px">
+        <label class="fld" style="flex:1">PRIVATE ROOM CODE (optional)
+          <input id="roomCode" type="text" maxlength="8" autocomplete="off" placeholder="e.g. AB12CD">
+        </label>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:2px">
+        <button id="createRoomBtn" class="ghost-btn" style="flex:1;margin-top:0">CREATE CODE</button>
+        <button id="joinRoomBtn" class="ghost-btn" style="flex:1;margin-top:0">JOIN WITH CODE</button>
+      </div>
+
       <button id="findRaceBtn" class="primary-btn">FIND RACE ▸</button>
       <div id="onlineStatus">Offline practice lobby ready — start the local API server (<code>node server/server.js</code>) for accounts &amp; matchmaking.</div>
       <div id="profileBox" class="hidden"></div>

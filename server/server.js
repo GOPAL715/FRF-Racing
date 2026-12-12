@@ -140,7 +140,7 @@ function createServer(opts = {}) {
         const fresh = (await backend.queuedTickets()).filter(t => t.region === region);
         const groups = new Map();
         for (const t of fresh) {
-          const key = t.mode + '|' + (t.trackId || 'coast');
+          const key = t.mode + '|' + (t.trackId || 'coast') + '|' + (t.code || '');
           if (!groups.has(key)) groups.set(key, []);
           groups.get(key).push(t);
         }
@@ -149,7 +149,7 @@ function createServer(opts = {}) {
           const age = Date.now() - group[0].createdAt;
           if (group.length >= 3) await makeMatch(group.splice(0, Math.min(group.length, RACE_SIZE)));
           else if (group.length >= 2 && age >= 2500) await makeMatch(group.splice(0, group.length));
-          else if (group.length === 1 && age > SOLO_FILL_MS) await makeMatch(group.splice(0, 1));
+          else if (group.length === 1 && age > SOLO_FILL_MS && !group[0].code) await makeMatch(group.splice(0, 1)); // private tickets never bot-fill
         }
       }, region);
     }
@@ -342,8 +342,10 @@ function createServer(opts = {}) {
           // 'auto' adopts this instance's region so auto players match the
           // region's players instead of forming a separate pool.
           const reqRegion = body.region || 'auto';
+          const codeRaw = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+          const code = /^[A-Z0-9]{4,8}$/.test(codeRaw) ? codeRaw : null; // private-room code (optional)
           const ticket = {
-            ticketId, playerId: body.playerId, status: 'queued',
+            ticketId, playerId: body.playerId, status: 'queued', code,
             region: reqRegion === 'auto' ? instanceRegion : reqRegion, mode: body.mode || 'circuit', laps: body.laps ?? null,
             trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
             wsHost: wsProto + '://' + ((req.headers && req.headers.host) || 'localhost:3000') + '/race',
