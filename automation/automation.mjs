@@ -13,6 +13,7 @@
  *   node automation/automation.mjs done <id>  run the item's verify commands;
  *                                           on success mark it done in roadmap.json
  *   node automation/automation.mjs answer <id> <text...>  record a needsInput answer
+ *   node automation/automation.mjs defer <id>             park an item (skipped by next)
  *
  * Failure policy: if pull/push fails (e.g. expired GitHub credential), the
  * script STOPS and asks before doing anything else. In a non-interactive
@@ -118,10 +119,11 @@ async function sync() {
 }
 
 function showStatus(r) {
-  const g = { done: [], todo: [], blocked: [] };
+  const g = { done: [], todo: [], blocked: [], deferred: [] };
   for (const it of r.items) (g[it.status] || g.todo).push(it);
-  console.log(`Roadmap — ${g.done.length} done, ${g.todo.length} todo, ${g.blocked.length} blocked\n`);
+  console.log(`Roadmap — ${g.done.length} done, ${g.todo.length} todo, ${g.blocked.length} blocked, ${g.deferred.length} deferred\n`);
   for (const it of g.blocked) console.log(`  BLOCKED  ${it.id}: ${it.title}\n           ${it.blocker || ''}`);
+  for (const it of g.deferred) console.log(`  deferred ${it.id}: ${it.title}`);
   for (const it of g.todo) console.log(`  TODO     ${it.id}: ${it.title}${it.needsInput ? '  [needs your input]' : ''}`);
   for (const it of g.done) console.log(`  done     ${it.id}`);
   const sb = git(['status', '--short', '--branch']);
@@ -189,10 +191,21 @@ function answer(id, text) {
   console.log(`recorded answer for ${id}: ${text}`);
 }
 
+function defer(id) {
+  if (!id) { console.error('usage: node automation/automation.mjs defer <item-id>'); process.exit(1); }
+  const r = loadRoadmap();
+  const item = r.items.find(i => i.id === id);
+  if (!item) { console.error('unknown item: ' + id); process.exit(1); }
+  item.status = 'deferred';
+  saveRoadmap(r);
+  console.log(`deferred ${id} (record an answer, then it can be undeferred by editing roadmap.json status back to todo)`);
+}
+
 const cmd = process.argv[2] || 'status';
 if (cmd === 'status') showStatus(loadRoadmap());
 else if (cmd === 'sync') await sync();
 else if (cmd === 'next') await next();
 else if (cmd === 'done') await done(process.argv[3]);
 else if (cmd === 'answer') answer(process.argv[3], process.argv.slice(4).join(' ').trim());
-else { console.error('usage: node automation/automation.mjs <status|sync|next|done <id>|answer <id> <text>>'); process.exit(1); }
+else if (cmd === 'defer') defer(process.argv[3]);
+else { console.error('usage: node automation/automation.mjs <status|sync|next|done <id>|answer <id> <text>|defer <id>>'); process.exit(1); }

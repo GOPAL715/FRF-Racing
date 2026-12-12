@@ -85,14 +85,14 @@
     {
       "id": "unity-scene",
       "title": "Build the Unity scene from unity/ scripts and scene-test parity",
-      "status": "todo",
+      "status": "deferred",
       "notes": "Scripts + setup guide exist in unity/. Needs a Unity editor to build/verify the scene.",
       "needsInput": "Unity is not installed on this machine. Should I (a) keep the Unity scripts docs-only, (b) have you install Unity 2022 LTS+ here, or (c) defer Unity entirely?"
     },
     {
       "id": "legal-contacts",
       "title": "Replace placeholder contacts in privacy.html/terms.html and launch web beta",
-      "status": "todo",
+      "status": "deferred",
       "needsInput": "What launch domain and contact emails should the legal pages use (e.g. privacy@YOUR-DOMAIN, support@YOUR-DOMAIN)?"
     },
     {
