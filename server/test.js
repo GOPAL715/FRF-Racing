@@ -294,7 +294,9 @@ async function main() {
     assert(late.welcome && late.welcome.phase === 'racing', 'late joiner welcomed mid-race (phase=racing)');
     late.ws.close();
     const roomsList = await call('GET', '/api/v1/rooms', undefined, tok);
-    assert(roomsList.status === 200 && roomsList.json.rooms.some(r => r.raceId === mB.raceId), 'rooms endpoint lists the live race (spectator picker source)');
+    const roomsEntry = roomsList.json.rooms.find(r => r.raceId === mB.raceId);
+    assert(roomsList.status === 200 && roomsEntry, 'rooms endpoint lists the live race (spectator picker source)');
+    assert(typeof roomsEntry.phase === 'string' && roomsEntry.humans >= 2, `rooms entry enriched with phase/humans (phase=${roomsEntry.phase}, humans=${roomsEntry.humans})`);
     const roomsNoTok = await call('GET', '/api/v1/rooms');
     assert(roomsNoTok.status === 401, 'rooms endpoint requires a token (401)');
     alice.ws.close(); bob.ws.close();

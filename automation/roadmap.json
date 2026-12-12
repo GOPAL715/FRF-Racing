@@ -287,10 +287,11 @@
     {
       "id": "rooms-enrichment",
       "title": "Rooms enrichment: phase + human/spectator counts via heartbeat info",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "offline-ghost",

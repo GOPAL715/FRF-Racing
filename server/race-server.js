@@ -498,6 +498,14 @@ function attachRaceServer(httpServer, opts = {}) {
       close() { Promise.resolve(relay.publish(stateChannel(raceId), { connId, msg: { type: 'closed' } })).catch(() => {}); },
     };
   }
+  function refreshRoomInfo(room) {
+    const info = roomInfos.get(room.raceId);
+    if (!info || typeof opts.onRoomCreated !== 'function') return;
+    info.phase = room.phase;
+    info.humans = room.humans().length;
+    info.spectators = room.spectators.size;
+    Promise.resolve(opts.onRoomCreated(room.raceId, info)).catch(() => {});
+  }
   async function ensureOwnerRelay(raceId) {
     if (!relay || relayUnsubs.has(raceId)) return;
     const unsub = await relay.subscribe(inChannel(raceId), pkt => {
@@ -510,12 +518,14 @@ function attachRaceServer(httpServer, opts = {}) {
           rm.addSpectator(rc, pkt.connId);
           rc.send({ type: 'welcome', spectator: true, id: null, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
           if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
+          refreshRoomInfo(rm);
           return;
         }
         const r = rm.addHuman(rc, pkt.msg || {});
         if (!r) { rc.send({ type: 'error', error: 'room full' }); rc.close(); return; }
         rc.send({ type: 'welcome', id: r.id, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
         if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
+        refreshRoomInfo(rm);
       } else if (pkt.kind === 'input') {
         const r = rm.racers.get(pkt.playerId); if (r) rm.setInput(r, pkt.input || {});
       } else if (pkt.kind === 'reset') {
@@ -637,7 +647,7 @@ function attachRaceServer(httpServer, opts = {}) {
           rooms.set(raceId, room);
           const info = {
             raceId, trackId: room.track.id, mode: room.mode, laps: room.laps,
-            createdAt: new Date().toISOString(),
+            createdAt: new Date().toISOString(), phase: 'waiting', humans: 0, spectators: 0,
           };
           roomInfos.set(raceId, info);
           if (typeof opts.onRoomCreated === 'function') {
@@ -652,12 +662,14 @@ function attachRaceServer(httpServer, opts = {}) {
           room.addSpectator(conn, conn);
           conn.send({ type: 'welcome', spectator: true, id: null, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
           if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
+          refreshRoomInfo(room);
           return;
         }
         me = room.addHuman(conn, msg);
         if (!me) { conn.send({ type: 'error', error: 'room full' }); conn.close(); return; }
         conn.send({ type: 'welcome', id: me.id, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
         if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
+        refreshRoomInfo(room);
         return;
       }
       if (proxyState.has(conn)) {
@@ -751,10 +763,8 @@ function attachRaceServer(httpServer, opts = {}) {
       lastClaimRefreshAt = now;
       for (const [raceId, token] of claimTokens) {
         Promise.resolve(relay.refreshClaim(raceId, token)).catch(() => {});
-        const info = roomInfos.get(raceId);
-        if (info && typeof opts.onRoomHeartbeat === 'function') {
-          Promise.resolve(opts.onRoomHeartbeat(raceId, info)).catch(() => {});
-        }
+        const rm = rooms.get(raceId);
+        if (rm) refreshRoomInfo(rm);
       }
     }
   }, tickMs);
