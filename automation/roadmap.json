@@ -269,10 +269,11 @@
     {
       "id": "leaderboard-pagination",
       "title": "Leaderboard pagination (offset server-side both backends + UI pager)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "pwa-lite",
@@ -295,6 +296,30 @@
       "title": "Offline-race ghost: record/replay best offline run (generalizes TT ghost)",
       "status": "todo",
       "notes": "Ghost recording/playback generalized from timetrial-only to any offline (non-online) race; best-total keyed by mode+track+laps; TT keys unchanged for compat. Verify via browser smoke (invalid ws url -> offline fallback, autopilot finish saves ghost, relaunch replays)."
+    },
+    {
+      "id": "leaderboard-pagination",
+      "title": "Leaderboard pagination (offset both backends + UI pager)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "pwa-lite",
+      "title": "PWA-lite: webmanifest, theme-color, icons",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "rooms-enrichment",
+      "title": "Rooms enrichment: phase + human/spectator counts in registry info and /rooms",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
     },
     {
       "id": "post-launch-scale",

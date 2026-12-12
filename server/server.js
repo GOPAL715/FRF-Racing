@@ -461,7 +461,8 @@ function createServer(opts = {}) {
           const trackId = url.searchParams.get('trackId') || 'coast';
           if (!TRACK_IDS.includes(trackId)) return sendJson(res, 400, { error: 'unknown trackId — expected one of ' + TRACK_IDS.join(', ') });
           const limit = clampInt(url.searchParams.get('limit'), 10, 1, 50);
-          const entries = await store.getLeaderboard(trackId, limit);
+          const offset = clampInt(url.searchParams.get('offset'), 0, 0, 100000);
+          const entries = await store.getLeaderboard(trackId, limit, offset);
           return sendJson(res, 200, { trackId, entries });
         }
 

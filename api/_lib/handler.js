@@ -352,8 +352,10 @@ const handleLeaderboard = wrap(async (req, res) => {
   if (!TRACK_IDS.includes(trackId)) return sendJson(res, 400, { error: 'unknown trackId — expected one of ' + TRACK_IDS.join(', ') });
   const n = parseInt(req.query && req.query.limit, 10);
   const limit = Number.isFinite(n) ? Math.max(1, Math.min(50, n)) : 10;
+  const o = parseInt(req.query && req.query.offset, 10);
+  const offset = Number.isFinite(o) ? Math.max(0, Math.min(100000, o)) : 0;
   const s = await store();
-  return sendJson(res, 200, { trackId, entries: await s.getLeaderboard(trackId, limit) });
+  return sendJson(res, 200, { trackId, entries: await s.getLeaderboard(trackId, limit, offset) });
 });
 
 module.exports = {
