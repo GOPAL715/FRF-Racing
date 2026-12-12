@@ -110,6 +110,13 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "snapshot-shedding",
+      "title": "Adaptive snapshot shedding under tick saturation (30Hz sim, 15Hz snapshots)",
+      "status": "done",
+      "notes": "When tick EWMA >20ms, broadcast snapshots every 2nd tick (clients interpolate); recovers automatically. Exposed as snapshotEvery in metrics + frf_snapshot_every gauge.",
+      "doneAt": "2026-12-12"
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",

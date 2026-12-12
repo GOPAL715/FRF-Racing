@@ -153,3 +153,6 @@ Set per instance: `RACE_REGION=eu|us|asia` and optionally
   in-flight races end and their clients fall back to offline — drain only
   instances whose `registeredRooms`/`raceRooms` are 0 (or accept the cut).
   With Redis the matchmaking queue survives instance churn (ticket TTLs).
+  Built-in pressure relief: when tick batches exceed ~20 ms EWMA the server
+  sheds snapshot broadcasts to 15 Hz (`frf_snapshot_every=2`, sim stays
+  30 Hz, clients interpolate) and recovers automatically when load drops.

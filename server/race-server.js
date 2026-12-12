@@ -164,6 +164,7 @@ class RaceRoom {
       return { ...d, x: pos.x, z: pos.z, active: true, respawnAt: 0 };
     });
     this.rampsS = [track.trackLen * 0.46, track.trackLen * 0.71];
+    this._snapshotEvery = 1; // set by attachRaceServer when shedding under load
   }
 
   humans() { return [...this.racers.values()].filter(r => !r.isBot); }
@@ -268,7 +269,7 @@ class RaceRoom {
         }
       }
     }
-    if (this.phase === 'countdown' || this.phase === 'racing') this.broadcastSnapshot();
+    if ((this.phase === 'countdown' || this.phase === 'racing') && this.tick % this._snapshotEvery === 0) this.broadcastSnapshot();
   }
 
   stepBot(r) {
@@ -557,6 +558,7 @@ function attachRaceServer(httpServer, opts = {}) {
   }
   const tickMs = Math.round(1000 / TICK_HZ);
   const maxRooms = opts.maxRooms || 256; // admission cap per instance (DoS/limit guard)
+  let snapshotEvery = 1; // adaptive shedding: 2 = snapshots at 15Hz while sim stays 30Hz
   const joinLimitPerMinute = opts.joinLimitPerMinute || 30;
   const joinHits = new Map(); // ip -> [join timestamps in the last minute]
   let tickMsEma = 0; // EWMA of stepAllRooms duration — saturation signal for metrics
@@ -609,6 +611,7 @@ function attachRaceServer(httpServer, opts = {}) {
         if (!room) {
           const trackId = ['coast', 'canyon', 'forest', 'harbor'].includes(msg.trackId) ? msg.trackId : 'coast';
           room = new RaceRoom(getTrack(trackId), raceId, { ...msg, trackId, onResults: recordResults });
+          room._snapshotEvery = snapshotEvery;
           rooms.set(raceId, room);
           const info = {
             raceId, trackId: room.track.id, mode: room.mode, laps: room.laps,
@@ -701,6 +704,13 @@ function attachRaceServer(httpServer, opts = {}) {
     for (let s = 0; s < steps; s++) stepAllRooms();
     const tickDur = performance.now() - tickStart;
     tickMsEma = tickMsEma === 0 ? tickDur : tickMsEma * 0.9 + tickDur * 0.1;
+    // Load shedding: if tick batches consistently exceed ~60% of the 33ms
+    // budget, halve snapshot frequency (clients interpolate the gap).
+    const wantEvery = tickMsEma > 20 ? 2 : 1;
+    if (wantEvery !== snapshotEvery) {
+      snapshotEvery = wantEvery;
+      for (const r of rooms.values()) r._snapshotEvery = wantEvery;
+    }
     // Ownership lease + registry heartbeat every ~30 s for owned rooms.
     if (relay && claimTokens.size && now - lastClaimRefreshAt > 30000) {
       lastClaimRefreshAt = now;
@@ -718,6 +728,7 @@ function attachRaceServer(httpServer, opts = {}) {
   return {
     rooms, track,
     get tickMsEma() { return tickMsEma; },
+    get snapshotEvery() { return snapshotEvery; },
     getRoomResults: raceId => resultsStore.get(raceId) || null,
     recordResults,
     close: () => {

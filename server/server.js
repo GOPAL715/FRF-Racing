@@ -187,6 +187,7 @@ function createServer(opts = {}) {
       maxHumansPerInstance,
       utilization: Math.round((humansOnline / Math.max(1, maxHumansPerInstance)) * 100) / 100,
       tickMsEma: server.raceServer ? Math.round(server.raceServer.tickMsEma * 10) / 10 : 0,
+      snapshotEvery: server.raceServer ? server.raceServer.snapshotEvery : 1,
     };
   }
   const promLabel = v => String(v).replace(/[^A-Za-z0-9_-]/g, '_');
@@ -202,6 +203,7 @@ function createServer(opts = {}) {
       ...gauge('frf_registered_rooms', 'Rooms in the shared registry (all instances)', m.registeredRooms),
       ...gauge('frf_utilization', 'humansOnline / maxHumansPerInstance on this instance', m.utilization),
       ...gauge('frf_tick_ms', 'EWMA duration of one authoritative tick batch (ms)', m.tickMsEma),
+      ...gauge('frf_snapshot_every', 'Snapshot broadcast divisor (1=30Hz, 2=15Hz when shedding)', m.snapshotEvery),
       ...gauge('frf_uptime_seconds', 'Process uptime', m.uptimeSec),
       '# HELP frf_rooms_by_instance Registered rooms by hosting instance',
       '# TYPE frf_rooms_by_instance gauge',

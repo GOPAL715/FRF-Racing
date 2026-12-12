@@ -402,6 +402,24 @@ async function main() {
       await floodSrv.closeStores();
     }
 
+    // --- Adaptive snapshot shedding: _snapshotEvery divides state broadcasts ---
+    {
+      const shedRoom = new RaceRoom(createTrack(), 'race_shed', { mode: 'sprint', laps: 1 });
+      let sent = 0;
+      const fake = { send: m => { if (m.type === 'state') sent++; }, close: () => {} };
+      shedRoom.addHuman(fake, { playerId: 'shed_1', name: 'Shed', mode: 'sprint', laps: 1 });
+      shedRoom.phase = 'countdown'; shedRoom.countdownLeft = 3;
+      let nowS = Date.now();
+      shedRoom._snapshotEvery = 1;
+      for (let i = 0; i < 10; i++) { nowS += 33; shedRoom.step(nowS); }
+      const everyOne = sent;
+      sent = 0;
+      shedRoom._snapshotEvery = 2;
+      for (let i = 0; i < 10; i++) { nowS += 33; shedRoom.step(nowS); }
+      assert(everyOne >= 9, `snapshot broadcast every tick at rate 1 (${everyOne}/10)`);
+      assert(sent >= 3 && sent <= 6, `snapshot broadcast halved at rate 2 (${sent}/10)`);
+    }
+
     const home = await fetch(base + '/');
     const html = await home.text();
     assert(home.status === 200 && html.includes('FRF'), 'static game served at /');
