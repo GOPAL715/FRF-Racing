@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1749,6 +1749,57 @@ async function loadBoardPage() {
   }
 }
 
+/* Achievement display metadata — keep ids/names in sync with
+   ACHIEVEMENTS in server/store.js (server owns evaluation). */
+const ACH_DEFS = [
+  { id: 'first-win', name: 'First Victory', desc: 'Win a race' },
+  { id: 'ten-wins', name: 'Winner ×10', desc: 'Win 10 races' },
+  { id: 'fifty-races', name: 'Getting Warmed Up', desc: 'Finish 50 races' },
+  { id: 'hundred-races', name: 'Seasoned Racer', desc: 'Finish 100 races' },
+  { id: 'level-5', name: 'Rising Star', desc: 'Reach level 5' },
+  { id: 'level-10', name: 'Veteran', desc: 'Reach level 10' },
+  { id: 'all-tracks', name: 'Grand Tourer', desc: 'Record a result on all 4 tracks' },
+  { id: 'all-modes', name: 'Versatile', desc: 'Record results in 4+ different modes' },
+  { id: 'podium-5', name: 'Podium Regular', desc: 'Finish on the podium 5 times' },
+  { id: 'stunt-1000', name: 'Stunt Machine', desc: 'Score 1,000+ stunt points in one race' },
+];
+async function showStats() {
+  const box = el.statsBox;
+  box.classList.toggle('hidden');
+  if (box.classList.contains('hidden')) return;
+  const playerId = localStorage.getItem('frf_playerId');
+  if (!playerId || !localStorage.getItem('frf_token')) {
+    box.innerHTML = '<b>📊 My stats</b><br>Sign in by starting any race first.';
+    return;
+  }
+  try {
+    const prof = await apiFetch('/api/v1/players/' + playerId + '/profile');
+    const xp = prof.xp || 0;
+    const level = prof.level || Math.min(50, Math.floor(Math.sqrt(xp / 100)) + 1);
+    const cur = (level - 1) * (level - 1) * 100, next = level * level * 100;
+    const pct = level >= 50 ? 100 : Math.max(0, Math.min(100, Math.round((xp - cur) / Math.max(1, next - cur) * 100)));
+    const winPct = prof.races ? Math.round((prof.wins || 0) / prof.races * 100) : 0;
+    let bests = '';
+    for (const t of TRACK_DEFS) {
+      let mine = null;
+      try {
+        const lb = await apiFetch('/api/v1/leaderboard?trackId=' + t.id + '&limit=50');
+        mine = (lb.entries || []).find(e => e.playerId === playerId) || null;
+      } catch (e) { /* offline track row shows — */ }
+      bests += '<tr><td>' + escapeHtml(t.name) + '</td><td>' + (mine ? fmtTime(mine.timeMs / 1000) : '—') + '</td></tr>';
+    }
+    const have = new Set(prof.achievements || []);
+    const grid = ACH_DEFS.map(a => '<div class="ach-item ' + (have.has(a.id) ? 'ach-on' : 'ach-off') + '">' + (have.has(a.id) ? '🏆' : '🔒') + ' <b>' + escapeHtml(a.name) + '</b><br><small>' + escapeHtml(a.desc) + '</small></div>').join('');
+    box.innerHTML = '<b>📊 ' + escapeHtml(prof.displayName || 'Racer') + '</b> · Level ' + level + '<br>'
+      + '<div class="xp-bar"><div class="xp-fill" style="width:' + pct + '%"></div></div>'
+      + '<small>' + xp + ' XP · ' + pct + '% to level ' + (level + 1) + '</small><br>'
+      + '🏁 Races ' + (prof.races || 0) + ' · Wins ' + (prof.wins || 0) + ' (' + winPct + '%)<br>'
+      + '<b>Best times</b><table>' + bests + '</table>'
+      + '<b>Achievements</b> (' + have.size + '/' + ACH_DEFS.length + ')<div class="ach-grid">' + grid + '</div>';
+  } catch (e) {
+    box.innerHTML = '<b>📊 My stats</b><br>Unavailable (API offline).';
+  }
+}
 async function showWatchList() {
   const box = el.watchBox;
   box.classList.toggle('hidden');
@@ -2210,6 +2261,7 @@ function wireMenu() {
   $('helpBtn').addEventListener('click', () => $('helpPanel').classList.toggle('hidden'));
   $('historyBtn').addEventListener('click', showHistory);
   $('boardBtn').addEventListener('click', showLeaderboard);
+  $('statsBtn').addEventListener('click', showStats);
   el.boardBox.addEventListener('click', ev => {
     if (ev.target.id === 'boardPrev' && boardPage > 0) { boardPage--; loadBoardPage().catch(() => {}); }
     if (ev.target.id === 'boardNext' && boardCount >= BOARD_PAGE_SIZE) { boardPage++; loadBoardPage().catch(() => {}); }
