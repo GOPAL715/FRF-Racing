@@ -279,6 +279,12 @@
       ]
     },
     {
+      "id": "offline-ghost",
+      "title": "Offline-race ghost: record/replay best offline run (generalizes TT ghost)",
+      "status": "todo",
+      "notes": "Ghost recording/playback generalized from timetrial-only to any offline (non-online) race; best-total keyed by mode+track+laps; TT keys unchanged for compat. Verify via browser smoke (invalid ws url -> offline fallback, autopilot finish saves ghost, relaunch replays)."
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",
