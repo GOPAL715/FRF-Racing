@@ -39,8 +39,9 @@ function git(args, timeoutMs = 30000) {
     });
     return { ok: true, out: String(out).trim() };
   } catch (e) {
-    const out = ((e.stdout || '') + (e.stderr || '')).toString().trim();
+    let out = ((e.stdout || '') + (e.stderr || '')).toString().trim();
     const hint = e.code === 'ETIMEDOUT' ? ' (timed out — likely awaiting a credential prompt; check the credential/store)' : '';
+    if (process.env.FRF_GIT_TOKEN) out = out.split(process.env.FRF_GIT_TOKEN).join('***'); // never echo secrets
     return { ok: false, out: (out || e.message) + hint };
   }
 }
@@ -100,7 +101,7 @@ async function sync() {
       const urlRes = git(['remote', 'get-url', 'origin']);
       const base = urlRes.ok ? urlRes.out.split('\n')[0].trim() : '';
       const tokenUrl = base.startsWith('https://github.com/')
-        ? 'https://x-access-token:' + envToken + base.slice('https://github.com'.length)
+        ? 'https://x-access-token:' + envToken + '@github.com' + base.slice('https://github.com'.length)
         : '';
       push = tokenUrl ? git(['push', tokenUrl, 'main'], 90000) : git(['push', 'origin', 'main'], 90000);
       if (push.ok && tokenUrl) git(['update-ref', 'refs/remotes/origin/main', 'HEAD']); // URL pushes don't update tracking ref
