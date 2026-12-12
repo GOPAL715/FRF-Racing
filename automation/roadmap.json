@@ -3,30 +3,80 @@
   "updatedAt": "2026-12-12",
   "answers": {},
   "items": [
-    { "id": "latency-hardening", "title": "Latency hardening (stale-input expiry, snapshot velocity, lag tests)", "status": "done" },
-    { "id": "client-rewrite", "title": "Web client rewrite: allocation-free loop, adaptive quality, animations", "status": "done" },
-    { "id": "postgres-redis", "title": "PostgreSQL + Redis persistence (env-gated, multi-instance)", "status": "done" },
-    { "id": "shared-rooms", "title": "Shared live rooms: owner claim + Redis pub/sub relay, owner-crash watchdog", "status": "done" },
-    { "id": "regional-autoscale", "title": "Regional race hosts, autoscaling metrics, graceful drain", "status": "done" },
-    { "id": "auth-jwt-refresh", "title": "Bearer enforcement, JWT mode + refresh/rotation (HTTP + WS join)", "status": "done" },
-    { "id": "ops-endpoints", "title": "Prometheus metrics + readiness probe", "status": "done" },
-    { "id": "admission-limits", "title": "Admission limits (8 humans/room, rooms/instance cap, join + message rate limits)", "status": "done" },
-    { "id": "harbor-track", "title": "Fourth track: Harbor GP (840m)", "status": "done" },
-    { "id": "persistent-identity", "title": "Persistent player identity (stored guest reuse, PATCH profile, profile box)", "status": "done" },
-    { "id": "leaderboard", "title": "Per-track leaderboard + mid-race join sync", "status": "done" },
-    { "id": "time-trial", "title": "Time Trial mode (local solo vs best time)", "status": "done" },
+    {
+      "id": "latency-hardening",
+      "title": "Latency hardening (stale-input expiry, snapshot velocity, lag tests)",
+      "status": "done"
+    },
+    {
+      "id": "client-rewrite",
+      "title": "Web client rewrite: allocation-free loop, adaptive quality, animations",
+      "status": "done"
+    },
+    {
+      "id": "postgres-redis",
+      "title": "PostgreSQL + Redis persistence (env-gated, multi-instance)",
+      "status": "done"
+    },
+    {
+      "id": "shared-rooms",
+      "title": "Shared live rooms: owner claim + Redis pub/sub relay, owner-crash watchdog",
+      "status": "done"
+    },
+    {
+      "id": "regional-autoscale",
+      "title": "Regional race hosts, autoscaling metrics, graceful drain",
+      "status": "done"
+    },
+    {
+      "id": "auth-jwt-refresh",
+      "title": "Bearer enforcement, JWT mode + refresh/rotation (HTTP + WS join)",
+      "status": "done"
+    },
+    {
+      "id": "ops-endpoints",
+      "title": "Prometheus metrics + readiness probe",
+      "status": "done"
+    },
+    {
+      "id": "admission-limits",
+      "title": "Admission limits (8 humans/room, rooms/instance cap, join + message rate limits)",
+      "status": "done"
+    },
+    {
+      "id": "harbor-track",
+      "title": "Fourth track: Harbor GP (840m)",
+      "status": "done"
+    },
+    {
+      "id": "persistent-identity",
+      "title": "Persistent player identity (stored guest reuse, PATCH profile, profile box)",
+      "status": "done"
+    },
+    {
+      "id": "leaderboard",
+      "title": "Per-track leaderboard + mid-race join sync",
+      "status": "done"
+    },
+    {
+      "id": "time-trial",
+      "title": "Time Trial mode (local solo vs best time)",
+      "status": "done"
+    },
     {
       "id": "push-pending",
       "title": "Push queued commits to GitHub (GOPAL715/FRF-Racing)",
-      "status": "blocked",
-      "blocker": "GitHub credential in Credential Manager expired (git credential-manager get hangs awaiting interactive sign-in). Unblock: run `git push` in a terminal once and complete the browser sign-in; then `node automation/automation.mjs sync` should pass."
+      "status": "done",
+      "doneAt": "2026-12-12"
     },
     {
       "id": "launch-races",
       "title": "Pre-launch playtest: ~10 races solo + paired, review /metrics (DEPLOY checklist)",
       "status": "todo",
       "notes": "Automated part is the load smoke (8 concurrent races, tick rate, metrics). Manual play/comfort pass remains human.",
-      "verify": ["node server/test-load.js"]
+      "verify": [
+        "node server/test-load.js"
+      ]
     },
     {
       "id": "unity-scene",

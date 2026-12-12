@@ -92,7 +92,21 @@ async function sync() {
   const n = ahead.ok ? parseInt(ahead.out, 10) : 0;
   if (n > 0) {
     console.log(`sync: pushing ${n} commit(s)…`);
-    const push = git(['push', 'origin', 'main'], 90000);
+    // FRF_GIT_TOKEN (e.g. read from the OS credential store) bypasses the
+    // credential helper — needed where GCM/askpass hangs on refresh.
+    const envToken = process.env.FRF_GIT_TOKEN || '';
+    let push;
+    if (envToken) {
+      const urlRes = git(['remote', 'get-url', 'origin']);
+      const base = urlRes.ok ? urlRes.out.split('\n')[0].trim() : '';
+      const tokenUrl = base.startsWith('https://github.com/')
+        ? 'https://x-access-token:' + envToken + base.slice('https://github.com'.length)
+        : '';
+      push = tokenUrl ? git(['push', tokenUrl, 'main'], 90000) : git(['push', 'origin', 'main'], 90000);
+      if (push.ok && tokenUrl) git(['update-ref', 'refs/remotes/origin/main', 'HEAD']); // URL pushes don't update tracking ref
+    } else {
+      push = git(['push', 'origin', 'main'], 90000);
+    }
     if (!push.ok && !(await stopAndAsk('push failed (expired credential?):\n' + push.out))) return;
     if (push.ok) console.log('  pushed');
   } else {
