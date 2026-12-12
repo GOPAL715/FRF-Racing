@@ -438,8 +438,9 @@
     {
       "id": "opponent-arrows",
       "title": "Off-screen opponent arrows (edge indicators for out-of-view racers)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "xp-levels",

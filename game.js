@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1469,6 +1469,61 @@ function updateCamera(dt) {
   }
 }
 
+/* Off-screen opponent arrows: pooled edge indicators for racers outside the
+   camera frustum (or behind it), colored by car color with place number. */
+const ARROW_POOL = 8;
+let arrowEls = null, oppArrowCount = 0;
+function ensureArrowEls() {
+  if (arrowEls || !el.arrowLayer) return;
+  arrowEls = [];
+  for (let i = 0; i < ARROW_POOL; i++) {
+    const d = document.createElement('div');
+    d.className = 'opp-arrow';
+    d.style.display = 'none';
+    el.arrowLayer.appendChild(d);
+    arrowEls.push(d);
+  }
+}
+function showOppArrow(wx, wy, wz, color, place) {
+  if (oppArrowCount >= ARROW_POOL) return;
+  _v3.set(wx, wy + 1.2, wz).project(camera);
+  let x = _v3.x, y = _v3.y;
+  const behind = _v3.z > 1;
+  if (behind) { x = -x; y = -y; }
+  if (!behind && Math.abs(x) < 0.9 && Math.abs(y) < 0.85) return; // on screen
+  let dx = x, dy = -y; // screen coords, y down
+  if (Math.hypot(dx, dy) < 0.02) { dx = 0; dy = 1; } // directly behind → point down
+  const s = 1 / Math.max(Math.abs(dx) / 0.92, Math.abs(dy) / 0.84, 1e-4);
+  const px = (dx * s * 0.5 + 0.5) * window.innerWidth;
+  const py = (0.5 - (-dy * s) * 0.5) * window.innerHeight;
+  const d = arrowEls[oppArrowCount++];
+  d.style.display = 'block';
+  d.style.color = color || '#fff';
+  d.style.transform = 'translate(' + px.toFixed(1) + 'px,' + py.toFixed(1) + 'px) rotate(' + (Math.atan2(dy, dx) * 57.2958).toFixed(1) + 'deg)';
+  d.textContent = '➤' + (place || '');
+}
+function updateOpponentArrows() {
+  ensureArrowEls();
+  oppArrowCount = 0;
+  if (!arrowEls || state.raceState !== 'racing') {
+    if (arrowEls) for (const d of arrowEls) d.style.display = 'none';
+    return;
+  }
+  if (state.online) {
+    if (lastSnapshot) for (const r of lastSnapshot.racers) {
+      if (r.id === serverId || r.finished) continue;
+      const ent = remoteCars.get(r.id);
+      if (ent) showOppArrow(ent.grp.position.x, ent.grp.position.y, ent.grp.position.z, ent.color, r.place);
+    }
+  } else {
+    for (const r of racers) {
+      if (r.isPlayer || r.finished || r.eliminated) continue;
+      showOppArrow(r.mesh.position.x, r.mesh.position.y, r.mesh.position.z, r.def.color, r.place);
+    }
+  }
+  for (let i = oppArrowCount; i < ARROW_POOL; i++) arrowEls[i].style.display = 'none';
+}
+
 let bannerTimer = null;
 function showBanner(txt, ms = 1200) {
   const b = el.banner;
@@ -2192,7 +2247,7 @@ function applySnapshot(snap) {
       scene.add(grp);
       grp.position.set(r.x, r.y || 0, r.z);
       grp.rotation.y = r.yaw;
-      ent = { grp, wheels: wheelPivots, tx: r.x, ty: r.y || 0, tz: r.z, tyaw: r.yaw, vx: 0, vz: 0, snapAt: 0, age0: 0, hist: [] };
+      ent = { grp, wheels: wheelPivots, tx: r.x, ty: r.y || 0, tz: r.z, tyaw: r.yaw, vx: 0, vz: 0, snapAt: 0, age0: 0, hist: [], color: r.color };
       remoteCars.set(r.id, ent);
     }
     // Store the authoritative target; updateRemoteVisuals() chases it with
@@ -2478,6 +2533,7 @@ function animate() {
     for (const cl of clouds) { cl.position.x += dt * 1.4; if (cl.position.x > 320) cl.position.x = -320; }
     updateRemoteVisuals(dt);
     updateCamera(dt);
+    updateOpponentArrows();
     if (state.raceState !== 'menu') { updateHUD(); if (++hudFrame % 3 === 0) drawMinimap(); }
   }
   renderer.render(scene, camera);
@@ -2526,7 +2582,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0,
+      state: state.raceState, trackLen, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
