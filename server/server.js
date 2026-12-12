@@ -83,6 +83,13 @@ function createServer(opts = {}) {
   // unset -> opaque stored tokens (zero-config dev). See auth.js.
   const authSecret = opts.authSecret ?? process.env.AUTH_SECRET ?? '';
   const tokenTtlSec = opts.tokenTtlSec || parseInt(process.env.TOKEN_TTL_SEC, 10) || 3600;
+  // Key rotation: sign with current secret+kid; verify also accepts the
+  // previous secret+kid when configured (AUTH_SECRET_PREVIOUS/AUTH_KID_PREVIOUS).
+  const authKid = opts.authKid || process.env.AUTH_KID || 'v1';
+  const authSecretPrevious = opts.authSecretPrevious || process.env.AUTH_SECRET_PREVIOUS || '';
+  const authKidPrevious = opts.authKidPrevious || process.env.AUTH_KID_PREVIOUS || 'v0';
+  const authSecretsMap = authSecret ? { [authKid]: authSecret, ...(authSecretPrevious ? { [authKidPrevious]: authSecretPrevious } : {}) } : null;
+  const issueToken = pid => authSecret ? signToken(pid, authSecret, tokenTtlSec, authKid) : crypto.randomBytes(18).toString('hex');
   const rateHits = new Map();  // ip -> [ts]
   const guestHits = new Map(); // ip -> [ts] (stricter cap: guest creation is the spam vector)
   function guestRateLimited(req) {
@@ -166,7 +173,7 @@ function createServer(opts = {}) {
     if (!m) return null;
     const token = m[1].trim();
     if (authSecret) {
-      const payload = verifyToken(token, authSecret);
+      const payload = verifyToken(token, authSecretsMap);
       return payload ? store.getPlayer(payload.sub) : null;
     }
     return store.getPlayerByToken(token);
@@ -294,7 +301,7 @@ function createServer(opts = {}) {
           if (guestRateLimited(req)) return sendJson(res, 429, { error: 'too many guest sign-ins — wait a minute and retry' });
           const body = await readBody(req).catch(() => ({}));
           const playerId = 'p_' + crypto.randomBytes(6).toString('hex');
-          const token = authSecret ? signToken(playerId, authSecret, tokenTtlSec) : crypto.randomBytes(18).toString('hex');
+          const token = issueToken(playerId);
           const profile = {
             playerId,
             displayName: (body.displayName || 'Racer').toString().slice(0, 20),
@@ -314,10 +321,10 @@ function createServer(opts = {}) {
           const raw = m ? m[1].trim() : '';
           if (!raw) return sendJson(res, 401, { error: 'unauthorized — sign in via POST /api/v1/auth/guest first' });
           if (authSecret) {
-            const payload = verifyToken(raw, authSecret, 600);
+            const payload = verifyToken(raw, authSecretsMap, 600);
             const player = payload ? await store.getPlayer(payload.sub) : null;
             if (!player) return sendJson(res, 401, { error: 'unauthorized — token invalid or expired beyond grace; sign in again' });
-            return sendJson(res, 200, { playerId: player.playerId, token: signToken(player.playerId, authSecret, tokenTtlSec), expiresInSec: tokenTtlSec });
+            return sendJson(res, 200, { playerId: player.playerId, token: signToken(player.playerId, authSecret, tokenTtlSec, authKid), expiresInSec: tokenTtlSec });
           }
           const player = await store.getPlayerByToken(raw);
           if (!player) return sendJson(res, 401, { error: 'unauthorized — sign in again' });
@@ -582,7 +589,7 @@ function createServer(opts = {}) {
     validatePlayer: async (playerId, token) => {
       if (!token) return false;
       if (authSecret) {
-        const payload = verifyToken(token, authSecret);
+        const payload = verifyToken(token, authSecretsMap);
         return !!payload && payload.sub === playerId && !!(await store.getPlayer(playerId));
       }
       const p = await store.getPlayer(playerId);

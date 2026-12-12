@@ -15,28 +15,42 @@ const crypto = require('crypto');
 const b64url = buf => Buffer.from(buf).toString('base64url');
 const fromB64url = s => Buffer.from(s, 'base64url');
 
-function signToken(playerId, secret, ttlSec = 3600) {
+function signToken(playerId, secret, ttlSec = 3600, kid) {
   const now = Math.floor(Date.now() / 1000);
-  const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const header = b64url(JSON.stringify(kid ? { alg: 'HS256', typ: 'JWT', kid } : { alg: 'HS256', typ: 'JWT' }));
   const payload = b64url(JSON.stringify({ sub: String(playerId), iat: now, exp: now + ttlSec }));
   const sig = crypto.createHmac('sha256', secret).update(header + '.' + payload).digest();
   return header + '.' + payload + '.' + b64url(sig);
 }
 
+function candidateSecrets(secrets, kid) {
+  if (!secrets) return [];
+  if (typeof secrets === 'string') return [secrets];
+  if (Array.isArray(secrets)) return secrets.filter(Boolean);
+  if (kid && secrets[kid]) return [secrets[kid]];
+  return Object.values(secrets).filter(Boolean);
+}
+
 /** Returns the payload ({sub, iat, exp}) or null for an invalid token, or one
  *  expired beyond `graceSec` seconds (refresh uses a grace window so a just-
- *  expired token can still be exchanged for a fresh one). */
-function verifyToken(token, secret, graceSec = 0) {
-  if (!token || typeof token !== 'string' || !secret) return null;
+ *  expired token can still be exchanged for a fresh one). `secrets` may be a
+ *  single secret, a list, or a {kid: secret} map (key rotation: tokens signed
+ *  with a previous secret verify via their kid while new tokens use current). */
+function verifyToken(token, secrets, graceSec = 0) {
+  if (!token || typeof token !== 'string' || !secrets) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [header, payload, sig] = parts;
   let hdr;
   try { hdr = JSON.parse(fromB64url(header).toString('utf8')); } catch { return null; }
   if (!hdr || hdr.alg !== 'HS256') return null;
-  const expected = crypto.createHmac('sha256', secret).update(header + '.' + payload).digest();
   const actual = fromB64url(sig);
-  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+  let sigOk = false;
+  for (const secret of candidateSecrets(secrets, hdr.kid)) {
+    const expected = crypto.createHmac('sha256', secret).update(header + '.' + payload).digest();
+    if (actual.length === expected.length && crypto.timingSafeEqual(actual, expected)) { sigOk = true; break; }
+  }
+  if (!sigOk) return null;
   let body;
   try { body = JSON.parse(fromB64url(payload).toString('utf8')); } catch { return null; }
   if (!body || typeof body.sub !== 'string' || !body.sub) return null;

@@ -318,18 +318,91 @@
       "notes": "Position tower (place, name, gap) from snapshots offline/online, player highlighted, eliminated struck through; elimination mode shows seconds to next elimination. Verify via browser smoke (tower text, elim row).",
       "doneAt": "2026-12-12"
     },
-    { "id": "accounts-server", "title": "Named accounts server: register/login, scrypt hashing, account tokens (both backends)", "status": "todo", "verify": ["node server/test.js"] },
-    { "id": "accounts-client", "title": "Accounts client UI: login/register form + session plumbing", "status": "todo", "verify": [] },
-    { "id": "private-rooms", "title": "Private rooms with join codes (matcher grouping + create/join UI)", "status": "todo", "verify": ["node server/test.js"] },
-    { "id": "track-atmosphere", "title": "Per-track atmosphere palettes (sky/fog/light per circuit)", "status": "todo", "verify": [] },
-    { "id": "sfx-pack", "title": "Synth SFX pack: skid loop, barrier thud, landing (WebAudio, no assets)", "status": "todo", "verify": [] },
-    { "id": "metrics-by-track", "title": "Metrics by track/mode (frf_rooms_by_track, races by track) + dashboard panels", "status": "todo", "verify": ["node server/test.js"] },
-    { "id": "jwt-key-rotation", "title": "JWT key rotation (kid + previous-secret verify grace)", "status": "todo", "verify": ["node server/test.js"] },
-    { "id": "vercel-tests", "title": "Committed Vercel handler tests (mock req/res, opaque + JWT modes) wired into CI", "status": "todo", "verify": ["node server/test-vercel.mjs"] },
-    { "id": "spectator-target", "title": "Spectator follow specific racer (Tab/click cycles target)", "status": "todo", "verify": [] },
-    { "id": "tt-split-deltas", "title": "TT checkpoint split deltas vs ghost/best pace", "status": "todo", "verify": [] },
-    { "id": "dotnet-parity", "title": "Dotnet skeleton parity: leaderboard/version/PATCH endpoints (code-only; SDK absent here)", "status": "todo", "verify": [] },
-    { "id": "release-1.1", "title": "Leaderboard mode filter + 1.1.0 release sweep (changelog/version)", "status": "todo", "verify": ["node server/test.js"] },
+    {
+      "id": "accounts-server",
+      "title": "Named accounts server: register/login, scrypt hashing, account tokens (both backends)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "accounts-client",
+      "title": "Accounts client UI: login/register form + session plumbing",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "private-rooms",
+      "title": "Private rooms with join codes (matcher grouping + create/join UI)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "track-atmosphere",
+      "title": "Per-track atmosphere palettes (sky/fog/light per circuit)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "sfx-pack",
+      "title": "Synth SFX pack: skid loop, barrier thud, landing (WebAudio, no assets)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "metrics-by-track",
+      "title": "Metrics by track/mode (frf_rooms_by_track, races by track) + dashboard panels",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "jwt-key-rotation",
+      "title": "JWT key rotation (kid + previous-secret verify grace)",
+      "status": "done",
+      "verify": [
+        "node server/test.js"
+      ],
+      "doneAt": "2026-12-12"
+    },
+    {
+      "id": "vercel-tests",
+      "title": "Committed Vercel handler tests (mock req/res, opaque + JWT modes) wired into CI",
+      "status": "todo",
+      "verify": [
+        "node server/test-vercel.mjs"
+      ]
+    },
+    {
+      "id": "spectator-target",
+      "title": "Spectator follow specific racer (Tab/click cycles target)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "tt-split-deltas",
+      "title": "TT checkpoint split deltas vs ghost/best pace",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "dotnet-parity",
+      "title": "Dotnet skeleton parity: leaderboard/version/PATCH endpoints (code-only; SDK absent here)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "release-1.1",
+      "title": "Leaderboard mode filter + 1.1.0 release sweep (changelog/version)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
     {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",

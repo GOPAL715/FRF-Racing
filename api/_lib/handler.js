@@ -16,6 +16,10 @@ const crypto = require('crypto');
 const { store } = require('./store');
 const { signToken, verifyToken } = require('./auth'); // keep in sync with server/auth.js
 const AUTH_SECRET = process.env.AUTH_SECRET || '';
+const AUTH_KID = process.env.AUTH_KID || 'v1';
+const AUTH_SECRET_PREVIOUS = process.env.AUTH_SECRET_PREVIOUS || '';
+const AUTH_KID_PREVIOUS = process.env.AUTH_KID_PREVIOUS || 'v0';
+const AUTH_SECRETS = AUTH_SECRET ? { [AUTH_KID]: AUTH_SECRET, ...(AUTH_SECRET_PREVIOUS ? { [AUTH_KID_PREVIOUS]: AUTH_SECRET_PREVIOUS } : {}) } : null;
 const TOKEN_TTL_SEC = parseInt(process.env.TOKEN_TTL_SEC, 10) || 3600;
 
 const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
@@ -61,7 +65,7 @@ async function requirePlayer(req, res, expectedPlayerId) {
   let me = null;
   if (m) {
     if (AUTH_SECRET) {
-      const payload = verifyToken(m[1].trim(), AUTH_SECRET);
+      const payload = verifyToken(m[1].trim(), AUTH_SECRETS);
       me = payload ? await s.getPlayer(payload.sub) : null;
     } else {
       me = await s.getPlayerByToken(m[1].trim());
@@ -197,7 +201,7 @@ const handleGuest = wrap(async (req, res) => {
   const body = await readBody(req);
   const s = await store();
   const playerId = 'p_' + hex(6);
-  const token = AUTH_SECRET ? signToken(playerId, AUTH_SECRET, TOKEN_TTL_SEC) : hex(18);
+  const token = AUTH_SECRET ? signToken(playerId, AUTH_SECRET, TOKEN_TTL_SEC, AUTH_KID) : hex(18);
   const profile = {
     playerId,
     displayName: (body.displayName || 'Racer').toString().slice(0, 20),
@@ -216,10 +220,10 @@ const handleRefresh = wrap(async (req, res) => {
   const raw = m ? m[1].trim() : '';
   if (!raw) return sendJson(res, 401, { error: 'unauthorized — sign in via POST /api/v1/auth/guest first' });
   if (AUTH_SECRET) {
-    const payload = verifyToken(raw, AUTH_SECRET, 600);
+    const payload = verifyToken(raw, AUTH_SECRETS, 600);
     const player = payload ? await s.getPlayer(payload.sub) : null;
     if (!player) return sendJson(res, 401, { error: 'unauthorized — token invalid or expired beyond grace; sign in again' });
-    return sendJson(res, 200, { playerId: player.playerId, token: signToken(player.playerId, AUTH_SECRET, TOKEN_TTL_SEC), expiresInSec: TOKEN_TTL_SEC });
+    return sendJson(res, 200, { playerId: player.playerId, token: signToken(player.playerId, AUTH_SECRET, TOKEN_TTL_SEC, AUTH_KID), expiresInSec: TOKEN_TTL_SEC });
   }
   const player = await s.getPlayerByToken(raw);
   if (!player) return sendJson(res, 401, { error: 'unauthorized — sign in again' });
