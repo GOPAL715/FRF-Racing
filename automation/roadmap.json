@@ -177,8 +177,9 @@
     {
       "id": "settings-modal",
       "title": "Settings modal: persisted quality cap, mute, default camera",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "lap-delta-banner",
