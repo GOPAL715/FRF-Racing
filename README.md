@@ -151,13 +151,14 @@ and `REDIS_URL` for a shared Redis matchmaking queue (leader-elected
 matcher), and multiple API instances can share matchmaking/profiles/results
 (proven by `server/test-store.js`: two instances, one PG + Redis). Unset
 both and the zero-dependency JSON-file + in-memory default runs exactly as
-before. Race *rooms* still live on one instance, but the client connects
-its WebSocket straight to the ticket-issuing instance's race host
-(`ticket.server.host`, correct `ws`/`wss`) and verified results are
-persisted to the shared store — so HTTP can load-balance freely; only the
-socket itself is pinned (or use sticky sessions at the balancer). Live
-rooms also register in a shared Redis registry (`/api/v1/metrics` reports
-`roomsByInstance`), so every instance can see where races are hosted.
+before. Live rooms simulate on a single **owner** instance (first claim in
+Redis wins `frf:room:<raceId>`); clients landing on any other instance are
+proxied over Redis pub/sub — inputs relay to the owner, snapshots/broadcasts
+relay back — so with Redis there are no sticky sessions at all (the client
+still prefers its ticket's `server.host`). Verified results persist to the
+shared store, and `/api/v1/metrics` reports `roomsByInstance` from the
+registry. (`server/test-store.js` races two clients joined via different
+instances into one room.)
 
 Regional routing + autoscaling signals are in: instances declare
 `RACE_REGION`, `auto` tickets adopt it, per-region race hosts can be

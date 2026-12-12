@@ -452,6 +452,58 @@ function attachRaceServer(httpServer, opts = {}) {
   };
   const track = getTrack('coast');
   const rooms = new Map();
+  /* Cross-instance relay (Redis pub/sub, only when opts.relay is wired by
+     server.js): the first instance to claim a raceId owns the simulation;
+     other instances proxy their WS clients — inputs/resets/join/leave go to
+     the owner via `frf:relay:<raceId>:in`, and every server message for a
+     proxied connId comes back via `frf:relay:<raceId>:state`. */
+  const relay = opts.relay || null;
+  const relayUnsubs = new Map(); // raceId -> unsubscribe (owner input subs)
+  const proxyState = new Map();  // conn -> {raceId, playerId, connId, unsub, retry}
+  const inChannel = raceId => 'frf:relay:' + raceId + ':in';
+  const stateChannel = raceId => 'frf:relay:' + raceId + ':state';
+  function relayConnFor(raceId, connId) {
+    return {
+      send(obj) { Promise.resolve(relay.publish(stateChannel(raceId), { connId, msg: obj })).catch(() => {}); },
+      close() { Promise.resolve(relay.publish(stateChannel(raceId), { connId, msg: { type: 'closed' } })).catch(() => {}); },
+    };
+  }
+  async function ensureOwnerRelay(raceId) {
+    if (!relay || relayUnsubs.has(raceId)) return;
+    const unsub = await relay.subscribe(inChannel(raceId), pkt => {
+      const rm = rooms.get(raceId);
+      if (!rm || !pkt) return;
+      if (pkt.kind === 'join') {
+        const rc = relayConnFor(raceId, pkt.connId);
+        const r = rm.addHuman(rc, pkt.msg || {});
+        rc.send({ type: 'welcome', id: r.id, trackId: rm.track.id, phase: rm.phase, humans: rm.humans().length, countdown: rm.phase === 'countdown' ? +rm.countdownLeft.toFixed(2) : null });
+        if (rm.phase === 'countdown' || rm.phase === 'racing') rm.broadcastSnapshot();
+      } else if (pkt.kind === 'input') {
+        const r = rm.racers.get(pkt.playerId); if (r) rm.setInput(r, pkt.input || {});
+      } else if (pkt.kind === 'reset') {
+        const r = rm.racers.get(pkt.playerId); if (r) rm.applyReset(r);
+      } else if (pkt.kind === 'leave') {
+        const r = rm.racers.get(pkt.playerId);
+        if (r) { r.connected = false; rm.setInput(r, EMPTY_INPUT); }
+      }
+    });
+    relayUnsubs.set(raceId, unsub);
+  }
+  async function startProxy(conn, raceId, joinMsg) {
+    const connId = crypto.randomBytes(6).toString('hex');
+    let welcomed = false;
+    const unsub = await relay.subscribe(stateChannel(raceId), pkt => {
+      if (!pkt || (pkt.connId !== connId && pkt.connId !== null)) return;
+      if (pkt.msg && pkt.msg.type === 'welcome') welcomed = true;
+      try { conn.send(pkt.msg); } catch { /* socket gone */ }
+      if (pkt.msg && (pkt.msg.type === 'closed' || pkt.msg.type === 'error')) { try { conn.close(); } catch { /* noop */ } }
+    });
+    const sendJoin = () => Promise.resolve(relay.publish(inChannel(raceId), { kind: 'join', connId, msg: joinMsg })).catch(() => {});
+    const retry = setInterval(() => { if (!welcomed) sendJoin(); else clearInterval(retry); }, 500);
+    retry.unref && retry.unref();
+    proxyState.set(conn, { raceId, playerId: String(joinMsg.playerId || ''), connId, unsub, retry });
+    await sendJoin();
+  }
   const resultsStore = new Map(); // raceId -> verified results (kept after the room closes)
   function recordResults(raceId, record) {
     resultsStore.set(raceId, record);
@@ -491,6 +543,11 @@ function attachRaceServer(httpServer, opts = {}) {
         }
         const raceId = String(msg.raceId || 'room-' + crypto.randomBytes(3).toString('hex'));
         room = rooms.get(raceId);
+        if (!room && relay) {
+          // Not ours: claim ownership, or proxy this client to the owner.
+          const claimed = await relay.claimRoom(raceId, { raceId, instanceId: opts.instanceId || 'unknown', createdAt: new Date().toISOString() }).catch(() => false);
+          if (!claimed) { await startProxy(conn, raceId, msg); return; }
+        }
         if (!room) {
           const trackId = ['coast', 'canyon', 'forest'].includes(msg.trackId) ? msg.trackId : 'coast';
           room = new RaceRoom(getTrack(trackId), raceId, { ...msg, trackId, onResults: recordResults });
@@ -501,10 +558,23 @@ function attachRaceServer(httpServer, opts = {}) {
               createdAt: new Date().toISOString(),
             })).catch(err => console.error('[race-server] room register failed:', err.message));
           }
+          if (relay) ensureOwnerRelay(raceId).catch(err => console.error('[race-server] relay subscribe failed:', err.message));
         }
         me = room.addHuman(conn, msg);
         conn.send({ type: 'welcome', id: me.id, trackId: room.track.id, phase: room.phase, humans: room.humans().length, countdown: room.phase === 'countdown' ? +room.countdownLeft.toFixed(2) : null });
         if (room.phase === 'countdown' || room.phase === 'racing') room.broadcastSnapshot();
+        return;
+      }
+      if (proxyState.has(conn)) {
+        const px = proxyState.get(conn);
+        if (msg.type === 'input') {
+          Promise.resolve(relay.publish(inChannel(px.raceId), {
+            kind: 'input', playerId: px.playerId,
+            input: { gas: !!msg.gas, brake: !!msg.brake, left: !!msg.left, right: !!msg.right, drift: !!msg.drift },
+          })).catch(() => {});
+        } else if (msg.type === 'reset') {
+          Promise.resolve(relay.publish(inChannel(px.raceId), { kind: 'reset', playerId: px.playerId })).catch(() => {});
+        }
         return;
       }
       if (!room || !me) return;
@@ -515,6 +585,14 @@ function attachRaceServer(httpServer, opts = {}) {
       }
     };
     conn.onclose = () => {
+      if (proxyState.has(conn)) {
+        const px = proxyState.get(conn);
+        proxyState.delete(conn);
+        clearInterval(px.retry);
+        Promise.resolve(relay.publish(inChannel(px.raceId), { kind: 'leave', playerId: px.playerId })).catch(() => {});
+        if (px.unsub) Promise.resolve(px.unsub()).catch(() => {});
+        return;
+      }
       if (me) {
         me.connected = false;
         // Clear stale inputs so the car coasts to a stop instead of driving on blind;
@@ -536,6 +614,11 @@ function attachRaceServer(httpServer, opts = {}) {
       const anyConn = room.humans().some(r => r.connected);
       if ((room.phase === 'finished' && !anyConn) || (room.phase === 'waiting' && !anyConn && now - room.firstJoinAt > 60000)) {
         rooms.delete(id);
+        if (relay) {
+          Promise.resolve(relay.publish(stateChannel(id), { connId: null, msg: { type: 'closed' } })).catch(() => {});
+          const unsub = relayUnsubs.get(id);
+          if (unsub) { relayUnsubs.delete(id); Promise.resolve(unsub()).catch(() => {}); }
+        }
         if (typeof opts.onRoomClosed === 'function') {
           Promise.resolve(opts.onRoomClosed(id)).catch(err => console.error('[race-server] room unregister failed:', err.message));
         }
@@ -557,7 +640,11 @@ function attachRaceServer(httpServer, opts = {}) {
     rooms, track,
     getRoomResults: raceId => resultsStore.get(raceId) || null,
     recordResults,
-    close: () => clearInterval(timer),
+    close: () => {
+      clearInterval(timer);
+      for (const unsub of relayUnsubs.values()) Promise.resolve(unsub()).catch(() => {});
+      relayUnsubs.clear();
+    },
   };
 }
 

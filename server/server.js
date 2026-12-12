@@ -478,6 +478,10 @@ function createServer(opts = {}) {
     onResultsPersist: rec => store.saveVerifiedResult(rec),
     onRoomCreated: (raceId, info) => backend.registerRoom(raceId, { ...info, instanceId }),
     onRoomClosed: raceId => backend.unregisterRoom(raceId),
+    instanceId,
+    // Cross-instance room relay over Redis pub/sub (backend.publish exists
+    // only on RedisBackend): first claimer owns the sim, others proxy.
+    relay: typeof backend.publish === 'function' ? backend : null,
     validatePlayer: async (playerId, token) => {
       if (!token) return false;
       if (authSecret) {

@@ -59,7 +59,7 @@ async function main() {
     return { status: res.status, json: await res.json().catch(() => ({})) };
   };
 
-  let pid = null, tok = null, pidD = null;
+  let pid = null, tok = null, pidD = null, pid2 = null;
   try {
     console.log(`PostgreSQL/Redis test: A=${baseA} B=${baseB} (shared PG + Redis)`);
 
@@ -189,6 +189,48 @@ async function main() {
       srvD.close();
     }
 
+    // Cross-instance live room: A owns the sim (claims race_xinst), B proxies
+    // its client over Redis pub/sub — B's inputs drive its car on A, and A/B
+    // both receive snapshots with both racers.
+    {
+      const g2 = await call(baseA, 'POST', '/api/v1/auth/guest', { displayName: 'RelayRacer', color: '#22d3ee' });
+      assert(g2.status === 201 && g2.json.playerId, 'second guest for cross-instance race');
+      pid2 = g2.json.playerId;
+      const tok2 = g2.json.token;
+      const joinWS = (baseHttp, playerId, token, name, slot) => new Promise((resolve, reject) => {
+        const ws = new WebSocket(baseHttp.replace('http', 'ws') + '/race');
+        const c = { ws, playerId, welcome: null, states: [] };
+        const to = setTimeout(() => reject(new Error('cross-instance join timeout')), 15000);
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'join', raceId: 'race_xinst', playerId, token, name, color: '#22d3ee', mode: 'sprint', laps: 1, trackId: 'coast', slot }));
+        ws.onmessage = e => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'welcome') { c.welcome = m; clearTimeout(to); resolve(c); }
+          if (m.type === 'state') c.states.push(m);
+        };
+        ws.onerror = reject;
+      });
+      const cA = await joinWS(baseA, pid, tok, 'PgTester', 0);
+      const cB = await joinWS(baseB, pid2, tok2, 'RelayRacer', 1);
+      assert(cA.welcome && cB.welcome, 'both clients welcomed into shared room (owner A + proxy B)');
+      const drive = setInterval(() => {
+        for (const c of [cA, cB]) if (c.ws.readyState === 1)
+          c.ws.send(JSON.stringify({ type: 'input', gas: true, brake: false, left: false, right: false, drift: false }));
+      }, 100);
+      let relayOk = false;
+      const t0 = Date.now();
+      while (Date.now() - t0 < 25000 && !relayOk) {
+        await new Promise(r => setTimeout(r, 500));
+        const stB = cB.states[cB.states.length - 1];
+        const stA = cA.states[cA.states.length - 1];
+        const meB = stB && stB.phase === 'racing' ? stB.racers.find(r => r.id === pid2) : null;
+        const seenByA = !!(stA && stA.racers.find(r => r.id === pid2));
+        if (meB && meB.progress > 15 && seenByA) relayOk = true;
+      }
+      clearInterval(drive);
+      assert(relayOk, 'proxied client (via B) races on owner A: inputs relayed in, snapshots relayed back');
+      cA.ws.close(); cB.ws.close();
+    }
+
     // Opaque rotation against PostgreSQL (tok is the original opaque token)
     const rr = await call(baseB, 'POST', '/api/v1/auth/refresh', undefined, tok);
     assert(rr.status === 200 && rr.json.token && rr.json.token !== tok, 'opaque refresh rotates token in PostgreSQL');
@@ -212,6 +254,10 @@ async function main() {
       if (pidD) {
         await pool.query('DELETE FROM races WHERE player_id = $1', [pidD]);
         await pool.query('DELETE FROM players WHERE player_id = $1', [pidD]);
+      }
+      if (pid2) {
+        await pool.query('DELETE FROM races WHERE player_id = $1', [pid2]);
+        await pool.query('DELETE FROM players WHERE player_id = $1', [pid2]);
       }
       await pool.query("DELETE FROM verified_results WHERE race_id = 'race_shared'");
       await pool.end();

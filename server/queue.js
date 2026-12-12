@@ -16,17 +16,22 @@
  *   saveLobby(lobby) / getLobby(id)
  *   registerRoom(raceId, info) / unregisterRoom(raceId) / listRooms()
  *                                -> cross-instance race-room registry (which
- *                                   instance hosts which room; rooms themselves
- *                                   still simulate on their owning instance)
+ *                                   instance hosts which room)
+ *   claimRoom(raceId, info)      -> atomic ownership claim (first writer wins);
+ *                                   losers proxy their clients to the owner
+ *   publish(channel, msg) / subscribe(channel, handler)
+ *                                -> relay transport (Redis pub/sub) used to
+ *                                   proxy inputs/snapshots to the room owner.
+ *                                   Memory backend has no publish (relay off)
  *   runAsLeader(fn, scope)       -> runs fn() iff this instance holds the
  *                                   matcher lock for `scope` (a region);
  *                                   memory backend: always. Per-region locks
  *                                   stop one region's leader starving others.
  *   close()
  *
- * Note: race *rooms* (server/race-server.js) are still per-instance — pin
- * players to the instance that created their room (sticky sessions) or keep
- * a single instance until rooms move to Redis/shared state.
+ * Note: a race *room* simulates on exactly one owner instance (first
+ * claimRoom wins); clients on other instances are proxied via the relay
+ * channels above, so no sticky sessions are needed with Redis.
  */
 'use strict';
 const crypto = require('crypto');
@@ -61,6 +66,12 @@ class MemoryBackend {
   async registerRoom(id, info) { this.rooms.set(id, info); }
   async unregisterRoom(id) { this.rooms.delete(id); }
   async listRooms() { return [...this.rooms.values()]; }
+  async getRoom(id) { return this.rooms.get(id) || null; }
+  async claimRoom(id, info) {
+    if (this.rooms.has(id)) return false;
+    this.rooms.set(id, info);
+    return true;
+  }
   async ping() { return true; }
   async runAsLeader(fn, _scope) { await fn(); return true; }
   async close() { /* nothing to release */ }
@@ -119,6 +130,22 @@ class RedisBackend {
   async getLobby(id) {
     const raw = await this.redis.get(lobbyKey(id));
     return raw ? JSON.parse(raw) : null;
+  }
+  async getRoom(id) {
+    const raw = await this.redis.get(roomKey(id));
+    return raw ? JSON.parse(raw) : null;
+  }
+  async claimRoom(id, info) {
+    const r = await this.redis.set(roomKey(id), JSON.stringify(info), 'EX', ROOM_TTL_S, 'NX');
+    return r === 'OK';
+  }
+  async publish(channel, msg) { await this.redis.publish(channel, JSON.stringify(msg)); }
+  async subscribe(channel, handler) {
+    const sub = this.redis.duplicate();
+    sub.on('error', err => console.error('[queue] redis sub:', err.message));
+    await sub.subscribe(channel);
+    sub.on('message', (_ch, raw) => { try { handler(JSON.parse(raw)); } catch { /* ignore bad packet */ } });
+    return async () => { try { await sub.unsubscribe(channel); sub.disconnect(); } catch { /* noop */ } };
   }
   async registerRoom(id, info) { await this.redis.set(roomKey(id), JSON.stringify(info), 'EX', ROOM_TTL_S); }
   async unregisterRoom(id) { await this.redis.del(roomKey(id)); }

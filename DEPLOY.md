@@ -97,14 +97,16 @@ queue survives via ticket TTLs) but guest profiles and results persist
   players/results (PostgreSQL) and the matchmaking queue/lobbies (Redis,
   leader-elected matcher) — plain API traffic (auth, tickets, profiles,
   results) can load-balance freely
-- Race *rooms* are still per-instance in-memory (`server/race-server.js`),
-  but the client pins its WebSocket to the ticket-issuing instance's race
-  host (`ticket.server.host`, `ws`/`wss` aware) and verified results are
-  persisted to the shared store — so a results POST verifies on any instance
-  (`server/test-store.js` proves A-race → B-verify). Behind a single public
-  domain all instances share that host, so keep sticky sessions at Caddy
-  (or give instances distinct hostnames) until rooms themselves are shared —
-  a single instance comfortably serves the launch audience
+- Race *rooms* simulate on one owner instance (`server/race-server.js`):
+  the first instance to claim the `raceId` in Redis owns it; WebSocket
+  clients landing on any other instance are proxied over Redis pub/sub
+  (inputs → owner, snapshots/broadcasts → client), so with Redis there are
+  **no sticky sessions** — verified results also live in the shared store,
+  so results POSTs verify anywhere (`server/test-store.js` races clients
+  from two instances in one room, and proves A-race → B-verify). Caveat: if
+  the owner instance dies mid-race its rooms die with it (claim TTL 1 h);
+  clients fall back to offline. A single instance comfortably serves the
+  launch audience
 
 ## Regional + autoscaling
 
