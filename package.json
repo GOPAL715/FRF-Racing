@@ -7,7 +7,8 @@
     "start": "node server/server.js",
     "test": "node server/test.js",
     "test:store": "node server/test-store.js",
-    "test:load": "node server/test-load.js"
+    "test:load": "node server/test-load.js",
+    "automation": "node automation/automation.mjs"
   },
   "main": "game.js",
   "keywords": [],

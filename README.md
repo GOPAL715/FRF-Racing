@@ -135,6 +135,21 @@ GET    /api/v1/metrics                                (?format=prometheus for te
 Both backends validate result placements (must be a 1..n permutation with
 positive times) — the server never trusts a client's claimed finish order.
 
+## Automation loop
+
+Development cycles run through `automation/automation.mjs` (roadmap in
+`automation/roadmap.json`): every cycle starts by **syncing first**
+(`fetch` + `pull --ff-only`, then `push` of queued commits), and **stops
+and asks** whenever sync fails or the next item needs your input — nothing
+is force-pushed, rebased or discarded automatically.
+
+```powershell
+npm run automation -- status   # roadmap + git ahead/behind
+npm run automation -- sync     # pull/push gate only
+npm run automation -- next     # sync, then pick the next item (asks first if it needs input)
+npm run automation -- done <id> # run the item's verify commands, mark done on success
+```
+
 ## Status & next steps
 
 Done: playable offline racing **and** real online races (authoritative
