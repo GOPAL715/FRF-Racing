@@ -44,4 +44,21 @@ function verifyToken(token, secret, graceSec = 0) {
   return body;
 }
 
-module.exports = { signToken, verifyToken };
+/** Password hashing for named accounts: scrypt with a per-password salt,
+ *  stored as `scrypt$<saltB64>$<hashB64>`. No external dependencies. */
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(String(password), salt, 32);
+  return 'scrypt$' + salt.toString('base64') + '$' + hash.toString('base64');
+}
+function verifyPassword(password, stored) {
+  try {
+    const [scheme, saltB64, hashB64] = String(stored || '').split('$');
+    if (scheme !== 'scrypt' || !saltB64 || !hashB64) return false;
+    const expected = Buffer.from(hashB64, 'base64');
+    const actual = crypto.scryptSync(String(password), Buffer.from(saltB64, 'base64'), expected.length);
+    return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+  } catch { return false; }
+}
+
+module.exports = { signToken, verifyToken, hashPassword, verifyPassword };

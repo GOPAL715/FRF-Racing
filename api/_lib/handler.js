@@ -14,7 +14,8 @@
  */
 const crypto = require('crypto');
 const { store } = require('./store');
-const { signToken, verifyToken } = require('./auth'); // keep in sync with server/auth.js
+const { signToken, verifyToken, hashPassword, verifyPassword } = require('./auth'); // keep in sync with server/auth.js
+const issueToken = pid => AUTH_SECRET ? signToken(pid, AUTH_SECRET, TOKEN_TTL_SEC) : hex(18);
 const AUTH_SECRET = process.env.AUTH_SECRET || '';
 const TOKEN_TTL_SEC = parseInt(process.env.TOKEN_TTL_SEC, 10) || 3600;
 
@@ -208,6 +209,41 @@ const handleGuest = wrap(async (req, res) => {
   return sendJson(res, 201, { playerId, token, expiresInSec: TOKEN_TTL_SEC, profile });
 });
 
+const handleRegister = wrap(async (req, res) => {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
+  const body = await readBody(req);
+  const email = String(body.email || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8)
+    return sendJson(res, 400, { error: 'valid email and password of at least 8 characters required' });
+  const s = await store();
+  if (await s.getPlayerByEmail(email)) return sendJson(res, 409, { error: 'account already exists — sign in instead' });
+  const playerId = 'p_' + hex(6);
+  const token = issueToken(playerId);
+  const profile = {
+    playerId, email,
+    displayName: (body.displayName || email.split('@')[0] || 'Racer').toString().slice(0, 20),
+    color: body.color || '#ff8c1a',
+    createdAt: new Date().toISOString(),
+  };
+  await s.savePlayer({ ...profile, token, passHash: hashPassword(password), races: 0, wins: 0 });
+  return sendJson(res, 201, { playerId, token, expiresInSec: TOKEN_TTL_SEC, profile });
+});
+
+const handleLogin = wrap(async (req, res) => {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
+  const body = await readBody(req);
+  const email = String(body.email || '').trim().toLowerCase();
+  const s = await store();
+  const player = email ? await s.getPlayerByEmail(email) : null;
+  if (!player || !player.passHash || !verifyPassword(String(body.password || ''), player.passHash))
+    return sendJson(res, 401, { error: 'invalid email or password' });
+  const token = issueToken(player.playerId);
+  await s.rotateToken(player.playerId, token);
+  const profile = { playerId: player.playerId, email: player.email, displayName: player.displayName, color: player.color, createdAt: player.createdAt };
+  return sendJson(res, 200, { playerId: player.playerId, token, expiresInSec: TOKEN_TTL_SEC, profile });
+});
+
 const handleRefresh = wrap(async (req, res) => {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
   const s = await store();
@@ -323,7 +359,7 @@ const handleGetProfile = wrap(async (req, res) => {
   const s = await store();
   const pl = await s.getPlayer(req.query.playerId);
   if (!pl) return sendJson(res, 404, { error: 'player not found' });
-  const { token, ...pub } = pl;
+  const { token, passHash, ...pub } = pl;
   return sendJson(res, 200, pub);
 });
 
@@ -337,7 +373,7 @@ const handlePatchProfile = wrap(async (req, res) => {
   const s = await store();
   const updated = await s.updateProfile(req.query.playerId, fields);
   if (!updated) return sendJson(res, 404, { error: 'player not found' });
-  const { token, ...pub } = updated;
+  const { token, passHash, ...pub } = updated;
   return sendJson(res, 200, pub);
 });
 
@@ -362,6 +398,6 @@ const handleLeaderboard = wrap(async (req, res) => {
 });
 
 module.exports = {
-  handleHealth, handleVersion, handleMetrics, handleGuest, handleRefresh, handleCreateTicket, handleTicketById,
+  handleHealth, handleVersion, handleMetrics, handleGuest, handleRegister, handleLogin, handleRefresh, handleCreateTicket, handleTicketById,
   handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory, handleLeaderboard,
 };

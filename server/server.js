@@ -27,7 +27,7 @@ const crypto = require('crypto');
 const { attachRaceServer } = require('./race-server');
 const { createStoreFromEnv } = require('./store');
 const { createBackendFromEnv } = require('./queue');
-const { signToken, verifyToken } = require('./auth');
+const { signToken, verifyToken, hashPassword, verifyPassword } = require('./auth');
 
 const ROOT = path.join(__dirname, '..');
 const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
@@ -83,6 +83,7 @@ function createServer(opts = {}) {
   // unset -> opaque stored tokens (zero-config dev). See auth.js.
   const authSecret = opts.authSecret ?? process.env.AUTH_SECRET ?? '';
   const tokenTtlSec = opts.tokenTtlSec || parseInt(process.env.TOKEN_TTL_SEC, 10) || 3600;
+  const issueToken = pid => authSecret ? signToken(pid, authSecret, tokenTtlSec) : crypto.randomBytes(18).toString('hex');
   const rateHits = new Map();  // ip -> [ts]
   const guestHits = new Map(); // ip -> [ts] (stricter cap: guest creation is the spam vector)
   function guestRateLimited(req) {
@@ -294,7 +295,7 @@ function createServer(opts = {}) {
           if (guestRateLimited(req)) return sendJson(res, 429, { error: 'too many guest sign-ins — wait a minute and retry' });
           const body = await readBody(req).catch(() => ({}));
           const playerId = 'p_' + crypto.randomBytes(6).toString('hex');
-          const token = authSecret ? signToken(playerId, authSecret, tokenTtlSec) : crypto.randomBytes(18).toString('hex');
+          const token = issueToken(playerId);
           const profile = {
             playerId,
             displayName: (body.displayName || 'Racer').toString().slice(0, 20),
@@ -303,6 +304,41 @@ function createServer(opts = {}) {
           };
           await store.createPlayer({ ...profile, token });
           return sendJson(res, 201, { playerId, token, expiresInSec: tokenTtlSec, profile });
+        }
+
+        // POST /api/v1/auth/register {email, password, displayName?, color?}
+        if (p === '/api/v1/auth/register' && req.method === 'POST') {
+          if (guestRateLimited(req)) return sendJson(res, 429, { error: 'too many sign-ins — wait a minute and retry' });
+          const body = await readBody(req).catch(() => ({}));
+          const email = String(body.email || '').trim().toLowerCase();
+          const password = String(body.password || '');
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8)
+            return sendJson(res, 400, { error: 'valid email and password of at least 8 characters required' });
+          if (await store.getPlayerByEmail(email)) return sendJson(res, 409, { error: 'account already exists — sign in instead' });
+          const playerId = 'p_' + crypto.randomBytes(6).toString('hex');
+          const token = issueToken(playerId);
+          const profile = {
+            playerId, email,
+            displayName: (body.displayName || email.split('@')[0] || 'Racer').toString().slice(0, 20),
+            color: body.color || '#ff8c1a',
+            createdAt: new Date().toISOString(),
+          };
+          await store.createPlayer({ ...profile, token, passHash: hashPassword(password) });
+          return sendJson(res, 201, { playerId, token, expiresInSec: tokenTtlSec, profile });
+        }
+
+        // POST /api/v1/auth/login {email, password} -> fresh token
+        if (p === '/api/v1/auth/login' && req.method === 'POST') {
+          if (guestRateLimited(req)) return sendJson(res, 429, { error: 'too many sign-ins — wait a minute and retry' });
+          const body = await readBody(req).catch(() => ({}));
+          const email = String(body.email || '').trim().toLowerCase();
+          const player = email ? await store.getPlayerByEmail(email) : null;
+          if (!player || !player.passHash || !verifyPassword(String(body.password || ''), player.passHash))
+            return sendJson(res, 401, { error: 'invalid email or password' });
+          const token = issueToken(player.playerId);
+          await store.rotateToken(player.playerId, token);
+          const profile = { playerId: player.playerId, email: player.email, displayName: player.displayName, color: player.color, createdAt: player.createdAt };
+          return sendJson(res, 200, { playerId: player.playerId, token, expiresInSec: tokenTtlSec, profile });
         }
 
         // POST /api/v1/auth/refresh (Authorization: Bearer <current token>)
@@ -431,7 +467,7 @@ function createServer(opts = {}) {
           if (!me) return;
           const pl = await store.getPlayer(profileMatch[1]);
           if (!pl) return sendJson(res, 404, { error: 'player not found' });
-          const { token, ...pub } = pl;
+          const { token, passHash, ...pub } = pl;
           return sendJson(res, 200, pub);
         }
         if (profileMatch && req.method === 'PATCH') {
@@ -443,7 +479,7 @@ function createServer(opts = {}) {
           if (typeof body.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.color)) fields.color = body.color;
           const updated = await store.updateProfile(profileMatch[1], fields);
           if (!updated) return sendJson(res, 404, { error: 'player not found' });
-          const { token, ...pub } = updated;
+          const { token, passHash, ...pub } = updated;
           return sendJson(res, 200, pub);
         }
 

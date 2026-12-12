@@ -48,6 +48,12 @@ const memStore = {
     for (const p of mem.players.values()) if (p.token === token) return p;
     return null;
   },
+  async getPlayerByEmail(email) {
+    if (!email) return null;
+    const needle = String(email).toLowerCase();
+    for (const p of mem.players.values()) if (p.email && p.email.toLowerCase() === needle) return p;
+    return null;
+  },
   async rotateToken(playerId, token) {
     const p = mem.players.get(playerId);
     if (!p) return false;
@@ -102,11 +108,17 @@ const redisStore = {
     await redisCmd('HSET', 'frf:players:index', p.playerId, '1');
     await redisCmd('SET', 'frf:player:' + p.playerId, JSON.stringify(p));
     if (p.token) await redisCmd('SET', 'frf:token:' + p.token, p.playerId);
+    if (p.email) await redisCmd('SET', 'frf:email:' + String(p.email).toLowerCase(), p.playerId);
   },
   async getPlayer(id) { return j(await redisCmd('GET', 'frf:player:' + id)); },
   async getPlayerByToken(token) {
     if (!token) return null;
     const pid = await redisCmd('GET', 'frf:token:' + token);
+    return pid ? j(await redisCmd('GET', 'frf:player:' + pid)) : null;
+  },
+  async getPlayerByEmail(email) {
+    if (!email) return null;
+    const pid = await redisCmd('GET', 'frf:email:' + String(email).toLowerCase());
     return pid ? j(await redisCmd('GET', 'frf:player:' + pid)) : null;
   },
   async rotateToken(playerId, token) {

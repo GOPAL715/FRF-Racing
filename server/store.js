@@ -10,6 +10,7 @@
  *   createPlayer({playerId, displayName, color, token, createdAt})
  *   getPlayer(playerId)          -> player|null  (includes token/races/wins)
  *   getPlayerByToken(token)      -> player|null  (Bearer auth for the API/WS)
+ *   getPlayerByEmail(email)      -> account player|null (login/register)
  *   rotateToken(playerId, token) -> replaces the stored opaque token
  *   updateProfile(playerId, {displayName?, color?}) -> updated player|null
  *   recordRace(record)           -> inserts result; bumps player races/wins if known
@@ -58,6 +59,12 @@ class JsonStore {
     return this.data.players[p.playerId];
   }
   async getPlayer(playerId) { return this.data.players[playerId] || null; }
+  async getPlayerByEmail(email) {
+    if (!email) return null;
+    const needle = String(email).toLowerCase();
+    for (const p of Object.values(this.data.players)) if (p.email && p.email.toLowerCase() === needle) return p;
+    return null;
+  }
   async getPlayerByToken(token) {
     if (!token) return null;
     for (const p of Object.values(this.data.players)) if (p.token === token) return p;
@@ -129,6 +136,9 @@ CREATE TABLE IF NOT EXISTS players (
   wins INT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE players ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS pass_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS players_email_uidx ON players(email);
 CREATE TABLE IF NOT EXISTS races (
   id BIGSERIAL PRIMARY KEY,
   race_id TEXT NOT NULL,
@@ -160,6 +170,7 @@ CREATE TABLE IF NOT EXISTS verified_results (
 function rowToPlayer(r) {
   return {
     playerId: r.player_id, displayName: r.display_name, color: r.color, token: r.token,
+    email: r.email || null, passHash: r.pass_hash || null,
     races: r.races, wins: r.wins,
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
   };
@@ -196,8 +207,8 @@ class PgStore {
     await this.ready;
     const createdAt = p.createdAt || new Date().toISOString();
     await this.pool.query(
-      'INSERT INTO players (player_id, display_name, color, token, races, wins, created_at) VALUES ($1,$2,$3,$4,0,0,$5)',
-      [p.playerId, p.displayName, p.color, p.token, createdAt]);
+      'INSERT INTO players (player_id, display_name, color, token, races, wins, created_at, email, pass_hash) VALUES ($1,$2,$3,$4,0,0,$5,$6,$7)',
+      [p.playerId, p.displayName, p.color, p.token, createdAt, p.email || null, p.passHash || null]);
     return this.getPlayer(p.playerId);
   }
   async getPlayer(playerId) {
@@ -209,6 +220,12 @@ class PgStore {
     await this.ready;
     if (!token) return null;
     const { rows } = await this.pool.query('SELECT * FROM players WHERE token = $1', [token]);
+    return rows.length ? rowToPlayer(rows[0]) : null;
+  }
+  async getPlayerByEmail(email) {
+    await this.ready;
+    if (!email) return null;
+    const { rows } = await this.pool.query('SELECT * FROM players WHERE lower(email) = lower($1)', [email]);
     return rows.length ? rowToPlayer(rows[0]) : null;
   }
   async rotateToken(playerId, token) {
