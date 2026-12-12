@@ -415,6 +415,114 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "gamepad-support",
+      "title": "Gamepad support (Web Gamepad API: sticks/triggers/buttons, offline + online)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "key-rebinding",
+      "title": "Key rebinding in Settings (persisted KEYMAP overrides)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "impact-sparks",
+      "title": "Impact sparks/dust particles on hits and landings (pooled points)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "opponent-arrows",
+      "title": "Off-screen opponent arrows (edge indicators for out-of-view racers)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "xp-levels",
+      "title": "XP + levels: awarded on race finish, stored per player (both backends), shown in profile",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "achievements",
+      "title": "Achievements: server-evaluated milestones stored per player (wins, races, modes, tracks)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "stats-page",
+      "title": "Player stats page: level/XP bar, career totals, per-track bests, achievements grid",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "garage",
+      "title": "Garage: cosmetic car colors/decals (profile fields, level-gated unlocks) + client panel",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "quick-chat",
+      "title": "Quick-chat presets in race (WS relay sanitized to preset list, bot replies offline)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "rematch-vote",
+      "title": "Rematch voting after finish (all-yes restarts the room with the same field)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "party-queue",
+      "title": "Party queue: party codes + member list, leader queues members together (matcher grouping)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "weather-variants",
+      "title": "Weather variants: rain/dusk/night per track (palettes, rain particles, wet grip client+server, headlights)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "track-editor",
+      "title": "Track editor: place control points, preview loop, save/share by code, race offline",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "custom-track-online",
+      "title": "Custom tracks online: validated points via ticket/lobby, server-side sampling, shared-room races",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "drift-king",
+      "title": "Drift King mode: timed drift scoring with chains (server + offline), placements by score",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",
