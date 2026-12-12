@@ -25,6 +25,13 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 const { attachRaceServer } = require('./race-server');
+const { validateTrackPoints } = require('./track');
+function pointsKey(pts) {
+  const s = JSON.stringify(pts || []);
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return 'h' + h;
+}
 const { createStoreFromEnv } = require('./store');
 const { createBackendFromEnv } = require('./queue');
 const { signToken, verifyToken, hashPassword, verifyPassword } = require('./auth');
@@ -106,11 +113,14 @@ function createServer(opts = {}) {
     const lobbyId = 'lobby_' + crypto.randomBytes(4).toString('hex');
     const raceId = 'race_' + crypto.randomBytes(6).toString('hex');
     const laps = Math.max(1, Math.min(5, parseInt(group[0].laps, 10) || 3));
-    const trackId = TRACK_IDS.includes(group[0].trackId) ? group[0].trackId : 'coast';
+    const isCustom = group[0].trackId === 'custom' && validateTrackPoints(group[0].trackPoints) === null;
+    const trackId = isCustom ? 'custom' : (TRACK_IDS.includes(group[0].trackId) ? group[0].trackId : 'coast');
     const players = await Promise.all(group.map(t => store.getPlayer(t.playerId)));
     const racers = buildField(group.map((t, i) => players[i] || { playerId: t.playerId, displayName: 'Racer', color: '#ff8c1a' }), group[0].mode);
     await backend.saveLobby({
       lobbyId, raceId, mode: group[0].mode, region: group[0].region, laps, trackId,
+      trackPoints: isCustom ? group[0].trackPoints.map(p => [Math.round(p[0]), Math.round(p[1])]) : null,
+      trackName: isCustom ? String(group[0].trackName || 'Custom Track').slice(0, 24) : null,
       createdAt: new Date().toISOString(), racers,
     });
     for (const t of group) {
@@ -148,7 +158,7 @@ function createServer(opts = {}) {
         const fresh = (await backend.queuedTickets()).filter(t => t.region === region);
         const groups = new Map();
         for (const t of fresh) {
-          const key = t.mode + '|' + (t.trackId || 'coast') + '|' + (t.code || '');
+          const key = t.mode + '|' + (t.trackId || 'coast') + '|' + (t.code || '') + (t.trackId === 'custom' ? '|' + pointsKey(t.trackPoints) : '');
           if (!groups.has(key)) groups.set(key, []);
           groups.get(key).push(t);
         }
@@ -402,10 +412,13 @@ function createServer(opts = {}) {
           const reqRegion = body.region || 'auto';
           const codeRaw = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
           const code = /^[A-Z0-9]{4,8}$/.test(codeRaw) ? codeRaw : null; // private-room code (optional)
+          const isCustom = body.trackId === 'custom' && validateTrackPoints(body.trackPoints) === null;
           const ticket = {
             ticketId, playerId: body.playerId, status: 'queued', code,
             region: reqRegion === 'auto' ? instanceRegion : reqRegion, mode: body.mode || 'circuit', laps: body.laps ?? null,
-            trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
+            trackId: isCustom ? 'custom' : (TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast'),
+            trackPoints: isCustom ? body.trackPoints.map(p => [Math.round(p[0]), Math.round(p[1])]) : null,
+            trackName: isCustom ? String(body.trackName || 'Custom Track').slice(0, 24) : null,
             wsHost: wsProto + '://' + ((req.headers && req.headers.host) || 'localhost:3000') + '/race',
             createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
           };

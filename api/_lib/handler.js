@@ -121,11 +121,12 @@ async function makeMatch(s, group) {
   const lobbyId = 'lobby_' + hex(4);
   const raceId = 'race_' + hex(6);
   const laps = Math.max(1, Math.min(5, parseInt(group[0].laps, 10) || 3));
-  const trackId = TRACK_IDS.includes(group[0].trackId) ? group[0].trackId : 'coast';
+  const isCustom = group[0].trackId === 'custom' && Array.isArray(group[0].trackPoints);
+  const trackId = isCustom ? 'custom' : (TRACK_IDS.includes(group[0].trackId) ? group[0].trackId : 'coast');
   const playersArr = [];
   for (const t of group) playersArr.push(await s.getPlayer(t.playerId));
   const racers = buildField(playersArr.filter(Boolean));
-  await s.saveLobby({ lobbyId, raceId, mode: group[0].mode, region: group[0].region, laps, trackId, createdAt: new Date().toISOString(), racers });
+  await s.saveLobby({ lobbyId, raceId, mode: group[0].mode, region: group[0].region, laps, trackId, trackPoints: isCustom ? group[0].trackPoints : null, trackName: isCustom ? String(group[0].trackName || 'Custom Track').slice(0, 24) : null, createdAt: new Date().toISOString(), racers });
   for (const t of group) {
     t.status = 'matched'; t.lobbyId = lobbyId; t.raceId = raceId; t.laps = laps; t.trackId = trackId;
     t.server = { host: 'wss://' + (t.host || 'localhost') + '/race', region: t.region, tickRate: 30, protocol: 'websocket (external race server)' };
@@ -278,11 +279,17 @@ const handleCreateTicket = wrap(async (req, res) => {
   const player = body.playerId ? await s.getPlayer(body.playerId) : null;
   if (!player) return sendJson(res, 401, { error: 'unknown playerId — sign in via POST /api/v1/auth/guest first' });
   const codeRaw = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+  const customPts = Array.isArray(body.trackPoints) && body.trackPoints.length >= 4 && body.trackPoints.length <= 24 &&
+    body.trackPoints.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && Math.abs(p[0]) <= 170 && Math.abs(p[1]) <= 170)
+    ? body.trackPoints.map(p => [Math.round(p[0]), Math.round(p[1])]) : null;
+  const isCustom = body.trackId === 'custom' && !!customPts;
   const ticket = {
     ticketId: 't_' + hex(6), playerId: body.playerId, status: 'queued',
     code: /^[A-Z0-9]{4,8}$/.test(codeRaw) ? codeRaw : null,
     region: body.region || 'auto', mode: body.mode || 'circuit', laps: body.laps ?? null,
-    trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
+    trackId: isCustom ? 'custom' : (TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast'),
+    trackPoints: isCustom ? customPts : null,
+    trackName: isCustom ? String(body.trackName || 'Custom Track').slice(0, 24) : null,
     host: req.headers.host || 'localhost',
     createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
   };

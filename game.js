@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'customTrackOpt'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -117,8 +117,17 @@ function initThree() {
 }
 
 /* ============================== Track ============================== */
+/* Loaded custom track (from the editor or adopted from an online lobby) —
+   identical declaration to the editor branch so the two merge cleanly. */
+let customTrackDef = null; // loaded custom track ({id:'custom', name, palette, points})
+try { customTrackDef = JSON.parse(localStorage.getItem('frf_custom_loaded') || 'null'); } catch (e) { customTrackDef = null; }
+function getTrackDef(id) {
+  if (id === 'custom' && customTrackDef) return customTrackDef;
+  return TRACK_DEFS.find(t => t.id === id);
+}
+
 function buildTrack() {
-  const def = TRACK_DEFS.find(t => t.id === state.trackId) || TRACK_DEFS[0];
+  const def = getTrackDef(state.trackId) || TRACK_DEFS[0];
   trackGroup = new THREE.Group();
   pickups = []; obstacles = []; checkpointGates = []; rampS = []; clouds = [];
   const pts = def.points.map(p => V(p[0], 0, p[1]));
@@ -214,7 +223,7 @@ function disposeGroup(grp) {
 }
 
 function switchTrack(id) {
-  if (!TRACK_DEFS.some(t => t.id === id)) id = 'coast';
+  if (!getTrackDef(id)) id = 'coast';
   if (id === state.trackId && trackGroup) return;
   state.trackId = id;
   if (trackGroup) { scene.remove(trackGroup); disposeGroup(trackGroup); trackGroup = null; }
@@ -1614,7 +1623,7 @@ async function findRaceOnline() {
     setStatus('Searching for a race in region "' + $('regionSelect').value + '"…');
     const ticket = await apiFetch('/api/v1/matchmaking/tickets', {
       method: 'POST',
-      body: JSON.stringify({ playerId, region: $('regionSelect').value, mode: state.mode, laps: getLaps(), trackId: state.trackId, displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'), ...(state._roomCode ? { code: state._roomCode } : {}) }),
+      body: JSON.stringify({ playerId, region: $('regionSelect').value, mode: state.mode, laps: getLaps(), trackId: state.trackId, displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'), ...(state._roomCode ? { code: state._roomCode } : {}), ...(state.trackId === 'custom' && customTrackDef ? { trackPoints: customTrackDef.points, trackName: customTrackDef.name } : {}) }),
     });
     let matched = null;
     for (let i = 0; i < 44 && !matched; i++) {
@@ -1627,9 +1636,15 @@ async function findRaceOnline() {
     state.session = {
       playerId, raceId: matched.raceId, lobbyId: matched.lobbyId,
       laps: matched.laps || null, trackId: matched.trackId || lobby.trackId || null,
+      trackPoints: lobby.trackPoints || null,
       tickRate: (matched.server && matched.server.tickRate) || 30,
       wsUrl: (matched.server && matched.server.host) || null, // race host from our ticket — pin the socket to that instance
     };
+    if (state.session.trackId === 'custom' && lobby.trackPoints) {
+      // Adopt the room's custom geometry locally so switchTrack can build it.
+      customTrackDef = { id: 'custom', name: lobby.trackName || 'Custom Track', palette: { ...TRACK_DEFS[0].palette }, points: lobby.trackPoints };
+      if (el.customTrackOpt) { el.customTrackOpt.hidden = false; el.customTrackOpt.textContent = '🛠 ' + customTrackDef.name; }
+    }
     currentDefs = lobby.racers.map(r => ({
       name: r.displayName, color: parseInt(r.color.replace('#', ''), 16),
       isPlayer: r.playerId === playerId, skill: r.skill || 27, lane: r.lane, phase: Math.random() * 6,
@@ -1883,6 +1898,7 @@ function sendJoin(inst) {
     type: 'join', raceId: state.session.raceId, playerId: state.session.playerId, token: localStorage.getItem('frf_token') || '', spectate: !!state._spectator, code: state._roomCode || undefined,
     name: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'),
     mode: state.mode, laps: getLaps(), trackId: state.trackId, slot: state.session.slot ?? 0,
+    trackPoints: state.session.trackPoints || undefined,
   }));
 }
 
@@ -2191,6 +2207,7 @@ function wireMenu() {
     });
   });
   $('trackSelect').addEventListener('change', ev => switchTrack(ev.target.value));
+  if (customTrackDef && el.customTrackOpt) { el.customTrackOpt.hidden = false; el.customTrackOpt.textContent = '🛠 ' + (customTrackDef.name || 'My track'); }
   $('nameInput').addEventListener('input', ev => {
     state.playerName = ev.target.value.trim() || 'You';
     currentDefs = defaultDefs(); renderLobby(currentDefs);

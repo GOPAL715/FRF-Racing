@@ -31,8 +31,26 @@ function cubic(p0, p1, p2, p3, tension, t) {
   return c0 + c1 * t + c2 * t * t + c3 * t * t * t;
 }
 
-function createTrack(trackId) {
-  const def = TRACK_DEFS.find(t => t.id === trackId) || TRACK_DEFS[0];
+/** Validate user-supplied custom-track control points (mirrors the client
+ *  editor rules). Returns an error string, or null when valid. */
+function validateTrackPoints(pts) {
+  if (!Array.isArray(pts) || pts.length < 4) return 'at least 4 points';
+  if (pts.length > 24) return 'at most 24 points';
+  for (const p of pts) {
+    if (!Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite) || Math.abs(p[0]) > 170 || Math.abs(p[1]) > 170) return 'point out of bounds';
+  }
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 8) return 'points too close (min 8m)';
+  }
+  return null;
+}
+
+function createTrack(trackId, customPoints) {
+  const useCustom = trackId === 'custom' && validateTrackPoints(customPoints) === null;
+  const def = useCustom
+    ? { id: 'custom', name: 'Custom Track', points: customPoints.map(p => [p[0], p[1]]) }
+    : (TRACK_DEFS.find(t => t.id === trackId) || TRACK_DEFS[0]);
   const pts = def.points.map(([x, z]) => ({ x, z }));
   const L = pts.length;
 
@@ -129,4 +147,4 @@ function createTrack(trackId) {
   };
 }
 
-module.exports = { createTrack, TRACK_POINTS, TRACK_DEFS };
+module.exports = { createTrack, TRACK_POINTS, TRACK_DEFS, validateTrackPoints };
