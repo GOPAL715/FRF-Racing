@@ -376,10 +376,11 @@
     {
       "id": "vercel-tests",
       "title": "Committed Vercel handler tests (mock req/res, opaque + JWT modes) wired into CI",
-      "status": "todo",
+      "status": "done",
       "verify": [
-        "node server/test-vercel.mjs"
-      ]
+        "node server/test-vercel.js"
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "spectator-target",

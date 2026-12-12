@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+/** Vercel serverless handler tests (mock req/res, in-memory store fallback).
+ *  Runs opaque-token mode in-process, then re-runs this file as a child with
+ *  AUTH_SECRET set to cover JWT mode (the handler reads env at load time,
+ *  so JWT mode needs a fresh process). Wired into CI (.github/workflows/ci.yml).
+ *  Run: node server/test-vercel.mjs
+ */
+'use strict';
+const { spawnSync } = require('child_process');
+
+function mockRes() {
+  return { code: null, body: null, writeHead(c) { this.code = c; }, end(b) { this.body = b ? JSON.parse(b) : null; } };
+}
+
+async function main() {
+  const h = require('../api/_lib/handler');
+  const jwtMode = !!process.env.AUTH_SECRET;
+  const assert = (c, m) => { if (!c) throw new Error('ASSERT FAILED: ' + m); console.log('  ok:', m); };
+  const call = async (fn, req) => { const res = mockRes(); await fn(req, res); return res; };
+  const auth = t => ({ authorization: 'Bearer ' + t });
+
+  console.log(jwtMode ? 'Vercel handler test (JWT mode)' : 'Vercel handler test (opaque mode)');
+  const g = await call(h.handleGuest, { method: 'POST', headers: {}, body: { displayName: 'Vercel', color: '#ffffff' } });
+  assert(g.code === 201 && g.body.token, 'guest issued');
+  const pid = g.body.playerId, tok = g.body.token;
+  if (jwtMode) assert(tok.split('.').length === 3, 'JWT token issued (3-part signed token)');
+
+  const prof = await call(h.handleGetProfile, { method: 'GET', headers: auth(tok), query: { playerId: pid } });
+  assert(prof.code === 200, 'profile with token 200');
+  const profNo = await call(h.handleGetProfile, { method: 'GET', headers: {}, query: { playerId: pid } });
+  assert(profNo.code === 401, 'profile without token 401');
+
+  const tick = await call(h.handleCreateTicket, { method: 'POST', headers: auth(tok), body: { playerId: pid, mode: 'circuit' } });
+  assert(tick.code === 201 && tick.body.ticketId, 'ticket with token created');
+  const tickNo = await call(h.handleCreateTicket, { method: 'POST', headers: {}, body: { playerId: pid, mode: 'circuit' } });
+  assert(tickNo.code === 401, 'ticket without token rejected (401)');
+
+  let refreshToken = tok;
+  if (jwtMode) {
+    const { signToken } = require('../api/_lib/auth');
+    const expired = signToken(pid, process.env.AUTH_SECRET, -60);
+    const profExp = await call(h.handleGetProfile, { method: 'GET', headers: auth(expired), query: { playerId: pid } });
+    assert(profExp.code === 401, 'expired JWT profile 401');
+    const rr = await call(h.handleRefresh, { method: 'POST', headers: auth(expired) });
+    assert(rr.code === 200 && rr.body.token.split('.').length === 3, 'expired JWT refreshed within grace');
+    refreshToken = rr.body.token;
+  } else {
+    const rr = await call(h.handleRefresh, { method: 'POST', headers: auth(tok) });
+    assert(rr.code === 200 && rr.body.token !== tok, 'opaque refresh rotates');
+    const old = await call(h.handleGetProfile, { method: 'GET', headers: auth(tok), query: { playerId: pid } });
+    assert(old.code === 401, 'pre-rotation token 401');
+    refreshToken = rr.body.token;
+  }
+  const prof2 = await call(h.handleGetProfile, { method: 'GET', headers: auth(refreshToken), query: { playerId: pid } });
+  assert(prof2.code === 200, 'profile with refreshed token 200');
+}
+
+main().then(() => {
+  if (!process.env.__VJWT_CHILD) {
+    console.log('— JWT child run —');
+    const r = spawnSync(process.execPath, [__filename], {
+      stdio: 'inherit',
+      env: { ...process.env, AUTH_SECRET: 'vercel-test-secret', __VJWT_CHILD: '1' },
+    });
+    if (r.status !== 0) { console.error('JWT child failed'); process.exit(1); }
+  }
+  console.log('\nVERCEL HANDLER TESTS PASSED');
+  process.exit(0);
+}).catch(err => { console.error('\nVERCEL TEST FAILED:', err.message); process.exit(1); });
