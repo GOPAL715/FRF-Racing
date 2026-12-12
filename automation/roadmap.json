@@ -345,8 +345,9 @@
     {
       "id": "track-atmosphere",
       "title": "Per-track atmosphere palettes (sky/fog/light per circuit)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "sfx-pack",
