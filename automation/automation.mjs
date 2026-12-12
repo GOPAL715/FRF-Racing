@@ -40,7 +40,8 @@ function git(args, timeoutMs = 30000) {
     return { ok: true, out: String(out).trim() };
   } catch (e) {
     const out = ((e.stdout || '') + (e.stderr || '')).toString().trim();
-    return { ok: false, out: out || e.message };
+    const hint = e.code === 'ETIMEDOUT' ? ' (timed out — likely awaiting a credential prompt; check the credential/store)' : '';
+    return { ok: false, out: (out || e.message) + hint };
   }
 }
 
