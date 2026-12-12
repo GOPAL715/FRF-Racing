@@ -1,7 +1,10 @@
 {
   "version": 1,
   "updatedAt": "2026-12-12",
-  "answers": {},
+  "answers": {
+    "unity-scene": "Deferred by user: keep Unity scripts docs/parity-only until an editor is installed; revisit later.",
+    "legal-contacts": "Deferred by user: domain TBD; proceed with other roadmap items meanwhile."
+  },
   "items": [
     {
       "id": "latency-hardening",

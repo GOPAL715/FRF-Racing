@@ -12,6 +12,7 @@
  *                                           (asks its needsInput question before starting)
  *   node automation/automation.mjs done <id>  run the item's verify commands;
  *                                           on success mark it done in roadmap.json
+ *   node automation/automation.mjs answer <id> <text...>  record a needsInput answer
  *
  * Failure policy: if pull/push fails (e.g. expired GitHub credential), the
  * script STOPS and asks before doing anything else. In a non-interactive
@@ -178,9 +179,20 @@ async function done(id) {
   console.log(`\n${item.id} marked done. Commit roadmap.json together with the change.`);
 }
 
+function answer(id, text) {
+  if (!id || !text) { console.error('usage: node automation/automation.mjs answer <id> <answer text...>'); process.exit(1); }
+  const r = loadRoadmap();
+  const item = r.items.find(i => i.id === id);
+  if (!item) { console.error('unknown item: ' + id); process.exit(1); }
+  r.answers[id] = text;
+  saveRoadmap(r);
+  console.log(`recorded answer for ${id}: ${text}`);
+}
+
 const cmd = process.argv[2] || 'status';
 if (cmd === 'status') showStatus(loadRoadmap());
 else if (cmd === 'sync') await sync();
 else if (cmd === 'next') await next();
 else if (cmd === 'done') await done(process.argv[3]);
-else { console.error('usage: node automation/automation.mjs <status|sync|next|done <id>>'); process.exit(1); }
+else if (cmd === 'answer') answer(process.argv[3], process.argv.slice(4).join(' ').trim());
+else { console.error('usage: node automation/automation.mjs <status|sync|next|done <id>|answer <id> <text>>'); process.exit(1); }
