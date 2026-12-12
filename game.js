@@ -1682,7 +1682,7 @@ function applySnapshot(snap) {
       scene.add(grp);
       grp.position.set(r.x, r.y || 0, r.z);
       grp.rotation.y = r.yaw;
-      ent = { grp, wheels: wheelPivots, tx: r.x, ty: r.y || 0, tz: r.z, tyaw: r.yaw, vx: 0, vz: 0, snapAt: 0, age0: 0 };
+      ent = { grp, wheels: wheelPivots, tx: r.x, ty: r.y || 0, tz: r.z, tyaw: r.yaw, vx: 0, vz: 0, snapAt: 0, age0: 0, hist: [] };
       remoteCars.set(r.id, ent);
     }
     // Store the authoritative target; updateRemoteVisuals() chases it with
@@ -1693,6 +1693,8 @@ function applySnapshot(snap) {
     ent.vz = Number.isFinite(r.vz) ? r.vz : Math.cos(r.yaw) * (r.speedF || 0);
     ent.snapAt = performance.now();
     ent.age0 = clamp((state.raceTime || 0) - (snap.simTime || 0), 0, 1);
+    ent.hist.push({ t: ent.snapAt, x: r.x, y: r.y || 0, z: r.z, yaw: r.yaw });
+    if (ent.hist.length > 12) ent.hist.shift();
     const spin = (r.speedF || 0) * (1 / 30) / 0.4;
     for (const w of ent.wheels) w.wheel.rotation.x += spin;
   }
@@ -1705,16 +1707,33 @@ function applySnapshot(snap) {
   }
 }
 
+const INTERP_DELAY_MS = 100; // render remotes this far behind the newest snapshot
 function updateRemoteVisuals(dt) {
   if (!remoteCars.size) return;
-  const k = 1 - Math.exp(-16 * dt); // ~60 ms smoothing lag — hides 30 Hz step jitter
   const now = performance.now();
+  const renderT = now - INTERP_DELAY_MS;
   for (const ent of remoteCars.values()) {
+    const hist = ent.hist || [];
+    while (hist.length > 2 && hist[1].t <= renderT) hist.shift();
+    // Primary: interpolate between the two snapshots bracketing renderT.
+    // This absorbs bursty arrivals (accumulator catch-up steps, relay jitter)
+    // that pure chasing turns into visible surging.
+    if (hist.length >= 2 && renderT >= hist[0].t) {
+      let i = hist.length - 2;
+      while (i > 0 && hist[i].t > renderT) i--;
+      const a = hist[i], b = hist[i + 1];
+      if (b && b.t - a.t <= 250) {
+        const f = clamp((renderT - a.t) / Math.max(1, b.t - a.t), 0, 1);
+        ent.grp.position.set(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f);
+        ent.grp.rotation.y = a.yaw + wrapDelta(b.yaw - a.yaw, Math.PI * 2) * f;
+        continue;
+      }
+      // >250 ms gap (stall/reconnect): snap to the newest sample below.
+    }
+    // Fallback (stream start / stall): chase the latest snapshot projected
+    // forward by its estimated age (dead reckoning, capped).
+    const k = 1 - Math.exp(-16 * dt);
     const p = ent.grp.position;
-    // Dead reckoning: project the (possibly transit-delayed) snapshot forward
-    // by its estimated age so remote cars track realtime instead of trailing
-    // by the full network/simulated lag. Capped so a wrong estimate or a
-    // sudden stop can't fling a car far past its authoritative position.
     const ageS = Math.min((ent.age0 || 0) + (now - (ent.snapAt || now)) / 1000, 0.5);
     p.x += (ent.tx + (ent.vx || 0) * ageS - p.x) * k;
     p.y += (ent.ty - p.y) * k;
@@ -1903,7 +1922,7 @@ try {
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
       state: state.raceState, trackLen,
-      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
+      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
       perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },

@@ -103,6 +103,13 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "snapshot-interpolation",
+      "title": "Remote-car snapshot interpolation buffer (100ms render delay, chase fallback)",
+      "status": "done",
+      "notes": "Timestamped per-remote history (cap 12) rendered INTERP_DELAY_MS behind newest; bracketing interpolation with yaw wrap; >250ms gaps and stream start fall back to dead-reckoning chase. Verify via browser smoke (remoteHist grows, zero errors).",
+      "doneAt": "2026-12-12"
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",
