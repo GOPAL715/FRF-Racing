@@ -120,7 +120,10 @@ queue survives via ticket TTLs) but guest profiles and results persist
   from two instances in one room, and proves A-race → B-verify). Caddy
   active-health-checks `/api/v1/ready` (10 s interval; 3 fails → dropped),
   so draining/scaled instances rotate cleanly — scale with
-  `docker compose up -d --scale api=N` (Docker DNS round-robins `api`).
+  `docker compose up -d --scale api=N` (see `docker-compose.scale.yml`;
+  Docker DNS round-robins `api`, Caddy re-resolves periodically so short
+  windows may skew to one instance — verified with a live 2-instance boot
+  behind Caddy: both healthy, TLS and `/api/v1/health` serving).
   Owner leases are short-TTL and refreshed while alive (90 s); if the owner dies
   mid-race, proxies detect relay silence within ~6 s and disconnect (the
   client's normal reconnect/offline fallback takes over), and the next join
