@@ -96,6 +96,13 @@
       "needsInput": "What launch domain and contact emails should the legal pages use (e.g. privacy@YOUR-DOMAIN, support@YOUR-DOMAIN)?"
     },
     {
+      "id": "ghost-replay",
+      "title": "Time Trial ghost replay (record best run, race its translucent ghost)",
+      "status": "done",
+      "notes": "Recording saved on-device only when a new best is set; playback interpolated by raceTime. Verify via browser smoke with a seeded ghost.",
+      "doneAt": "2026-12-12"
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",

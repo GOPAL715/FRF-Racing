@@ -662,6 +662,8 @@ function startRace() {
     ws = null; state.online = false; pendingOnlineRace = false;
     clearRemoteCars(); lastSnapshot = null; serverId = null;
     setLocalAIVisible(false);
+    ttRecording = []; ttRecordTimer = 0;
+    loadGhost();
   } else if (state.online && pendingOnlineRace) {
     pendingOnlineRace = false;
     setLocalAIVisible(false); clearRemoteCars(); // field comes from the race server now
@@ -712,6 +714,7 @@ function quitToMenu() {
   if (ws) { state.online = false; try { ws.close(); } catch (e) {} ws = null; }
   // intentionalClose stays true until the next connectRaceWS() — the close event is async
   clearRemoteCars(); lastSnapshot = null; serverId = null;
+  removeGhost();
   state.raceState = 'menu';
   el.hud.classList.add('hidden'); el.pauseMenu.classList.add('hidden'); el.results.classList.add('hidden');
   el.boostFx.classList.remove('on'); hudCache.vignette = false;
@@ -976,6 +979,61 @@ function updateAI(dt) {
   }
 }
 
+/* Time Trial ghost: best-run recording (sampled every 0.2 s, saved on-device
+   when a new best is set) replayed as a translucent car interpolated by
+   raceTime. Cloned materials only — shared car geometries are never disposed. */
+let ghost = null, ttRecording = [], ttRecordTimer = 0;
+function loadGhost() {
+  removeGhost();
+  let samples = null;
+  try { samples = JSON.parse(localStorage.getItem('frf_ghost_' + state.trackId + '_' + getLaps()) || 'null'); } catch (e) {}
+  if (!samples || samples.length < 2) return;
+  const built = makeCarMesh({ name: 'GHOST', color: 0x9fd8ff });
+  built.grp.traverse(o => {
+    if (o.isSprite) { o.visible = false; return; }
+    if (o.isMesh) {
+      o.material = o.material.clone();
+      o.material.transparent = true; o.material.opacity = 0.35; o.material.depthWrite = false;
+      o.material.userData.ghostClone = true;
+      o.castShadow = false;
+    }
+  });
+  built.grp.visible = false;
+  scene.add(built.grp);
+  ghost = { grp: built.grp, wheels: built.wheelPivots, samples, idx: 0 };
+}
+function removeGhost() {
+  if (!ghost) return;
+  scene.remove(ghost.grp);
+  ghost.grp.traverse(o => {
+    if (o.isSprite) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+    else if (o.isMesh && o.material && o.material.userData && o.material.userData.ghostClone) o.material.dispose();
+  });
+  ghost = null;
+}
+function updateGhost() {
+  if (!ghost) return;
+  const t = state.raceTime, s = ghost.samples;
+  if (state.raceState !== 'racing' || t > s[s.length - 1].t) { ghost.grp.visible = false; return; }
+  while (ghost.idx < s.length - 2 && s[ghost.idx + 1].t <= t) ghost.idx++;
+  const a = s[ghost.idx], b = s[Math.min(ghost.idx + 1, s.length - 1)];
+  const span = Math.max(0.001, b.t - a.t);
+  const f = clamp((t - a.t) / span, 0, 1);
+  ghost.grp.position.set(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f);
+  ghost.grp.rotation.y = a.yaw + wrapDelta(b.yaw - a.yaw, Math.PI * 2) * f;
+  ghost.grp.visible = true;
+  const spin = Math.hypot(b.x - a.x, b.z - a.z) * f / 0.4 * 0.06;
+  for (const w of ghost.wheels) w.wheel.rotation.x += spin;
+}
+function recordTimeTrial(dt) {
+  ttRecordTimer += dt;
+  if (ttRecordTimer < 0.2 || !player) return;
+  ttRecordTimer = 0;
+  if (ttRecording.length < 4000) {
+    ttRecording.push({ t: state.raceTime, x: player.mesh.position.x, y: player.mesh.position.y, z: player.mesh.position.z, yaw: player.yaw });
+  }
+}
+
 function updatePickups(dt) {
   const t = performance.now() * 0.001;
   for (const p of pickups) {
@@ -1168,6 +1226,7 @@ function onPlayerFinish() {
     const prev = parseFloat(localStorage.getItem(key) || '0');
     if (!prev || t < prev) {
       try { localStorage.setItem(key, String(t)); } catch (e) {}
+      try { localStorage.setItem('frf_ghost_' + state.trackId + '_' + getLaps(), JSON.stringify(ttRecording)); } catch (e) { /* quota — best time still saved */ }
       showBanner('🏆 NEW BEST TIME!', 1600);
     }
   }
@@ -1801,6 +1860,7 @@ function animate() {
     // After player finishes, let the rest of the field keep rolling behind results.
     // Online, the field is simulated by the server — only send inputs + predict.
     if (!state.online) { if (state.mode !== 'timetrial') updateAI(dt); updateStandings(); }
+    if (state.mode === 'timetrial' && state.raceState === 'racing') { recordTimeTrial(dt); updateGhost(); }
     if (state.online && (inputDirty || ++frameCount % 3 === 0)) { sendInputs(); inputDirty = false; }
     updatePickups(dt);
   } else if (state.raceState === 'menu') {
@@ -1843,7 +1903,7 @@ try {
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
       state: state.raceState, trackLen,
-      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, raceId: state.session ? state.session.raceId : null, ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
+      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
       perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },
