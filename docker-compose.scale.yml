@@ -1,0 +1,11 @@
+# FRF Race — horizontal scale-out override (multiple API/race instances).
+# Usage (with the prod stack):
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.scale.yml up -d --scale api=2 --build
+# Caddy round-robins across instances (Docker DNS) and health-checks
+# /api/v1/ready; matchmaking/rooms/results are shared via Redis/PostgreSQL
+# and live rooms relay across instances, so no sticky sessions are needed.
+# All instances MUST share the same AUTH_SECRET (and DATABASE_URL/REDIS_URL,
+# which the base file already wires to the compose services).
+services:
+  api:
+    ports: !override []
