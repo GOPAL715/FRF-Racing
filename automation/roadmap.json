@@ -138,6 +138,13 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "graceful-room-drain",
+      "title": "Graceful room drain on SIGTERM (reject new joins, let live rooms finish briefly)",
+      "status": "done",
+      "notes": "Race server setDraining() rejects new rooms/claims while existing rooms keep simulating; main-entry shutdown waits up to 10s for rooms to empty before closing stores. Verify in Docker: docker stop mid-race, existing client keeps receiving states, new joins refused, exit 0.",
+      "doneAt": "2026-12-12"
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",

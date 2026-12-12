@@ -479,6 +479,7 @@ function attachRaceServer(httpServer, opts = {}) {
      the owner via `frf:relay:<raceId>:in`, and every server message for a
      proxied connId comes back via `frf:relay:<raceId>:state`. */
   const relay = opts.relay || null;
+  let draining = false; // set on SIGTERM drain: no NEW rooms/claims, live rooms keep simulating
   const relayUnsubs = new Map(); // raceId -> unsubscribe (owner input subs)
   const proxyState = new Map();  // conn -> {raceId, playerId, connId, unsub, retry, watchdog, lastSeen, sawActive}
   const claimTokens = new Map(); // raceId -> ownership lease token (owned rooms)
@@ -614,6 +615,7 @@ function attachRaceServer(httpServer, opts = {}) {
         }
         const raceId = String(msg.raceId || 'room-' + crypto.randomBytes(3).toString('hex'));
         room = rooms.get(raceId);
+        if (!room && draining) { conn.send({ type: 'error', error: 'server draining' }); conn.close(); return; }
         if (!room && rooms.size >= maxRooms) { conn.send({ type: 'error', error: 'server full' }); conn.close(); return; }
         if (!room && relay) {
           // Not ours: claim ownership (short lease, refreshed while alive),
@@ -751,6 +753,8 @@ function attachRaceServer(httpServer, opts = {}) {
     rooms, track,
     get tickMsEma() { return tickMsEma; },
     get snapshotEvery() { return snapshotEvery; },
+    setDraining(v) { draining = !!v; },
+    get draining() { return draining; },
     getRoomResults: raceId => resultsStore.get(raceId) || null,
     recordResults,
     close: () => {

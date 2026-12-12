@@ -149,8 +149,10 @@ Set per instance: `RACE_REGION=eu|us|asia` and optionally
   where races live.
 - **Scale out** when `ticketsQueued > 0` persists (~10 s) or any instance's
   `utilization` (humans/capacity) stays > ~0.7. **Scale in** by SIGTERM:
-  the process drains (stops accepting, closes tick loop + stores, exits 0);
-  in-flight races end and their clients fall back to offline — drain only
+  the process drains — new rooms/joins are refused, HTTP stops accepting,
+  but live rooms keep simulating for up to 10 s before stores close and the
+  process exits 0 (verified in Docker mid-race); races still running after
+  the window end and their clients fall back to offline — prefer draining
   instances whose `registeredRooms`/`raceRooms` are 0 (or accept the cut).
   With Redis the matchmaking queue survives instance churn (ticket TTLs).
   Built-in pressure relief: when tick batches exceed ~20 ms EWMA the server

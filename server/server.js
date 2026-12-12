@@ -566,20 +566,26 @@ if (require.main === module) {
     console.log('FRF Race API + game on http://localhost:' + port + ' (instance ' + srv.instanceId + ', region ' + (process.env.RACE_REGION || 'auto') + ')');
     console.log('  API: POST /api/v1/auth/guest · /api/v1/matchmaking/tickets · GET /api/v1/lobbies/{id} · POST /api/v1/races/{id}/results');
   });
-  // Graceful drain for autoscaling/rolling deploys: stop accepting, close the
-  // race tick loop + stores, then exit. In-flight races are lost by design
-  // (clients fall back to offline), but no half-written records.
+  // Graceful drain for autoscaling/rolling deploys: refuse NEW rooms/joins,
+  // stop accepting HTTP, but keep simulating live rooms for up to 10 s so
+  // near-finish races complete and results land; then close tick loop +
+  // stores and exit 0. (srv.close() callback isn't awaited — live WebSocket
+  // rooms legitimately keep the HTTP server "open" until they end.)
   let shuttingDown = false;
   const shutdown = sig => {
     if (shuttingDown) return; shuttingDown = true;
     console.log('[server] ' + sig + ' — draining (' + srv.instanceId + ')...');
-    const force = setTimeout(() => { console.error('[server] drain timeout, forcing exit'); process.exit(1); }, 5000);
-    srv.close(async () => {
+    const force = setTimeout(() => { console.error('[server] drain timeout, forcing exit'); process.exit(1); }, 15000);
+    srv.raceServer.setDraining(true);
+    srv.close();
+    (async () => {
+      const deadline = Date.now() + 10000;
+      while (Date.now() < deadline && srv.raceServer.rooms.size > 0) await new Promise(r => setTimeout(r, 250));
       try { await srv.raceServer.close(); await srv.closeStores(); } catch { /* noop */ }
       clearTimeout(force);
       console.log('[server] drained, goodbye');
       process.exit(0);
-    });
+    })();
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
