@@ -81,7 +81,7 @@ const memStore = {
     mem.history.get(pid).unshift(rec);
   },
   async getHistory(pid) { return mem.history.get(pid) || []; },
-  async getLeaderboard(trackId, limit = 10) {
+  async getLeaderboard(trackId, limit = 10, offset = 0) {
     const best = new Map();
     for (const r of mem.races) {
       if (r.trackId !== trackId || !r.playerId || !(r.durationMs > 0)) continue;
@@ -92,7 +92,7 @@ const memStore = {
         timeMs: r.durationMs, raceId: r.raceId, finishedAt: r.finishedAt,
       });
     }
-    return [...best.values()].sort((a, b) => a.timeMs - b.timeMs).slice(0, limit);
+    return [...best.values()].sort((a, b) => a.timeMs - b.timeMs).slice(offset, offset + limit);
   },
 };
 function removeFromQueue(id) { const i = mem.queue.indexOf(id); if (i >= 0) mem.queue.splice(i, 1); }
@@ -145,7 +145,7 @@ const redisStore = {
   async raceCount() { return Number(await redisCmd('LLEN', 'frf:races')); },
   async pushHistory(pid, rec) { await redisCmd('LPUSH', 'frf:history:' + pid, JSON.stringify(rec)); },
   async getHistory(pid) { return ((await redisCmd('LRANGE', 'frf:history:' + pid, 0, -1)) || []).map(x => JSON.parse(x)); },
-  async getLeaderboard(trackId, limit = 10) {
+  async getLeaderboard(trackId, limit = 10, offset = 0) {
     const all = ((await redisCmd('LRANGE', 'frf:races', 0, -1)) || []).map(x => JSON.parse(x));
     const best = new Map();
     for (const r of all) {
@@ -156,7 +156,7 @@ const redisStore = {
         timeMs: r.durationMs, raceId: r.raceId, finishedAt: r.finishedAt,
       });
     }
-    const out = [...best.values()].sort((a, b) => a.timeMs - b.timeMs).slice(0, limit);
+    const out = [...best.values()].sort((a, b) => a.timeMs - b.timeMs).slice(offset, offset + limit);
     for (const e of out) { const p = await redisStore.getPlayer(e.playerId); if (p) e.displayName = p.displayName; }
     return out;
   },

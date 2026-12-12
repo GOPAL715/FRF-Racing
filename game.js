@@ -1469,17 +1469,27 @@ async function refreshProfile() {
   } catch (e) { box.classList.add('hidden'); }
 }
 
+let boardPage = 0, boardCount = 0;
+const BOARD_PAGE_SIZE = 5;
 async function showLeaderboard() {
   const box = el.boardBox;
   box.classList.toggle('hidden');
   if (box.classList.contains('hidden')) return;
+  boardPage = 0;
+  await loadBoardPage();
+}
+async function loadBoardPage() {
+  const box = el.boardBox;
   const trackName = (TRACK_DEFS.find(t => t.id === state.trackId) || {}).name || state.trackId;
   try {
-    const lb = await apiFetch('/api/v1/leaderboard?trackId=' + encodeURIComponent(state.trackId) + '&limit=10');
+    const lb = await apiFetch('/api/v1/leaderboard?trackId=' + encodeURIComponent(state.trackId) + '&limit=' + BOARD_PAGE_SIZE + '&offset=' + (boardPage * BOARD_PAGE_SIZE));
     const myId = localStorage.getItem('frf_playerId');
-    box.innerHTML = '<b>🏆 ' + escapeHtml(trackName) + ' — best times</b><br>' + (lb.entries && lb.entries.length
-      ? '<table>' + lb.entries.map((e, i) => '<tr class="' + (e.playerId === myId ? 'lb-me' : '') + '"><td>' + (i + 1) + '.</td><td>' + escapeHtml(e.displayName) + '</td><td>' + fmtTime(e.timeMs / 1000) + '</td></tr>').join('') + '</table>'
-      : 'No timed races on this track yet — be the first!');
+    const entries = lb.entries || [];
+    boardCount = entries.length;
+    box.innerHTML = '<b>🏆 ' + escapeHtml(trackName) + ' — best times</b><br>' + (entries.length
+      ? '<table>' + entries.map((e, i) => '<tr class="' + (e.playerId === myId ? 'lb-me' : '') + '"><td>' + (boardPage * BOARD_PAGE_SIZE + i + 1) + '.</td><td>' + escapeHtml(e.displayName) + '</td><td>' + fmtTime(e.timeMs / 1000) + '</td></tr>').join('') + '</table>'
+      : 'No timed races on this track yet — be the first!')
+      + '<div style="margin-top:6px"><button id="boardPrev" class="link-btn">◀ Prev</button> Page ' + (boardPage + 1) + ' <button id="boardNext" class="link-btn">Next ▶</button></div>';
   } catch (e) {
     box.innerHTML = '<b>🏆 ' + escapeHtml(trackName) + '</b><br>Leaderboard unavailable (API offline).';
   }
@@ -1912,6 +1922,10 @@ function wireMenu() {
   $('helpBtn').addEventListener('click', () => $('helpPanel').classList.toggle('hidden'));
   $('historyBtn').addEventListener('click', showHistory);
   $('boardBtn').addEventListener('click', showLeaderboard);
+  el.boardBox.addEventListener('click', ev => {
+    if (ev.target.id === 'boardPrev' && boardPage > 0) { boardPage--; loadBoardPage().catch(() => {}); }
+    if (ev.target.id === 'boardNext' && boardCount >= BOARD_PAGE_SIZE) { boardPage++; loadBoardPage().catch(() => {}); }
+  });
   $('watchBtn').addEventListener('click', showWatchList);
   el.watchBox.addEventListener('click', ev => {
     const row = ev.target.closest('.watch-row');

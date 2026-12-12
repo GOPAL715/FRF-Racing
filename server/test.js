@@ -75,6 +75,15 @@ async function main() {
     assert(lb.status === 200 && lb.json.entries.length >= 1 && lb.json.entries[0].playerId === pid && lb.json.entries[0].timeMs === 90000, 'leaderboard returns best coast time for the player');
     const lbBad = await call('GET', '/api/v1/leaderboard?trackId=nope');
     assert(lbBad.status === 400, 'leaderboard rejects unknown trackId (400)');
+    const g2nd = await call('POST', '/api/v1/auth/guest', { displayName: 'Second', color: '#2e7bff' });
+    const lbPost2 = await call('POST', '/api/v1/races/' + matched.raceId + '_lb2/results', {
+      playerId: g2nd.json.playerId, placements, playerPosition: 2, durationMs: 95000, mode: 'circuit', laps: 3, trackId: 'coast',
+    }, g2nd.json.token);
+    assert(lbPost2.status === 201, 'second leaderboard entry recorded');
+    const lbPage0 = await call('GET', '/api/v1/leaderboard?trackId=coast&limit=1&offset=0');
+    assert(lbPage0.json.entries.length === 1 && lbPage0.json.entries[0].playerId === pid && lbPage0.json.entries[0].timeMs === 90000, 'leaderboard page 1 (limit=1) returns fastest entry');
+    const lbPage1 = await call('GET', '/api/v1/leaderboard?trackId=coast&limit=1&offset=1');
+    assert(lbPage1.json.entries.length === 1 && lbPage1.json.entries[0].playerId === g2nd.json.playerId && lbPage1.json.entries[0].timeMs === 95000, 'leaderboard page 2 (offset=1) returns second entry');
 
     const cancel = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid }, tok);
     const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId, undefined, tok);
