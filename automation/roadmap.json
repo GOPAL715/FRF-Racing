@@ -399,8 +399,9 @@
     {
       "id": "dotnet-parity",
       "title": "Dotnet skeleton parity: leaderboard/version/PATCH endpoints (code-only; SDK absent here)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "release-1.1",

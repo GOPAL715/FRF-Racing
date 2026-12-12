@@ -5,6 +5,9 @@
 // Production swap-ins: PostgreSQL (profiles/results), Redis (queues/lobbies),
 // JWT auth instead of the opaque token below, and a hosted dashboard via
 // OpenTelemetry. Keep endpoints stateless so API instances scale horizontally.
+// Parity note: leaderboard/version/PATCH below mirror the Node server's
+// shapes; Bearer-token enforcement (Node requirePlayer) is not yet mirrored
+// here — this skeleton intentionally stays auth-lite like the original.
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 
@@ -17,6 +20,7 @@ var players = new ConcurrentDictionary<string<Player>>();
 var tickets = new ConcurrentDictionary<string<Ticket>>();
 var lobbies = new ConcurrentDictionary<string<Lobby>>();
 var history = new ConcurrentDictionary<string, List<RaceRecord>>();
+var races = new System.Collections.Concurrent.ConcurrentBag<RaceRecord>();
 const int RaceSize = 8, TickRate = 30; // dedicated race server tick (tune 30-60)
 
 string Hex(int bytes) => Convert.ToHexString(RandomNumberGenerator.GetBytes(bytes)).ToLowerInvariant();
@@ -70,12 +74,13 @@ app.MapGet("/api/v1/lobbies/{id}", (string id) =>
 app.MapPost("/api/v1/races/{raceId}/results", (string raceId, ResultRequest req) =>
 {
     var positions = req.Placements.Select(x => x.Position).OrderBy(x => x).ToList();
-    bool valid = req.Placements.Count >= 1
+    bool valid = req.Placements.Count >= 1 && req.Placements.Count <= 64
         && positions.Select((pos, i) => pos == i + 1).All(x => x)
         && req.Placements.All(x => x.TimeMs > 0);
-    if (!valid) return Results.BadRequest(new { error = "placements must be a 1..n permutation with positive timeMs" });
+    if (!valid) return Results.BadRequest(new { error = "placements must be a 1..n permutation (n<=64) with positive timeMs" });
 
-    var record = new RaceRecord(raceId, req.PlayerId, req.PlayerPosition, req.DurationMs, req.Mode, req.Laps, req.PenaltySeconds, req.StuntScore, req.Placements, DateTime.UtcNow);
+    var record = new RaceRecord(raceId, req.PlayerId, req.PlayerPosition, req.DurationMs, req.Mode, req.Laps, req.PenaltySeconds, req.StuntScore, req.Placements, DateTime.UtcNow, req.TrackId);
+    races.Add(record);
     if (req.PlayerId != null && players.TryGetValue(req.PlayerId, out var pl))
     {
         players[req.PlayerId] = pl with { Races = pl.Races + 1, Wins = pl.Wins + (req.PlayerPosition == 1 ? 1 : 0) };
@@ -91,6 +96,53 @@ app.MapGet("/api/v1/players/{id}/race-history", (string id) =>
     players.ContainsKey(id)
         ? Results.Ok(new { playerId = id, history = history.TryGetValue(id, out var h) ? h : new List<RaceRecord>() })
         : Results.NotFound());
+
+// PATCH /api/v1/players/{playerId}/profile  {displayName?, color?}
+app.MapPatch("/api/v1/players/{id}/profile", (string id, PatchProfileRequest req) =>
+{
+    if (!players.TryGetValue(id, out var pl)) return Results.NotFound();
+    var displayName = !string.IsNullOrWhiteSpace(req.DisplayName) ? req.DisplayName.Trim() : pl.DisplayName;
+    if (displayName.Length > 20) displayName = displayName[..20];
+    var color = !string.IsNullOrEmpty(req.Color) && System.Text.RegularExpressions.Regex.IsMatch(req.Color, "^#[0-9a-fA-F]{6}$") ? req.Color : pl.Color;
+    var updated = pl with { DisplayName = displayName, Color = color };
+    players[id] = updated;
+    return Results.Ok(updated);
+});
+
+// GET /api/v1/leaderboard?trackId=coast&limit=10&offset=0 — best time per player on a track
+app.MapGet("/api/v1/leaderboard", (string? trackId, int? limit, int? offset) =>
+{
+    var track = trackId ?? "coast";
+    if (!new[] { "coast", "canyon", "forest", "harbor" }.Contains(track))
+        return Results.BadRequest(new { error = "unknown trackId" });
+    int lim = Math.Clamp(limit ?? 10, 1, 50);
+    int off = Math.Clamp(offset ?? 0, 0, 100000);
+    var entries = races
+        .Where(r => r.TrackId == track && r.PlayerId != null && r.DurationMs > 0)
+        .GroupBy(r => r.PlayerId!)
+        .Select(g => g.OrderBy(r => r.DurationMs).First())
+        .OrderBy(r => r.DurationMs)
+        .Skip(off).Take(lim)
+        .Select(r => new
+        {
+            playerId = r.PlayerId,
+            displayName = players.TryGetValue(r.PlayerId!, out var p) ? p.DisplayName : "Racer",
+            timeMs = r.DurationMs,
+            raceId = r.RaceId,
+            finishedAt = r.FinishedAt
+        })
+        .ToList();
+    return Results.Ok(new { trackId = track, entries });
+});
+
+// GET /api/v1/version
+app.MapGet("/api/v1/version", () => Results.Ok(new
+{
+    version = "1.0.0", // keep in sync with package.json
+    commit = Environment.GetEnvironmentVariable("GIT_SHA"),
+    runtime = "dotnet",
+    tickRate = TickRate
+}));
 
 app.MapGet("/api/v1/health", () => Results.Ok(new { ok = true, service = "frf-race-api", tickRate = TickRate }));
 app.Run();
@@ -121,5 +173,6 @@ record Lobby(string LobbyId, string RaceId, string Mode, string Region, int Laps
 record GuestRequest(string? DisplayName, string? Color);
 record TicketRequest(string PlayerId, string? Region, string? Mode, int? Laps);
 record Placement(string PlayerName, int Position, long TimeMs);
-record ResultRequest(string? PlayerId, List<Placement> Placements, int? PlayerPosition, long DurationMs, string? Mode, int? Laps, float PenaltySeconds, int StuntScore);
-record RaceRecord(string RaceId, string? PlayerId, int? PlayerPosition, long DurationMs, string? Mode, int? Laps, float PenaltySeconds, int StuntScore, List<Placement> Placements, DateTime FinishedAt);
+record ResultRequest(string? PlayerId, List<Placement> Placements, int? PlayerPosition, long DurationMs, string? Mode, int? Laps, float PenaltySeconds, int StuntScore, string? TrackId);
+record PatchProfileRequest(string? DisplayName, string? Color);
+record RaceRecord(string RaceId, string? PlayerId, int? PlayerPosition, long DurationMs, string? Mode, int? Laps, float PenaltySeconds, int StuntScore, List<Placement> Placements, DateTime FinishedAt, string? TrackId);
