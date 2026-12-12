@@ -78,6 +78,9 @@ Client ──HTTP──▶ API (auth · matchmaking · lobbies · results · pro
    (same on every instance) tokens are signed HS256 JWTs with enforced
    expiry (`TOKEN_TTL_SEC`, default 3600) validated statelessly; unset, they
    are opaque random tokens validated against the store (`server/auth.js`).
+   `POST /api/v1/auth/refresh` (Bearer = current token) rotates opaque tokens
+   (old one dies) or re-issues JWTs within a 10-minute post-expiry grace
+   window; the web client refreshes transparently once on any 401.
 2. Matchmaking ticket with region + mode + track (`POST /api/v1/matchmaking/tickets`, poll GET).
    The queue **gathers real players into one lobby/race** (same mode/region/track):
    3+ match immediately, 2 match after a 2.5 s grace window — **multiplayer races

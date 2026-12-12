@@ -23,8 +23,10 @@ function signToken(playerId, secret, ttlSec = 3600) {
   return header + '.' + payload + '.' + b64url(sig);
 }
 
-/** Returns the payload ({sub, iat, exp}) or null for any invalid/expired token. */
-function verifyToken(token, secret) {
+/** Returns the payload ({sub, iat, exp}) or null for an invalid token, or one
+ *  expired beyond `graceSec` seconds (refresh uses a grace window so a just-
+ *  expired token can still be exchanged for a fresh one). */
+function verifyToken(token, secret, graceSec = 0) {
   if (!token || typeof token !== 'string' || !secret) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
@@ -38,7 +40,7 @@ function verifyToken(token, secret) {
   let body;
   try { body = JSON.parse(fromB64url(payload).toString('utf8')); } catch { return null; }
   if (!body || typeof body.sub !== 'string' || !body.sub) return null;
-  if (typeof body.exp !== 'number' || Math.floor(Date.now() / 1000) >= body.exp) return null; // expired
+  if (typeof body.exp !== 'number' || Math.floor(Date.now() / 1000) >= body.exp + graceSec) return null; // expired (beyond grace)
   return body;
 }
 

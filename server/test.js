@@ -123,6 +123,10 @@ async function main() {
       const expired = signToken(jg.json.playerId, 'test-secret-1', -60);
       const jt3 = await jcall('POST', '/api/v1/matchmaking/tickets', { playerId: jg.json.playerId }, expired);
       assert(jt3.status === 401, 'ticket with expired JWT rejected (401)');
+      const refreshed = await jcall('POST', '/api/v1/auth/refresh', undefined, expired);
+      assert(refreshed.status === 200 && refreshed.json.token.split('.').length === 3, 'expired JWT refreshed within grace window');
+      const jt4 = await jcall('POST', '/api/v1/matchmaking/tickets', { playerId: jg.json.playerId }, refreshed.json.token);
+      assert(jt4.status === 201, 'ticket accepted with refreshed JWT');
       jwtSrv.close();
       await jwtSrv.closeStores();
     }
@@ -271,6 +275,16 @@ async function main() {
     clearInterval(lagTimer);
     assert(lagMoved, 'car progresses with 250 ms-delayed inputs; snapshots carry velocity for dead reckoning');
     laggy.ws.close();
+
+    // --- Token refresh (opaque rotation): old token dies, new token works ---
+    {
+      const rr = await call('POST', '/api/v1/auth/refresh', undefined, tok);
+      assert(rr.status === 200 && rr.json.token && rr.json.token !== tok, 'opaque token refresh rotates credentials');
+      const oldProf = await call('GET', '/api/v1/players/' + pid + '/profile', undefined, tok);
+      assert(oldProf.status === 401, 'pre-rotation token rejected after refresh (401)');
+      const newProf = await call('GET', '/api/v1/players/' + pid + '/profile', undefined, rr.json.token);
+      assert(newProf.status === 200, 'profile readable with rotated token');
+    }
 
     const home = await fetch(base + '/');
     const html = await home.text();

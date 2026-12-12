@@ -1191,14 +1191,30 @@ let currentDefs = null;
 function apiBase() {
   return location.protocol.startsWith('http') ? location.origin : 'http://localhost:3000';
 }
-async function apiFetch(path, opts = {}, timeoutMs = 2500) {
+async function refreshToken() {
+  try {
+    const tok = localStorage.getItem('frf_token');
+    if (!tok) return null;
+    const r = await fetch(apiBase() + '/api/v1/auth/refresh', { method: 'POST', headers: { Authorization: 'Bearer ' + tok } });
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (j && j.token) { localStorage.setItem('frf_token', j.token); return j.token; }
+  } catch (e) { /* offline — caller keeps the old token */ }
+  return null;
+}
+
+async function apiFetch(path, opts = {}, timeoutMs = 2500, retried = false) {
   const ctl = new AbortController();
   const to = setTimeout(() => ctl.abort(), timeoutMs);
   // Guest bearer token (stored at sign-in) — the API requires it on
   // everything except auth/health/metrics. Guest-grade credential only.
+  // On 401 (e.g. an expired JWT) refresh once and retry transparently.
   const tok = localStorage.getItem('frf_token');
   try {
     const res = await fetch(apiBase() + path, { ...opts, signal: ctl.signal, headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}), ...(opts.headers || {}) } });
+    if (res.status === 401 && !retried && !path.startsWith('/api/v1/auth/') && (await refreshToken())) {
+      return apiFetch(path, opts, timeoutMs, true);
+    }
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return await res.json();
   } finally { clearTimeout(to); }

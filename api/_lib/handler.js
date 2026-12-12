@@ -190,6 +190,26 @@ const handleGuest = wrap(async (req, res) => {
   return sendJson(res, 201, { playerId, token, expiresInSec: TOKEN_TTL_SEC, profile });
 });
 
+const handleRefresh = wrap(async (req, res) => {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
+  const s = await store();
+  const h = (req.headers && req.headers.authorization) || '';
+  const m = String(h).match(/^Bearer\s+(.+)$/i);
+  const raw = m ? m[1].trim() : '';
+  if (!raw) return sendJson(res, 401, { error: 'unauthorized — sign in via POST /api/v1/auth/guest first' });
+  if (AUTH_SECRET) {
+    const payload = verifyToken(raw, AUTH_SECRET, 600);
+    const player = payload ? await s.getPlayer(payload.sub) : null;
+    if (!player) return sendJson(res, 401, { error: 'unauthorized — token invalid or expired beyond grace; sign in again' });
+    return sendJson(res, 200, { playerId: player.playerId, token: signToken(player.playerId, AUTH_SECRET, TOKEN_TTL_SEC), expiresInSec: TOKEN_TTL_SEC });
+  }
+  const player = await s.getPlayerByToken(raw);
+  if (!player) return sendJson(res, 401, { error: 'unauthorized — sign in again' });
+  const token = hex(18);
+  await s.rotateToken(player.playerId, token);
+  return sendJson(res, 200, { playerId: player.playerId, token, expiresInSec: TOKEN_TTL_SEC });
+});
+
 const handleCreateTicket = wrap(async (req, res) => {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
   const body = await readBody(req);
@@ -298,6 +318,6 @@ const handleGetHistory = wrap(async (req, res) => {
 });
 
 module.exports = {
-  handleHealth, handleMetrics, handleGuest, handleCreateTicket, handleTicketById,
+  handleHealth, handleMetrics, handleGuest, handleRefresh, handleCreateTicket, handleTicketById,
   handleGetLobby, handlePostResults, handleGetProfile, handleGetHistory,
 };

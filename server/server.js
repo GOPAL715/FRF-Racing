@@ -231,6 +231,27 @@ function createServer(opts = {}) {
           return sendJson(res, 201, { playerId, token, expiresInSec: tokenTtlSec, profile });
         }
 
+        // POST /api/v1/auth/refresh (Authorization: Bearer <current token>)
+        // JWT mode: re-issues within a 10-min grace window after expiry.
+        // Opaque mode: rotates the stored token (the old one stops working).
+        if (p === '/api/v1/auth/refresh' && req.method === 'POST') {
+          const h = (req.headers && req.headers.authorization) || '';
+          const m = String(h).match(/^Bearer\s+(.+)$/i);
+          const raw = m ? m[1].trim() : '';
+          if (!raw) return sendJson(res, 401, { error: 'unauthorized — sign in via POST /api/v1/auth/guest first' });
+          if (authSecret) {
+            const payload = verifyToken(raw, authSecret, 600);
+            const player = payload ? await store.getPlayer(payload.sub) : null;
+            if (!player) return sendJson(res, 401, { error: 'unauthorized — token invalid or expired beyond grace; sign in again' });
+            return sendJson(res, 200, { playerId: player.playerId, token: signToken(player.playerId, authSecret, tokenTtlSec), expiresInSec: tokenTtlSec });
+          }
+          const player = await store.getPlayerByToken(raw);
+          if (!player) return sendJson(res, 401, { error: 'unauthorized — sign in again' });
+          const token = crypto.randomBytes(18).toString('hex');
+          await store.rotateToken(player.playerId, token);
+          return sendJson(res, 200, { playerId: player.playerId, token, expiresInSec: tokenTtlSec });
+        }
+
         // POST /api/v1/matchmaking/tickets {playerId, region, mode, ...} -> {ticketId}
         if (p === '/api/v1/matchmaking/tickets' && req.method === 'POST') {
           const body = await readBody(req);

@@ -189,6 +189,14 @@ async function main() {
       srvD.close();
     }
 
+    // Opaque rotation against PostgreSQL (tok is the original opaque token)
+    const rr = await call(baseB, 'POST', '/api/v1/auth/refresh', undefined, tok);
+    assert(rr.status === 200 && rr.json.token && rr.json.token !== tok, 'opaque refresh rotates token in PostgreSQL');
+    const oldP = await call(baseB, 'GET', '/api/v1/players/' + pid + '/profile', undefined, tok);
+    assert(oldP.status === 401, 'pre-rotation token rejected after PG refresh (401)');
+    const newP = await call(baseB, 'GET', '/api/v1/players/' + pid + '/profile', undefined, rr.json.token);
+    assert(newP.status === 200 && newP.json.races >= 1, 'profile readable with rotated PG token');
+
     console.log('\nPOSTGRESQL/REDIS MULTI-INSTANCE TEST PASSED');
   } finally {
     srvA.close(); srvB.close();

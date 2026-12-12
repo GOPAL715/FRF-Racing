@@ -48,6 +48,12 @@ const memStore = {
     for (const p of mem.players.values()) if (p.token === token) return p;
     return null;
   },
+  async rotateToken(playerId, token) {
+    const p = mem.players.get(playerId);
+    if (!p) return false;
+    p.token = token;
+    return true;
+  },
   async playerCount() { return mem.players.size; },
   async saveTicket(t) { mem.tickets.set(t.ticketId, t); },
   async getTicket(id) { return mem.tickets.get(id) || null; },
@@ -78,6 +84,14 @@ const redisStore = {
     if (!token) return null;
     const pid = await redisCmd('GET', 'frf:token:' + token);
     return pid ? j(await redisCmd('GET', 'frf:player:' + pid)) : null;
+  },
+  async rotateToken(playerId, token) {
+    const p = await redisStore.getPlayer(playerId);
+    if (!p) return false;
+    if (p.token) await redisCmd('DEL', 'frf:token:' + p.token);
+    p.token = token;
+    await redisStore.savePlayer(p);
+    return true;
   },
   async playerCount() { return Number(await redisCmd('HLEN', 'frf:players:index')); },
   async saveTicket(t) { await redisCmd('SET', 'frf:ticket:' + t.ticketId, JSON.stringify(t), 'EX', 3600); },

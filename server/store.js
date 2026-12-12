@@ -10,6 +10,7 @@
  *   createPlayer({playerId, displayName, color, token, createdAt})
  *   getPlayer(playerId)          -> player|null  (includes token/races/wins)
  *   getPlayerByToken(token)      -> player|null  (Bearer auth for the API/WS)
+ *   rotateToken(playerId, token) -> replaces the stored opaque token
  *   recordRace(record)           -> inserts result; bumps player races/wins if known
  *   getHistory(playerId)         -> [record] newest first
  *   countPlayers() / countRaces()
@@ -59,6 +60,13 @@ class JsonStore {
     if (!token) return null;
     for (const p of Object.values(this.data.players)) if (p.token === token) return p;
     return null;
+  }
+  async rotateToken(playerId, token) {
+    const p = this.data.players[playerId];
+    if (!p) return false;
+    p.token = token;
+    this.save();
+    return true;
   }
   async recordRace(record) {
     this.data.races.push(record);
@@ -168,6 +176,11 @@ class PgStore {
     if (!token) return null;
     const { rows } = await this.pool.query('SELECT * FROM players WHERE token = $1', [token]);
     return rows.length ? rowToPlayer(rows[0]) : null;
+  }
+  async rotateToken(playerId, token) {
+    await this.ready;
+    const { rowCount } = await this.pool.query('UPDATE players SET token = $2 WHERE player_id = $1', [playerId, token]);
+    return rowCount > 0;
   }
   async recordRace(record) {
     await this.ready;
