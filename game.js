@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1810,6 +1810,40 @@ async function apiFetch(path, opts = {}, timeoutMs = 2500, retried = false) {
   } finally { clearTimeout(to); }
 }
 
+/** Poll a ticket until matched, then set up session+field from its lobby.
+ *  Shared by FIND RACE and party joins. Throws on timeout. */
+async function raceFromTicket(playerId, ticketId, setStatus) {
+  let matched = null;
+  for (let i = 0; i < 44 && !matched; i++) {
+    await new Promise(r => setTimeout(r, 450));
+    const t = await apiFetch('/api/v1/matchmaking/tickets/' + ticketId);
+    if (t.status === 'matched') matched = t;
+  }
+  if (!matched) throw new Error('timeout');
+  const lobby = await apiFetch('/api/v1/lobbies/' + matched.lobbyId);
+  state.session = {
+    playerId, raceId: matched.raceId, lobbyId: matched.lobbyId,
+    laps: matched.laps || null, trackId: matched.trackId || lobby.trackId || null,
+    tickRate: (matched.server && matched.server.tickRate) || 30,
+    wsUrl: (matched.server && matched.server.host) || null, // race host from our ticket — pin the socket to that instance
+  };
+  currentDefs = lobby.racers.map(r => ({
+    name: r.displayName, color: parseInt(r.color.replace('#', ''), 16),
+    isPlayer: r.playerId === playerId, skill: r.skill || 27, lane: r.lane, phase: Math.random() * 6,
+    decal: r.decal || 'none', accent: r.accent || '#ffd23f',
+  }));
+  // Server decides order; guarantee player present. Keep lobby order = grid slots.
+  if (!currentDefs.some(d => d.isPlayer)) currentDefs[0] = { name: state.playerName, color: state.playerColor, isPlayer: true, skill: 0, lane: -2.8, decal: garage.decal, accent: garage.accent };
+  state.session.slot = Math.max(0, currentDefs.findIndex(d => d.isPlayer));
+  if (state.session.trackId && state.session.trackId !== state.trackId) {
+    $('trackSelect').value = state.session.trackId;
+    switchTrack(state.session.trackId);
+  }
+  if (setStatus) setStatus('Lobby ' + matched.lobbyId + ' · race server ' + (matched.server ? matched.server.host : 'local') + ' @ ' + state.session.tickRate + ' ticks/s. Starting…');
+  renderLobby(currentDefs);
+  return matched;
+}
+
 async function findRaceOnline() {
   const btn = $('findRaceBtn'), status = $('onlineStatus');
   btn.disabled = true;
@@ -1853,34 +1887,7 @@ async function findRaceOnline() {
       method: 'POST',
       body: JSON.stringify({ playerId, region: $('regionSelect').value, mode: state.mode, laps: getLaps(), trackId: state.trackId, displayName: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'), ...(state._roomCode ? { code: state._roomCode } : {}) }),
     });
-    let matched = null;
-    for (let i = 0; i < 44 && !matched; i++) {
-      await new Promise(r => setTimeout(r, 450));
-      const t = await apiFetch('/api/v1/matchmaking/tickets/' + ticket.ticketId);
-      if (t.status === 'matched') matched = t;
-    }
-    if (!matched) throw new Error('timeout');
-    const lobby = await apiFetch('/api/v1/lobbies/' + matched.lobbyId);
-    state.session = {
-      playerId, raceId: matched.raceId, lobbyId: matched.lobbyId,
-      laps: matched.laps || null, trackId: matched.trackId || lobby.trackId || null,
-      tickRate: (matched.server && matched.server.tickRate) || 30,
-      wsUrl: (matched.server && matched.server.host) || null, // race host from our ticket — pin the socket to that instance
-    };
-    currentDefs = lobby.racers.map(r => ({
-      name: r.displayName, color: parseInt(r.color.replace('#', ''), 16),
-      isPlayer: r.playerId === playerId, skill: r.skill || 27, lane: r.lane, phase: Math.random() * 6,
-      decal: r.decal || 'none', accent: r.accent || '#ffd23f',
-    }));
-    // Server decides order; guarantee player present. Keep lobby order = grid slots.
-    if (!currentDefs.some(d => d.isPlayer)) currentDefs[0] = { name: state.playerName, color: state.playerColor, isPlayer: true, skill: 0, lane: -2.8, decal: garage.decal, accent: garage.accent };
-    state.session.slot = Math.max(0, currentDefs.findIndex(d => d.isPlayer));
-    if (state.session.trackId && state.session.trackId !== state.trackId) {
-      $('trackSelect').value = state.session.trackId;
-      switchTrack(state.session.trackId);
-    }
-    setStatus('Lobby ' + matched.lobbyId + ' · race server ' + (matched.server ? matched.server.host : 'local') + ' @ ' + state.session.tickRate + ' ticks/s. Starting…');
-    renderLobby(currentDefs);
+    await raceFromTicket(playerId, ticket.ticketId, setStatus);
     btn.disabled = false;
     return true;
   } catch (e) {
@@ -2078,6 +2085,91 @@ async function pickGarage(kind, value) {
   if (playerId && localStorage.getItem('frf_token')) {
     try { await apiFetch('/api/v1/players/' + playerId + '/profile', { method: 'PATCH', body: JSON.stringify({ decal: garage.decal, accent: garage.accent }) }); } catch (e) { /* local choice still applies offline */ }
   }
+}
+
+/* Party queue: create/join by code; the leader queues everyone together. */
+let partyTimer = null, partyJoinedTicket = null;
+function partyMe() {
+  const playerId = localStorage.getItem('frf_playerId');
+  if (!playerId || !localStorage.getItem('frf_token')) { showBanner('Start any race once to sign in first', 1800); return null; }
+  return playerId;
+}
+function stopPartyPoll() { if (partyTimer) { clearInterval(partyTimer); partyTimer = null; } }
+async function fetchMyParty() {
+  const partyId = localStorage.getItem('frf_party');
+  if (!partyId) return null;
+  try { return await apiFetch('/api/v1/parties/' + partyId); }
+  catch (e) { localStorage.removeItem('frf_party'); return null; }
+}
+async function showParty() {
+  const box = el.partyBox;
+  box.classList.toggle('hidden');
+  if (box.classList.contains('hidden')) { stopPartyPoll(); return; }
+  if (!partyMe()) return;
+  await renderParty();
+  stopPartyPoll();
+  partyTimer = setInterval(() => { renderParty().catch(() => {}); }, 3000);
+}
+async function renderParty() {
+  const box = el.partyBox;
+  if (!box || box.classList.contains('hidden')) return;
+  const me = localStorage.getItem('frf_playerId');
+  const party = await fetchMyParty();
+  if (!party) {
+    box.innerHTML = '<b>👥 Party</b><br><button class="link-btn" data-party="create">＋ Create party</button> '
+      + '<input id="partyCodeInput" type="text" maxlength="6" placeholder="CODE" style="width:84px"> '
+      + '<button class="link-btn" data-party="join">Join</button>';
+    return;
+  }
+  const mine = party.tickets && party.tickets[me];
+  const members = party.members.map(m => '<div>' + (m.isLeader ? '👑 ' : '') + escapeHtml(m.displayName) + (m.playerId === me ? ' (you)' : '') + '</div>').join('');
+  box.innerHTML = '<b>👥 Party</b> · code <b>' + escapeHtml(party.code) + '</b><br>' + members
+    + (party.leaderId === me ? '<button class="primary-btn" data-party="queue" style="margin-top:6px">QUEUE PARTY</button> ' : '<small>Waiting for the leader to queue…</small> ')
+    + (mine && partyJoinedTicket !== mine ? '<button class="primary-btn" data-party="joinrace" data-ticket="' + mine + '" style="margin-top:6px">🎮 JOIN PARTY RACE</button> ' : '')
+    + '<button class="link-btn" data-party="leave">Leave</button>';
+}
+async function partyAction(act, elx) {
+  const me = partyMe(); if (!me) return;
+  try {
+    if (act === 'create') {
+      const p = await apiFetch('/api/v1/parties', { method: 'POST', body: JSON.stringify({ playerId: me }) });
+      localStorage.setItem('frf_party', p.partyId);
+      showBanner('👥 Party created — share code ' + p.code, 2600);
+    } else if (act === 'join') {
+      const code = ($('partyCodeInput').value || '').trim().toUpperCase();
+      if (!code) { showBanner('Enter a party code', 1400); return; }
+      const p = await apiFetch('/api/v1/parties/join', { method: 'POST', body: JSON.stringify({ playerId: me, code }) });
+      localStorage.setItem('frf_party', p.partyId);
+      showBanner('👥 Joined party ' + p.code, 2000);
+    } else if (act === 'leave') {
+      const partyId = localStorage.getItem('frf_party');
+      if (partyId) await apiFetch('/api/v1/parties/' + partyId + '/leave', { method: 'POST', body: JSON.stringify({ playerId: me }) }).catch(() => {});
+      localStorage.removeItem('frf_party');
+      partyJoinedTicket = null;
+    } else if (act === 'queue') {
+      const partyId = localStorage.getItem('frf_party');
+      const res = await apiFetch('/api/v1/parties/' + partyId + '/queue', { method: 'POST', body: JSON.stringify({ playerId: me, region: $('regionSelect').value, mode: state.mode, laps: getLaps(), trackId: state.trackId }) });
+      partyJoinedTicket = res.tickets[me];
+      await joinPartyRace(res.tickets[me]);
+      return;
+    } else if (act === 'joinrace') {
+      partyJoinedTicket = elx.dataset.ticket;
+      await joinPartyRace(elx.dataset.ticket);
+      return;
+    }
+  } catch (e) {
+    showBanner('⚠ Party action failed (API offline?)', 2000);
+  }
+  renderParty().catch(() => {});
+}
+async function joinPartyRace(ticketId) {
+  stopPartyPoll();
+  const playerId = localStorage.getItem('frf_playerId');
+  try {
+    await raceFromTicket(playerId, ticketId, s => { $('onlineStatus').textContent = s; });
+    const ok = await connectRaceWS();
+    if (ok) startRace(); else showBanner('Could not connect to race server', 2000);
+  } catch (e) { showBanner('Party race expired — queue again', 2000); }
 }
 async function showWatchList() {
   const box = el.watchBox;
@@ -2593,6 +2685,11 @@ function wireMenu() {
     if (chip) sendChat(parseInt(chip.dataset.chat, 10));
   });
   el.chatBtn.addEventListener('click', () => el.chatBar.classList.toggle('hidden'));
+  $('partyBtn').addEventListener('click', showParty);
+  el.partyBox.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-party]');
+    if (b) partyAction(b.dataset.party, b);
+  });
   el.boardBox.addEventListener('click', ev => {
     if (ev.target.id === 'boardPrev' && boardPage > 0) { boardPage--; loadBoardPage().catch(() => {}); }
     if (ev.target.id === 'boardNext' && boardCount >= BOARD_PAGE_SIZE) { boardPage++; loadBoardPage().catch(() => {}); }
