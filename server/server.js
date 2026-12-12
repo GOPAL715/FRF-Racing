@@ -259,6 +259,12 @@ function createServer(opts = {}) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const p = url.pathname;
+    // Structured access log for API calls (one JSON line per request).
+    const reqId = crypto.randomBytes(4).toString('hex');
+    const reqStartAt = Date.now();
+    if (p.startsWith('/api/')) {
+      res.on('finish', () => console.log(JSON.stringify({ ts: new Date().toISOString(), reqId, method: req.method, path: p, status: res.statusCode, ms: Date.now() - reqStartAt })));
+    }
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {

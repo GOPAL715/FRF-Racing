@@ -202,6 +202,10 @@ async function main() {
       assert(promRes.status === 200 && (promRes.headers.get('content-type') || '').includes('text/plain') && promText.includes('frf_players{instance="') && promText.includes('# TYPE frf_rooms_by_instance gauge') && promText.includes('frf_tick_ms{'), 'prometheus metrics exposed (text exposition)');
       const ready = await call('GET', '/api/v1/ready');
       assert(ready.status === 200 && ready.json.ok === true && ready.json.checks.store === true && ready.json.checks.matchmaking === true, 'readiness probe ok (store + matchmaking)');
+      const origLog = console.log; const capturedLogs = [];
+      console.log = (...a) => { capturedLogs.push(a.join(' ')); };
+      try { await call('GET', '/api/v1/health'); await new Promise(r => setTimeout(r, 300)); } finally { console.log = origLog; }
+      assert(capturedLogs.some(l => l.includes('"reqId"') && l.includes('/api/v1/health') && l.includes('"status":200')), 'api requests logged as JSON lines with reqId/status/ms');
     }
 
     // --- Latency hardening: stale inputs expire; oversized WS frames refused ---
