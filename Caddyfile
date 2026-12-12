@@ -1,9 +1,21 @@
 # FRF Race — production reverse proxy with automatic HTTPS (Let's Encrypt).
 # Set DOMAIN (and ACME_EMAIL) in .env, point DNS A/AAAA at this host, then:
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Scale the API horizontally with:  docker compose up -d --scale api=2
+# (Docker DNS round-robins `api`; Caddy health-checks each target via
+# /api/v1/ready and drops draining/unhealthy instances automatically.
+# Race rooms claimed on an instance stay reachable via the Redis relay,
+# so no sticky sessions are needed.)
 {$DOMAIN:localhost} {
 	encode gzip
-	reverse_proxy api:3000
+	reverse_proxy api:3000 {
+		health_uri /api/v1/ready
+		health_interval 10s
+		health_timeout 3s
+		fail_duration 30s
+		max_fails 3
+		lb_policy round_robin
+	}
 	header {
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "same-origin"

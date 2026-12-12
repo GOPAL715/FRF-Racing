@@ -8,6 +8,7 @@
     "test": "node server/test.js",
     "test:store": "node server/test-store.js",
     "test:load": "node server/test-load.js",
+    "test:scale": "node server/test-scale.js",
     "automation": "node automation/automation.mjs"
   },
   "main": "game.js",

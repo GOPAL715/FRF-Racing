@@ -117,8 +117,11 @@ queue survives via ticket TTLs) but guest profiles and results persist
   (inputs → owner, snapshots/broadcasts → client), so with Redis there are
   **no sticky sessions** — verified results also live in the shared store,
   so results POSTs verify anywhere (`server/test-store.js` races clients
-  from two instances in one room, and proves A-race → B-verify). Owner
-  leases are short-TTL and refreshed while alive (90 s); if the owner dies
+  from two instances in one room, and proves A-race → B-verify). Caddy
+  active-health-checks `/api/v1/ready` (10 s interval; 3 fails → dropped),
+  so draining/scaled instances rotate cleanly — scale with
+  `docker compose up -d --scale api=N` (Docker DNS round-robins `api`).
+  Owner leases are short-TTL and refreshed while alive (90 s); if the owner dies
   mid-race, proxies detect relay silence within ~6 s and disconnect (the
   client's normal reconnect/offline fallback takes over), and the next join
   after lease expiry becomes a new owner with a fresh room. A single
