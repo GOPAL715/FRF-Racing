@@ -385,8 +385,9 @@
     {
       "id": "spectator-target",
       "title": "Spectator follow specific racer (Tab/click cycles target)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "tt-split-deltas",

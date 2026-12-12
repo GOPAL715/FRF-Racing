@@ -657,6 +657,16 @@ const KEYMAP = {
   Space: 'drift', ShiftLeft: 'drift', ShiftRight: 'drift',
 };
 addEventListener('keydown', ev => {
+  if (ev.code === 'Tab' && state._spectator && lastSnapshot) {
+    ev.preventDefault();
+    const sorted = [...lastSnapshot.racers].sort((a, b) => (a.place || 99) - (b.place || 99));
+    if (sorted.length) {
+      const cur = sorted.findIndex(r => r.id === state._specTargetId);
+      const next = sorted[(cur + 1) % sorted.length];
+      state._specTargetId = next.id;
+      showBanner('👀 Following ' + (next.id === serverId ? 'You' : next.name), 1200);
+    }
+  }
   if (KEYMAP[ev.code]) { keys[KEYMAP[ev.code]] = true; inputDirty = true; ev.preventDefault(); }
   if (ev.code === 'KeyR' && state.raceState === 'racing') resetToCheckpoint();
   if (ev.code === 'KeyC' && (state.raceState === 'racing' || state.raceState === 'countdown')) { camMode = (camMode + 1) % 3; showBanner(['CHASE CAM', 'FAR CAM', 'LOW CAM'][camMode], 900); }
@@ -1249,10 +1259,10 @@ function updateCamera(dt) {
     camera.lookAt(c.x, 1.5, c.z);
     return;
   }
-  // Spectating: follow the current leader's remote car from behind.
+  // Spectating: follow the chosen racer (Tab cycles) or the current leader.
   if (state._spectator && lastSnapshot) {
-    let leader = null;
-    for (const r of lastSnapshot.racers) if (!leader || r.progress > leader.progress) leader = r;
+    let leader = state._specTargetId ? lastSnapshot.racers.find(r => r.id === state._specTargetId) || null : null;
+    if (!leader) for (const r of lastSnapshot.racers) if (!leader || r.progress > leader.progress) leader = r;
     const ent = leader && remoteCars.get(leader.id);
     if (ent) {
       const p = ent.grp.position, yaw = ent.grp.rotation.y;
@@ -1868,7 +1878,7 @@ function attachWSHandlers(inst, mode, done) {
         }
         return;
       }
-      if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; if (m.phase === 'racing') state._midRaceJoin = true; state._spectator = !!m.spectator; if (m.spectator) showBanner('👀 SPECTATING', 1800); done && done(true); }
+      if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; if (m.phase === 'racing') state._midRaceJoin = true; state._spectator = !!m.spectator; if (m.spectator) showBanner('👀 SPECTATING — Tab to change target', 2200); done && done(true); }
     } else if (m.type === 'starting') {
       state.online = true; pendingOnlineRace = true; done && done(true);
     } else if (m.type === 'state') {
@@ -2332,7 +2342,7 @@ try {
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
       state: state.raceState, trackLen,
-      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
+      online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
       perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },
