@@ -431,8 +431,9 @@
     {
       "id": "impact-sparks",
       "title": "Impact sparks/dust particles on hits and landings (pooled points)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "opponent-arrows",

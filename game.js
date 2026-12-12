@@ -396,6 +396,56 @@ function updateConfetti(dt) {
   if (confetti.life > 1.8) { confetti.active = false; confetti.points.visible = false; }
 }
 
+/* Impact sparks/dust: ring-buffer pooled Points (no per-hit allocations).
+   Additive blending, so fade = scale color toward black. Dead sparks park
+   far below the world. */
+const SPARK_N = 600;
+let sparks = null;
+function ensureSparks() {
+  if (sparks) return sparks;
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(SPARK_N * 3), col = new Float32Array(SPARK_N * 3);
+  for (let i = 0; i < SPARK_N; i++) pos[i * 3 + 1] = -999;
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.PointsMaterial({ size: 0.22, vertexColors: true, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  scene.add(points);
+  sparks = { points, pos, col, vel: new Float32Array(SPARK_N * 3), base: new Float32Array(SPARK_N * 3), life: new Float32Array(SPARK_N), max: new Float32Array(SPARK_N), cursor: 0 };
+  return sparks;
+}
+const _sparkColor = new THREE.Color();
+function burstSparks(x, y, z, hex, count, spread = 5, up = 4, life = 0.55) {
+  const s = ensureSparks();
+  _sparkColor.setHex(hex);
+  for (let n = 0; n < count; n++) {
+    const i = s.cursor; s.cursor = (s.cursor + 1) % SPARK_N;
+    s.pos[i * 3] = x; s.pos[i * 3 + 1] = y; s.pos[i * 3 + 2] = z;
+    const a = Math.random() * Math.PI * 2, sp = spread * (0.4 + Math.random() * 0.6);
+    s.vel[i * 3] = Math.cos(a) * sp; s.vel[i * 3 + 1] = up * (0.3 + Math.random()); s.vel[i * 3 + 2] = Math.sin(a) * sp;
+    const b = 0.6 + Math.random() * 0.4;
+    s.base[i * 3] = _sparkColor.r * b; s.base[i * 3 + 1] = _sparkColor.g * b; s.base[i * 3 + 2] = _sparkColor.b * b;
+    s.life[i] = s.max[i] = life * (0.6 + Math.random() * 0.7);
+  }
+}
+function updateSparks(dt) {
+  if (!sparks) return;
+  const s = sparks;
+  for (let i = 0; i < SPARK_N; i++) {
+    if (s.life[i] <= 0) continue;
+    s.life[i] -= dt;
+    if (s.life[i] <= 0) { s.pos[i * 3 + 1] = -999; s.col[i * 3] = s.col[i * 3 + 1] = s.col[i * 3 + 2] = 0; continue; }
+    s.vel[i * 3 + 1] -= 12 * dt;
+    s.pos[i * 3] += s.vel[i * 3] * dt; s.pos[i * 3 + 1] += s.vel[i * 3 + 1] * dt; s.pos[i * 3 + 2] += s.vel[i * 3 + 2] * dt;
+    if (s.pos[i * 3 + 1] < 0.06) { s.pos[i * 3 + 1] = 0.06; s.vel[i * 3 + 1] *= -0.45; s.vel[i * 3] *= 0.65; s.vel[i * 3 + 2] *= 0.65; }
+    const f = s.life[i] / s.max[i];
+    s.col[i * 3] = s.base[i * 3] * f; s.col[i * 3 + 1] = s.base[i * 3 + 1] * f; s.col[i * 3 + 2] = s.base[i * 3 + 2] * f;
+  }
+  s.points.geometry.attributes.position.needsUpdate = true;
+  s.points.geometry.attributes.color.needsUpdate = true;
+}
+
 function buildObstacles() {
   const coneGeo = new THREE.ConeGeometry(0.75, 1.7, 12);
   const coneMat = new THREE.MeshLambertMaterial({ color: 0xff6a00 });
@@ -1025,7 +1075,7 @@ function updatePlayer(dt) {
     r.airTime += dt;
     if (r.y <= 0) {
       r.y = 0; r.airborne = false;
-      if (r.airTime > 0.1) noiseBurst(300, 0.15, 0.4);
+      if (r.airTime > 0.1) { noiseBurst(300, 0.15, 0.4); burstSparks(r.mesh.position.x, 0.25, r.mesh.position.z, 0xc9a86a, 10, 3, 1.6, 0.5); }
       if (r.airTime > 0.35) {
         const pts = Math.round(r.airTime * 160);
         if (state.mode === 'stunt') { r.stuntScore += pts; showBanner('🤸 AIR TIME +' + pts, 1200); }
@@ -1082,8 +1132,8 @@ function updatePlayer(dt) {
       if (state.raceTime > r.shieldBreakCd && state.raceState === 'racing') {
         r.shieldBreakCd = state.raceTime + 1.2;
         state.shake = Math.max(state.shake, shielded ? 0.35 : 1);
-        if (shielded) { showBanner('🛡 SHIELD ABSORBED HIT!', 1100); beep(520, 0.12, 0.14); noiseBurst(500, 0.1, 0.3); }
-        else { showBanner('💥 BARRIER!', 800); beep(120, 0.15, 0.18, 'sawtooth'); noiseBurst(180, 0.22, 0.6); }
+        if (shielded) { showBanner('🛡 SHIELD ABSORBED HIT!', 1100); beep(520, 0.12, 0.14); noiseBurst(500, 0.1, 0.3); burstSparks(r.mesh.position.x, r.mesh.position.y + 0.7, r.mesh.position.z, 0x59d9ff, 12, 5, 4); }
+        else { showBanner('💥 BARRIER!', 800); beep(120, 0.15, 0.18, 'sawtooth'); noiseBurst(180, 0.22, 0.6); burstSparks(r.mesh.position.x, r.mesh.position.y + 0.7, r.mesh.position.z, 0xffa63f, 16, 6, 5); }
       }
     }
   }
@@ -1169,11 +1219,11 @@ function updatePlayer(dt) {
           o.mesh.rotation.z = 1.25;
           state.shake = Math.max(state.shake, shielded ? 0.4 : 1);
           if (shielded) {
-            showBanner('🛡 SMASHED THROUGH!', 1000); beep(500, 0.12, 0.15); noiseBurst(700, 0.12, 0.35);
+            showBanner('🛡 SMASHED THROUGH!', 1000); beep(500, 0.12, 0.15); noiseBurst(700, 0.12, 0.35); burstSparks(o.pos.x, 0.8, o.pos.z, 0x7dff9a, 14, 6, 5);
           } else {
             r.vel.multiplyScalar(0.32);
             r.vel.x += (dx / d) * 4; r.vel.z += (dz / d) * 4;
-            showBanner('💥 OBSTACLE!', 900); beep(110, 0.18, 0.18, 'sawtooth'); noiseBurst(160, 0.25, 0.6);
+            showBanner('💥 OBSTACLE!', 900); beep(110, 0.18, 0.18, 'sawtooth'); noiseBurst(160, 0.25, 0.6); burstSparks(o.pos.x, 0.8, o.pos.z, 0xff5a3f, 16, 6, 5);
           }
         }
       }
@@ -2418,6 +2468,7 @@ function animate() {
     if (state.online && (inputDirty || ++frameCount % 3 === 0)) { sendInputs(); inputDirty = false; }
     updatePickups(dt);
     updateConfetti(dt);
+    updateSparks(dt);
   } else if (state.raceState === 'menu') {
     updatePickups(dt);
   }
@@ -2448,6 +2499,7 @@ try {
   // Small read-only debug handle (used by automated drive tests / troubleshooting)
   window.__frfDropWS = () => { try { ws && ws.close(); } catch (e) {} }; // test hook: simulate a connection drop
   window.__frfAutoDrive = on => { autoDrive = !!on; }; // test hook: tangent-following autopilot
+  window.__frfBurstSparks = () => { if (player) burstSparks(player.mesh.position.x, player.mesh.position.y + 0.7, player.mesh.position.z, 0xffa63f, 16, 6, 5); }; // test hook
   window.__frfSeek = s => { // test hook: teleport the player to progress s (metres)
     if (!player) return;
     const { pos, tan } = posFromS(s, 0);
@@ -2474,7 +2526,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas,
+      state: state.raceState, trackLen, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
