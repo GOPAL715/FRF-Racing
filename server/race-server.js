@@ -149,6 +149,7 @@ class RaceRoom {
     this.track = track;
     this.raceId = raceId;
     this.mode = opts.mode || 'circuit';
+    this.private = !!opts.code; // private-code rooms wait for friends instead of bot-filling quickly
     this.laps = Math.max(1, Math.min(5, parseInt(opts.laps, 10) || 3));
     this.phase = 'waiting';           // waiting | countdown | racing | finished
     this.simTime = 0;
@@ -253,7 +254,8 @@ class RaceRoom {
       const twoIn = this.humans().length >= 2;
       if (twoIn && !this.twoHumansAt) this.twoHumansAt = now;
       const readyAt = this.twoHumansAt ? this.twoHumansAt + 800 : 0;
-      if ((twoIn && now >= readyAt) || now - this.firstJoinAt > 5000) {
+      const soloTimeoutMs = this.private ? 600000 : 5000; // private: wait up to 10 min for a friend
+      if ((twoIn && now >= readyAt) || now - this.firstJoinAt > soloTimeoutMs) {
         this.phase = 'countdown'; this.countdownLeft = COUNTDOWN_S;
         // Field rules: solo player gets 5 bots (6 total). Multiplayer races
         // contain ONLY the connected humans — never bots.

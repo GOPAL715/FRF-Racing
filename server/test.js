@@ -550,6 +550,49 @@ async function main() {
       assert(elimEvents().length === elimCount0, 'no further eliminations after winner decided');
     }
 
+    // --- Private rooms: coded tickets match only each other, never bot-fill ---
+    {
+      const privRoom = new RaceRoom(createTrack(), 'race_priv_unit', { mode: 'circuit', laps: 1, code: 'TEST42' });
+      const pfake = { send: () => {}, close: () => {} };
+      privRoom.addHuman(pfake, { playerId: 'priv_1', name: 'Priv' });
+      const pnow = privRoom.firstJoinAt + 6000;
+      privRoom.step(pnow);
+      assert(privRoom.phase === 'waiting', 'private room still waiting after 6s (no quick bot-fill countdown)');
+
+      // Isolated instance: the main server's guest budget is exhausted by the cap test above.
+      const privSrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), instanceId: 'priv1' });
+      await new Promise(r => privSrv.listen(0, '127.0.0.1', r));
+      const pbase = 'http://127.0.0.1:' + privSrv.address().port;
+      const pcall = async (method, path, body, token) => {
+        const res = await fetch(pbase + path, {
+          method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        return { status: res.status, json: await res.json().catch(() => ({})) };
+      };
+      const pv1 = await pcall('POST', '/api/v1/auth/guest', { displayName: 'Priv1', color: '#111111' });
+      const pv2 = await pcall('POST', '/api/v1/auth/guest', { displayName: 'Priv2', color: '#222222' });
+      const pv3 = await pcall('POST', '/api/v1/auth/guest', { displayName: 'Priv3', color: '#333333' });
+      const pt1 = await pcall('POST', '/api/v1/matchmaking/tickets', { playerId: pv1.json.playerId, mode: 'circuit', code: 'test42' }, pv1.json.token);
+      const pt2 = await pcall('POST', '/api/v1/matchmaking/tickets', { playerId: pv2.json.playerId, mode: 'circuit', code: 'TEST42' }, pv2.json.token);
+      const pt3 = await pcall('POST', '/api/v1/matchmaking/tickets', { playerId: pv3.json.playerId, mode: 'circuit', code: 'OTHER1' }, pv3.json.token);
+      assert(pt1.json.ticketId && pt2.json.ticketId && pt3.json.ticketId, 'private tickets created (code normalized)');
+      let pm1 = null, pm2 = null;
+      for (let i = 0; i < 40 && !(pm1 && pm2); i++) {
+        await new Promise(r => setTimeout(r, 250));
+        if (!pm1) { const x = await pcall('GET', '/api/v1/matchmaking/tickets/' + pt1.json.ticketId, undefined, pv1.json.token); if (x.json.status === 'matched') pm1 = x.json; }
+        if (!pm2) { const x = await pcall('GET', '/api/v1/matchmaking/tickets/' + pt2.json.ticketId, undefined, pv2.json.token); if (x.json.status === 'matched') pm2 = x.json; }
+      }
+      assert(pm1 && pm2 && pm1.raceId === pm2.raceId, 'coded tickets matched into the same private race');
+      const plobby = await pcall('GET', '/api/v1/lobbies/' + pm1.lobbyId, undefined, pv1.json.token);
+      assert(plobby.json.racers.length === 2 && plobby.json.racers.every(r => !r.isBot), 'private lobby = only the 2 code holders (humans only)');
+      const p3state = await pcall('GET', '/api/v1/matchmaking/tickets/' + pt3.json.ticketId, undefined, pv3.json.token);
+      assert(p3state.json.status === 'queued', 'different-code ticket not matched into private race (still queued, no bot-fill)');
+      await pcall('DELETE', '/api/v1/matchmaking/tickets/' + pt3.json.ticketId, undefined, pv3.json.token);
+      privSrv.close();
+      await privSrv.closeStores();
+    }
+
     const home = await fetch(base + '/');
     const html = await home.text();
     assert(home.status === 200 && html.includes('FRF'), 'static game served at /');

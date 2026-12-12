@@ -134,13 +134,13 @@ async function makeMatch(s, group) {
  *  with 5 bots after SOLO_FILL_MS. Multiplayer races contain only humans. */
 async function tryFormMatch(s, ticket) {
   const queued = await liveQueue(s);
-  const key = t => [t.mode, t.region, t.trackId || 'coast'].join('|');
+  const key = t => [t.mode, t.region, t.trackId || 'coast', t.code || ''].join('|');
   const group = queued.filter(t => key(t) === key(ticket));
   if (!group.length) return;
   const age = Date.now() - group[0].createdAt;
   if (group.length >= 3) await makeMatch(s, group.slice(0, RACE_SIZE));
   else if (group.length >= 2 && age >= 2500) await makeMatch(s, group);
-  else if (group.length === 1 && age > SOLO_FILL_MS) await makeMatch(s, [group[0]]);
+  else if (group.length === 1 && age > SOLO_FILL_MS && !group[0].code) await makeMatch(s, [group[0]]); // private tickets never bot-fill
 }
 
 /** Load queued tickets, expire stale ones, return live ones (oldest first). */
@@ -272,8 +272,10 @@ const handleCreateTicket = wrap(async (req, res) => {
   const s = await store();
   const player = body.playerId ? await s.getPlayer(body.playerId) : null;
   if (!player) return sendJson(res, 401, { error: 'unknown playerId — sign in via POST /api/v1/auth/guest first' });
+  const codeRaw = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
   const ticket = {
     ticketId: 't_' + hex(6), playerId: body.playerId, status: 'queued',
+    code: /^[A-Z0-9]{4,8}$/.test(codeRaw) ? codeRaw : null,
     region: body.region || 'auto', mode: body.mode || 'circuit', laps: body.laps ?? null,
     trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
     host: req.headers.host || 'localhost',
