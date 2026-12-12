@@ -83,6 +83,14 @@ function createServer(opts = {}) {
   const authSecret = opts.authSecret ?? process.env.AUTH_SECRET ?? '';
   const tokenTtlSec = opts.tokenTtlSec || parseInt(process.env.TOKEN_TTL_SEC, 10) || 3600;
   const rateHits = new Map();  // ip -> [ts]
+  const guestHits = new Map(); // ip -> [ts] (stricter cap: guest creation is the spam vector)
+  function guestRateLimited(req) {
+    const ip = req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const hits = (guestHits.get(ip) || []).filter(t => now - t < 60000);
+    hits.push(now); guestHits.set(ip, hits);
+    return hits.length > 10;
+  }
   const SOLO_FILL_MS = 6000;   // start with bots if no second human joins in time
 
   async function makeMatch(group) {
@@ -276,6 +284,7 @@ function createServer(opts = {}) {
 
         // POST /api/v1/auth/guest  {displayName?, color?} -> {playerId, token, profile}
         if (p === '/api/v1/auth/guest' && req.method === 'POST') {
+          if (guestRateLimited(req)) return sendJson(res, 429, { error: 'too many guest sign-ins — wait a minute and retry' });
           const body = await readBody(req).catch(() => ({}));
           const playerId = 'p_' + crypto.randomBytes(6).toString('hex');
           const token = authSecret ? signToken(playerId, authSecret, tokenTtlSec) : crypto.randomBytes(18).toString('hex');
