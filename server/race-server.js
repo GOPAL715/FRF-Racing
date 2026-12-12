@@ -197,7 +197,11 @@ class RaceRoom {
     let slot = Number.isInteger(msg.slot) ? msg.slot : -1;
     if (slot < 0 || slot > 7 || usedSlots.has(slot)) { slot = 0; while (usedSlots.has(slot)) slot++; }
     const { startS, lane } = gridSlot(slot);
-    const r = this.newRacer({ id, name: (msg.name || 'Racer').toString().slice(0, 20), color: parseInt(String(msg.color || '#ff8c1a').replace('#', ''), 16) || 0xff8c1a, isBot: false, startS, lane, slot });
+    const r = this.newRacer({
+      id, name: (msg.name || 'Racer').toString().slice(0, 20), color: parseInt(String(msg.color || '#ff8c1a').replace('#', ''), 16) || 0xff8c1a, isBot: false, startS, lane, slot,
+      decal: ['none', 'stripe', 'twin', 'side', 'spoiler'].includes(msg.decal) ? msg.decal : 'none',
+      accent: /^#[0-9a-fA-F]{6}$/.test(msg.accent || '') ? msg.accent : '#ffd23f',
+    });
     r.conn = conn; r.connected = true; this.setInput(r, EMPTY_INPUT);
     this.racers.set(id, r);
     if (this.humans().length >= 2 && !this.twoHumansAt) this.twoHumansAt = Date.now();
@@ -205,7 +209,7 @@ class RaceRoom {
     return r;
   }
 
-  roster() { return [...this.racers.values()].map(r => ({ id: r.id, name: r.name, color: r.color, isBot: r.isBot })); }
+  roster() { return [...this.racers.values()].map(r => ({ id: r.id, name: r.name, color: r.color, isBot: r.isBot, decal: r.decal || 'none', accent: r.accent || '#ffd23f' })); }
 
   newRacer(def) {
     const { pos, tan } = this.track.posFromS(def.startS, def.lane);
@@ -475,6 +479,7 @@ class RaceRoom {
       events: this.events,
       racers: ordered.map(r => ({
         id: r.id, name: r.name, color: r.color, isBot: r.isBot, connected: r.isBot || r.connected,
+        decal: r.decal || 'none', accent: r.accent || '#ffd23f',
         x: +r.x.toFixed(2), z: +r.z.toFixed(2), y: +r.y.toFixed(2),
         yaw: +r.yaw.toFixed(3), speedF: +r.speedF.toFixed(1),
         vx: +r.vx.toFixed(2), vz: +r.vz.toFixed(2),

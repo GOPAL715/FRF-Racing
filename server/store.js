@@ -123,6 +123,8 @@ class JsonStore {
     if (!p) return null;
     if (fields.displayName !== undefined) p.displayName = fields.displayName;
     if (fields.color !== undefined) p.color = fields.color;
+    if (fields.decal !== undefined) p.decal = fields.decal;
+    if (fields.accent !== undefined) p.accent = fields.accent;
     this.save();
     return p;
   }
@@ -192,6 +194,8 @@ ALTER TABLE players ADD COLUMN IF NOT EXISTS pass_hash TEXT;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS xp INT NOT NULL DEFAULT 0;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS achievements JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS level INT NOT NULL DEFAULT 1;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS decal TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE players ADD COLUMN IF NOT EXISTS accent TEXT NOT NULL DEFAULT '#ffd23f';
 CREATE UNIQUE INDEX IF NOT EXISTS players_email_uidx ON players(email);
 CREATE TABLE IF NOT EXISTS races (
   id BIGSERIAL PRIMARY KEY,
@@ -225,7 +229,7 @@ function rowToPlayer(r) {
   return {
     playerId: r.player_id, displayName: r.display_name, color: r.color, token: r.token,
     email: r.email || null, passHash: r.pass_hash || null,
-    races: r.races, wins: r.wins, xp: r.xp || 0, level: r.level || levelForXp(r.xp || 0), achievements: r.achievements || [],
+    races: r.races, wins: r.wins, xp: r.xp || 0, level: r.level || levelForXp(r.xp || 0), achievements: r.achievements || [], decal: r.decal || 'none', accent: r.accent || '#ffd23f',
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
   };
 }
@@ -290,9 +294,10 @@ class PgStore {
   async updateProfile(playerId, fields) {
     await this.ready;
     const { rows } = await this.pool.query(
-      `UPDATE players SET display_name = COALESCE($2, display_name), color = COALESCE($3, color)
+      `UPDATE players SET display_name = COALESCE($2, display_name), color = COALESCE($3, color),
+             decal = COALESCE($4, decal), accent = COALESCE($5, accent)
        WHERE player_id = $1 RETURNING *`,
-      [playerId, fields.displayName ?? null, fields.color ?? null]);
+      [playerId, fields.displayName ?? null, fields.color ?? null, fields.decal ?? null, fields.accent ?? null]);
     return rows.length ? rowToPlayer(rows[0]) : null;
   }
   async ping() {
