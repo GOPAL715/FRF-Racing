@@ -29,7 +29,7 @@ const BOT_LANES = [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8];
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo = player + 5 bots; multiplayer = connected humans only, never bots
 const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor'];
-const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetrial'];
+const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetrial', 'drift'];
 const SOLO_FILL_MS = 6000;
 const startedAt = Date.now();
 

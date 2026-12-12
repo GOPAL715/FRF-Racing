@@ -101,6 +101,8 @@ async function main() {
     assert(lbCircuit.status === 200 && lbCircuit.json.entries.every(e => e.playerId !== g3rd.json.playerId), 'leaderboard mode=circuit excludes sprint-only player');
     const lbModeBad = await call('GET', '/api/v1/leaderboard?trackId=coast&mode=nope');
     assert(lbModeBad.status === 400, 'leaderboard rejects unknown mode (400)');
+    const lbDrift = await call('GET', '/api/v1/leaderboard?trackId=coast&mode=drift');
+    assert(lbDrift.status === 200 && lbDrift.json.mode === 'drift', 'leaderboard accepts drift mode filter');
 
     // --- XP/levels: finish=100, win +50, podium +25; level=floor(sqrt(xp/100))+1 ---
     const gx = await call('POST', '/api/v1/auth/guest', { displayName: 'XpMain', color: '#ffffff' });
@@ -413,6 +415,23 @@ async function main() {
       assert(gripRoom.weather === 'rain' && gripRoom.gripFactor === 0.7, 'rain room grip factor 0.7');
       const clearRoom = new RaceRoom(createTrack(), 'race_grip2', { mode: 'circuit', laps: 1 });
       assert(clearRoom.weather === 'clear' && clearRoom.gripFactor === 1, 'default room weather clear, grip 1');
+
+      // --- Drift King: 90 s heat ends the race, placements by score ---
+      {
+        const room = new RaceRoom(createTrack(), 'race_drift', { mode: 'drift', laps: 3 });
+        const rd = room.addHuman({ send: () => {}, close: () => {} }, { playerId: 'pd', name: 'Drifter', color: '#ffffff', slot: 0 });
+        room.fillBots(4);
+        room.phase = 'racing';
+        rd.driftScore = 500; // parked player: score frozen, bots accumulate theirs
+        let now = Date.now();
+        for (let i = 0; i < 4000 && room.phase !== 'finished'; i++) { now += 33; room.step(now); }
+        assert(room.phase === 'finished', 'drift heat ended at the timer');
+        assert(room.results && room.results.placements.length === 4, 'drift results recorded for the field');
+        const scores = room.results.placements.map(p => p.score);
+        assert(scores.every((s, i) => i === 0 || scores[i - 1] >= s), 'drift placements ordered by score desc');
+        const mine = room.results.placements.find(p => p.playerId === 'pd');
+        assert(mine && mine.timeMs === 89500 && mine.score === 500, 'drift timeMs encodes score (90000-score)');
+      }
 
       const fakeSocket = { ended: false, destroyed: false, on: () => {}, write: () => {}, end: function () { this.ended = true; } };
       const conn = new WSConn(fakeSocket);

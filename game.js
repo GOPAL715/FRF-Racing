@@ -59,6 +59,7 @@ const TRACK_DEFS = [
 const ROAD_HALF = 7;          // road half width (m)
 const RUNOFF_MAX = 15.5;      // barrier line
 const SAMPLES = 600;
+const DRIFT_HEAT_S = 90; // Drift King heat length (mirrors race-server.js)
 
 /* Weather variants: palette overrides over the per-track atmosphere plus a
    grip factor applied to lateral grip decay (client prediction + race-server
@@ -887,7 +888,7 @@ function buildRacers(defs) {
       totalProgress: startS, lastIdx: idxFromS(startS),
       lastCpCount: Math.floor(startS / (trackLen / 8)), lastCheckpointS: startS,
       finished: false, finishTime: Infinity, place: i + 1,
-      speedF: 0, stuntScore: 0, rollSm: 0, pitchSm: 0,
+      speedF: 0, stuntScore: 0, driftScore: 0, driftChainT: 0, driftIdleT: 0, _driftMaxMult: 1, rollSm: 0, pitchSm: 0,
       fx: { boostEnd: -1, shieldEnd: -1, handlingEnd: -1 },
       lastRampHit: -10, shieldBreakCd: 0, resetCd: 0,
       _lapIdx: Math.floor(startS / trackLen), _lapStartTime: 0, _lapStartPenalty: 0, _lapTiming: false,
@@ -1187,7 +1188,7 @@ function startRace() {
   el.results.classList.add('hidden');
   el.pauseMenu.classList.add('hidden');
   el.hud.classList.remove('hidden');
-  el.stuntBox.classList.toggle('hidden', state.mode !== 'stunt');
+  el.stuntBox.classList.toggle('hidden', state.mode !== 'stunt' && state.mode !== 'drift');
   el.lapTimeRow.classList.toggle('hidden', state.mode !== 'timetrial');
   el.elimRow.classList.toggle('hidden', state.mode !== 'elimination');
   el.modeTxt.textContent = state.mode.toUpperCase() + ' · ' + getLaps() + (getLaps() === 1 ? ' LAP' : ' LAPS');
@@ -1285,8 +1286,24 @@ function updatePlayer(dt) {
     fx = Math.sin(r.yaw); fz = Math.cos(r.yaw);
     speedF = r.vel.x * fx + r.vel.z * fz;
     const gripK = Math.exp(-(drift ? 2.0 : grippy ? 11 : 7) * weatherGrip(state.weather) * dt);
+    const latSpeed = Math.hypot(r.vel.x - fx * speedF, r.vel.z - fz * speedF);
     const latX = (r.vel.x - fx * speedF) * gripK, latZ = (r.vel.z - fz * speedF) * gripK;
     r.vel.x = fx * speedF + latX; r.vel.z = fz * speedF + latZ;
+    if (state.mode === 'drift' && racing) {
+      if (drift && latSpeed > 2) {
+        r.driftChainT += dt; r.driftIdleT = 0;
+        const mult = 1 + Math.min(4, Math.floor(r.driftChainT / 2));
+        r.driftScore += latSpeed * 2 * mult * dt;
+        if (mult > r._driftMaxMult) {
+          r._driftMaxMult = mult;
+          showBanner(mult === 5 ? '🔥 MAX CHAIN ×5!' : '🔥 CHAIN ×' + mult, mult === 5 ? 1400 : 900);
+          beep(660 + mult * 60, 0.12, 0.14, 'triangle');
+        }
+      } else {
+        r.driftIdleT += dt;
+        if (r.driftIdleT > 1.5) { r.driftChainT = 0; r._driftMaxMult = 1; }
+      }
+    }
     // Drag + top speed
     const dragK = Math.exp(-0.28 * dt);
     r.vel.x *= dragK; r.vel.z *= dragK;
@@ -1509,6 +1526,7 @@ function updateAI(dt) {
       if (rel > -2 && rel < 15) { const t = (rel + 2) / 17; y = Math.sin(t * Math.PI) * 2.6; pitch = Math.cos(t * Math.PI) * 0.22; }
     }
     r.yaw = yawOf(r.scratchTan);
+    if (state.mode === 'drift') r.driftScore = (r.driftScore || 0) + dt * (r.def.skill || 28) * 0.32 * (0.75 + 0.25 * Math.sin(state.raceTime * 0.6 + (r.def.phase || 0) * 3));
     r.mesh.position.set(pos.x, y, pos.z);
     r.mesh.rotation.set(pitch, r.yaw, 0);
     for (const w of r.wheels) w.wheel.rotation.x += target * dt / 0.4;
@@ -1779,7 +1797,7 @@ function updateHUD() {
   const lap = clamp(Math.floor(player.totalProgress / trackLen) + 1, 1, getLaps());
   const lapTxt = lap + '/' + getLaps();
   if (lapTxt !== hudCache.lap) { hudCache.lap = lapTxt; el.lapTxt.textContent = lapTxt; }
-  const timeTxt = fmtTime(state.raceTime + penaltySeconds);
+  const timeTxt = state.mode === 'drift' ? fmtTime(Math.max(0, DRIFT_HEAT_S - state.raceTime)) : fmtTime(state.raceTime + penaltySeconds);
   if (timeTxt !== hudCache.time) { hudCache.time = timeTxt; el.timeTxt.textContent = timeTxt; }
   const cpTxt = (Math.max(0, player.lastCpCount) % 8) + '/8';
   if (cpTxt !== hudCache.cp) { hudCache.cp = cpTxt; el.cpTxt.textContent = cpTxt; }
@@ -1793,7 +1811,9 @@ function updateHUD() {
     hudCache.speed = speed; el.speedTxt.textContent = speed;
     el.speedTxt.classList.toggle('hot', speed >= 110);
   }
-  const stunt = Math.round(player.stuntScore);
+  const stunt = state.mode === 'drift'
+    ? Math.round(player.driftScore || 0) + ' ×' + (1 + Math.min(4, Math.floor((player.driftChainT || 0) / 2)))
+    : Math.round(player.stuntScore);
   if (stunt !== hudCache.stunt) { hudCache.stunt = stunt; el.stuntTxt.textContent = stunt; }
   const t = state.raceTime;
   const boostOn = t < player.fx.boostEnd, shieldOn = t < player.fx.shieldEnd, gripOn = t < player.fx.handlingEnd;
@@ -1882,6 +1902,17 @@ function drawMinimap() {
 
 /* ============================== Results ============================== */
 function projectedResults() {
+  if (state.mode === 'drift') {
+    // Placements by score; timeMs mirrors the server (higher score = lower time).
+    const rows = state.online && lastSnapshot
+      ? lastSnapshot.racers.map(r => ({
+          r: { def: { name: r.name, color: r.color }, isPlayer: r.id === serverId, stuntScore: r.driftScore || 0, driftScore: r.driftScore || 0 },
+          time: Math.max(1, DRIFT_HEAT_S - (r.driftScore || 0) / 1000),
+        }))
+      : racers.map(r => ({ r, time: Math.max(1, DRIFT_HEAT_S - (r.driftScore || 0) / 1000) }));
+    rows.sort((a, b) => a.time - b.time);
+    return rows;
+  }
   if (state.online && lastSnapshot) {
     // Authoritative rows straight from the race server snapshot
     const rows = lastSnapshot.racers.map(r => {
@@ -1954,7 +1985,7 @@ function showResults() {
     const gap = i === 0 ? '—' : '+' + (row.time - rows[0].time).toFixed(1) + 's';
     tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + escapeHtml(row.r.def.name) + '</td>' +
       '<td><span class="car-dot" style="background:#' + row.r.def.color.toString(16).padStart(6, '0') + '"></span>' + gap + '</td>' +
-      '<td>' + fmtTime(row.time) + '</td><td>' + (state.mode === 'stunt' ? Math.round(row.r.stuntScore || (row.r.isPlayer ? player.stuntScore : 0)) : '—') + '</td>';
+      '<td>' + fmtTime(row.time) + '</td><td>' + ((state.mode === 'stunt' || state.mode === 'drift') ? Math.round(row.r.stuntScore || row.r.driftScore || (row.r.isPlayer ? player.stuntScore : 0)) : '—') + '</td>';
     tb.appendChild(tr);
   });
   el.results.classList.remove('hidden');
@@ -2110,7 +2141,7 @@ async function submitResult(rows, myTime) {
     playerPosition: rows.findIndex(x => x.r.isPlayer) + 1,
     durationMs: Math.round(myTime * 1000),
     mode: state.mode, laps: getLaps(), penaltySeconds, trackId: state.trackId,
-    stuntScore: Math.round(player ? player.stuntScore : 0),
+    stuntScore: Math.round(state.mode === 'drift' ? (player ? player.driftScore || 0 : 0) : (player ? player.stuntScore : 0)),
   };
   if (state.session && state.session.raceId) {
     try {
@@ -3085,6 +3116,7 @@ function animate() {
         if (b) showChatLine(b.name, CHAT_PRESETS[Math.floor(Math.random() * CHAT_PRESETS.length)], false);
         nextBotChatAt = state.raceTime + 18 + Math.random() * 25;
       }
+      if (state.mode === 'drift' && state.raceTime >= DRIFT_HEAT_S) onPlayerFinish(); // heat over (offline)
     }
     if (state.online && (inputDirty || ++frameCount % 3 === 0)) { sendInputs(); inputDirty = false; }
     updatePickups(dt);
@@ -3150,7 +3182,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen, weather: state.weather, editorPoints: editorPoints.length, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
+      state: state.raceState, trackLen, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
