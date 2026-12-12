@@ -100,6 +100,9 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 .chat-chip:hover { color:#ffd23f; border-color:#ffd23f; }
 #partyBox { margin-top:10px; font-size:13px; color:#c4d2f7; line-height:1.6; background:rgba(10,16,38,.8); border:1px solid #2b3a66; border-radius:10px; padding:10px 13px; }
 #partyBox input { padding:6px 8px; font-size:14px; border-radius:8px; border:1px solid #41548c; background:rgba(10,16,38,.85); color:#fff; outline:none; text-transform:uppercase; }
+#editorPanel input[type=text] { padding:9px 11px; font-size:14px; border-radius:9px; border:1px solid #41548c; background:rgba(10,16,38,.85); color:#fff; outline:none; }
+.lib-row { display:flex; align-items:center; gap:8px; padding:5px 6px; border:1px solid #2b3a66; border-radius:8px; margin:5px 0; background:rgba(10,16,38,.6); font-size:13px; }
+.lib-row .lib-name { flex:1; color:#c4d2f7; }
 #watchBox { margin-top:10px; font-size:13px; color:#c4d2f7; line-height:1.6; background:rgba(10,16,38,.8); border:1px solid #2b3a66; border-radius:10px; padding:10px 13px; }
 #watchBox .watch-row { cursor:pointer; padding:2px 6px; border-radius:6px; }
 #watchBox .watch-row:hover { color:#ffd23f; background:rgba(255,140,26,.12); }

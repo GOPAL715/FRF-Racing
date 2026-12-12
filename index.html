@@ -105,6 +105,7 @@
           <option value="canyon">🏜 Canyon GP</option>
           <option value="forest">🌲 Forest Ring</option>
           <option value="harbor">⚓ Harbor GP</option>
+          <option value="custom" id="customTrackOpt" hidden>🛠 My track</option>
         </select>
       </div>
 
@@ -164,6 +165,7 @@
         <button id="statsBtn" class="link-btn">📊 My stats</button>
         <button id="garageBtn" class="link-btn">🚗 Garage</button>
         <button id="partyBtn" class="link-btn">👥 Party</button>
+        <button id="editorBtn" class="link-btn">🛠 Track builder</button>
         <button id="watchBtn" class="link-btn">👀 Watch races</button>
         <button id="settingsBtn" class="link-btn">⚙ Settings</button>
         <a class="link-btn" href="privacy.html" target="_blank" rel="noopener">Privacy</a>
@@ -211,6 +213,29 @@
       <button id="keyBindReset" class="ghost-btn">RESET KEYS</button>
       <button id="muteToggle" class="ghost-btn">🔊 SOUND ON</button>
       <button id="settingsClose" class="primary-btn">DONE</button>
+    </div>
+  </div>
+
+  <!-- ============ TRACK BUILDER ============ -->
+  <div id="editorPanel" class="overlay hidden">
+    <div class="overlay-panel wide">
+      <h2>🛠 TRACK BUILDER</h2>
+      <div id="editorCount" class="fld-note">0 points — click the ground to add (4–24 points, min 8m apart)</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center">
+        <button id="editorUndoBtn" class="ghost-btn">↩ Undo</button>
+        <button id="editorClearBtn" class="ghost-btn">Clear</button>
+        <input id="editorNameInput" type="text" placeholder="Track name" maxlength="24">
+        <button id="editorSaveBtn" class="ghost-btn">💾 Save</button>
+        <button id="editorShareBtn" class="ghost-btn">🔗 Share code</button>
+      </div>
+      <input id="shareCodeOutput" type="text" readonly placeholder="Share code appears here" style="width:100%">
+      <div style="display:flex;gap:8px;margin:8px 0">
+        <input id="importCodeInput" type="text" placeholder="Paste a track code" style="flex:1">
+        <button id="editorImportBtn" class="ghost-btn">📥 Import</button>
+      </div>
+      <div id="editorLib"></div>
+      <button id="editorRaceBtn" class="primary-btn" disabled>🏁 RACE THIS TRACK</button>
+      <button id="editorExitBtn" class="ghost-btn">EXIT BUILDER</button>
     </div>
   </div>
 
