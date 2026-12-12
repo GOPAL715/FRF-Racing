@@ -139,13 +139,13 @@ async function makeMatch(s, group) {
  *  with 5 bots after SOLO_FILL_MS. Multiplayer races contain only humans. */
 async function tryFormMatch(s, ticket) {
   const queued = await liveQueue(s);
-  const key = t => [t.mode, t.region, t.trackId || 'coast', t.code || ''].join('|');
+  const key = t => [t.mode, t.region, t.trackId || 'coast', t.code || '', t.partyId || ''].join('|');
   const group = queued.filter(t => key(t) === key(ticket));
   if (!group.length) return;
   const age = Date.now() - group[0].createdAt;
   if (group.length >= 3) await makeMatch(s, group.slice(0, RACE_SIZE));
   else if (group.length >= 2 && age >= 2500) await makeMatch(s, group);
-  else if (group.length === 1 && age > SOLO_FILL_MS && !group[0].code) await makeMatch(s, [group[0]]); // private tickets never bot-fill
+  else if (group.length === 1 && age > SOLO_FILL_MS && !group[0].code && !group[0].partyId) await makeMatch(s, [group[0]]); // private/party tickets never bot-fill
 }
 
 /** Load queued tickets, expire stale ones, return live ones (oldest first). */
@@ -278,8 +278,13 @@ const handleCreateTicket = wrap(async (req, res) => {
   const player = body.playerId ? await s.getPlayer(body.playerId) : null;
   if (!player) return sendJson(res, 401, { error: 'unknown playerId — sign in via POST /api/v1/auth/guest first' });
   const codeRaw = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+  let partyId = null;
+  if (typeof body.partyId === 'string' && body.partyId) {
+    const party = parties.get(body.partyId);
+    if (party && party.members.includes(body.playerId)) partyId = body.partyId;
+  }
   const ticket = {
-    ticketId: 't_' + hex(6), playerId: body.playerId, status: 'queued',
+    ticketId: 't_' + hex(6), playerId: body.playerId, status: 'queued', partyId,
     code: /^[A-Z0-9]{4,8}$/.test(codeRaw) ? codeRaw : null,
     region: body.region || 'auto', mode: body.mode || 'circuit', laps: body.laps ?? null,
     trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
@@ -406,7 +411,105 @@ const handleLeaderboard = wrap(async (req, res) => {
   return sendJson(res, 200, { trackId, mode: modeParam, entries: await s.getLeaderboard(trackId, limit, offset, modeParam) });
 });
 
+/* Parties — in-instance Map (serverless demo parity; the Node deployment
+ * persists parties in the shared queue backend). */
+const parties = new Map();
+const PARTY_CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function partyByCode(code) { return [...parties.values()].find(p => p.code === code) || null; }
+function removeFromPartyMap(playerId, exceptId) {
+  for (const [id, p] of parties) {
+    if (id === exceptId || !p.members.includes(playerId)) continue;
+    p.members = p.members.filter(x => x !== playerId);
+    if (p.leaderId === playerId) p.leaderId = p.members[0] || null;
+    if (!p.members.length) parties.delete(id);
+  }
+}
+async function partyView(s, p) {
+  const members = [];
+  for (const pid of p.members) {
+    const pl = await s.getPlayer(pid).catch(() => null);
+    members.push({ playerId: pid, displayName: pl ? pl.displayName : 'Racer', isLeader: pid === p.leaderId });
+  }
+  return { partyId: p.partyId, code: p.code, leaderId: p.leaderId, members, tickets: p.tickets || {}, createdAt: p.createdAt };
+}
+const handleCreateParty = wrap(async (req, res) => {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
+  const body = await readBody(req);
+  const me = await requirePlayer(req, res, body.playerId || null);
+  if (!me) return;
+  removeFromPartyMap(me.playerId, null);
+  let party = null;
+  for (let i = 0; i < 6 && !party; i++) {
+    const code = Array.from({ length: 6 }, () => PARTY_CODE_CHARS[Math.floor(Math.random() * PARTY_CODE_CHARS.length)]).join('');
+    if (!partyByCode(code)) party = { partyId: 'party_' + hex(4), code, leaderId: me.playerId, members: [me.playerId], tickets: {}, createdAt: new Date().toISOString() };
+  }
+  if (!party) return sendJson(res, 503, { error: 'could not allocate a party code — retry' });
+  parties.set(party.partyId, party);
+  return sendJson(res, 201, await partyView(await store(), party));
+});
+const handleJoinParty = wrap(async (req, res) => {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
+  const body = await readBody(req);
+  const me = await requirePlayer(req, res, body.playerId || null);
+  if (!me) return;
+  const party = partyByCode(String(body.code || '').trim().toUpperCase());
+  if (!party) return sendJson(res, 404, { error: 'party not found for that code' });
+  if (!party.members.includes(me.playerId)) {
+    if (party.members.length >= 8) return sendJson(res, 400, { error: 'party is full (8 max)' });
+    removeFromPartyMap(me.playerId, party.partyId);
+    party.members.push(me.playerId);
+  }
+  return sendJson(res, 200, await partyView(await store(), party));
+});
+const handleGetParty = wrap(async (req, res) => {
+  const me = await requirePlayer(req, res);
+  if (!me) return;
+  const party = parties.get(req.query.partyId);
+  if (!party) return sendJson(res, 404, { error: 'party not found' });
+  if (!party.members.includes(me.playerId)) return sendJson(res, 403, { error: 'forbidden — not a party member' });
+  return sendJson(res, 200, await partyView(await store(), party));
+});
+const handlePartyLeave = wrap(async (req, res) => {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
+  const body = await readBody(req);
+  const me = await requirePlayer(req, res, body.playerId || null);
+  if (!me) return;
+  const party = parties.get(req.query.partyId);
+  if (!party) return sendJson(res, 404, { error: 'party not found' });
+  if (!party.members.includes(me.playerId)) return sendJson(res, 403, { error: 'forbidden — not a party member' });
+  party.members = party.members.filter(id => id !== me.playerId);
+  if (party.leaderId === me.playerId) party.leaderId = party.members[0] || null;
+  if (!party.members.length) parties.delete(party.partyId);
+  return sendJson(res, 200, { ok: true });
+});
+const handlePartyQueue = wrap(async (req, res) => {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
+  const body = await readBody(req);
+  const me = await requirePlayer(req, res, body.playerId || null);
+  if (!me) return;
+  const s = await store();
+  const party = parties.get(req.query.partyId);
+  if (!party) return sendJson(res, 404, { error: 'party not found' });
+  if (party.leaderId !== me.playerId) return sendJson(res, 403, { error: 'forbidden — only the party leader can queue the party' });
+  const tickets = {};
+  for (const pid of party.members) {
+    const ticket = {
+      ticketId: 't_' + hex(6), playerId: pid, status: 'queued', code: null, partyId: party.partyId,
+      region: body.region || 'auto', mode: body.mode || 'circuit', laps: body.laps ?? null,
+      trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
+      host: req.headers.host || 'localhost',
+      createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
+    };
+    await s.saveTicket(ticket);
+    await s.queueAdd(ticket.ticketId);
+    tickets[pid] = ticket.ticketId;
+  }
+  party.tickets = tickets;
+  return sendJson(res, 201, { ok: true, tickets, leaderTicketId: tickets[me.playerId] });
+});
+
 module.exports = {
   handleHealth, handleVersion, handleMetrics, handleGuest, handleRegister, handleLogin, handleRefresh, handleCreateTicket, handleTicketById,
   handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory, handleLeaderboard,
+  handleCreateParty, handleJoinParty, handleGetParty, handlePartyQueue, handlePartyLeave,
 };

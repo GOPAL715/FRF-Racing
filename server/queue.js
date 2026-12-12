@@ -13,6 +13,8 @@
  * Interface (all async):
  *   createTicket(ticket) / getTicket(id) / saveTicket(ticket) / deleteTicket(id)
  *   queuedTickets()              -> tickets with status 'queued'
+ *   saveParty(party) / getParty(id) / getPartyByCode(code) / deleteParty(id)
+ *   getPartyByPlayer(playerId)   -> party a player belongs to (party queue)
  *   saveLobby(lobby) / getLobby(id)
  *   registerRoom(raceId, info) / unregisterRoom(raceId) / listRooms()
  *                                -> cross-instance race-room registry (which
@@ -46,6 +48,10 @@ const EXTEND_LUA = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.c
 const RELEASE_LUA = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
 
 const ticketKey = id => 'frf:ticket:' + id;
+const PARTY_TTL_S = 7200; // parties idle-expire after 2 h
+const partyKey = id => 'frf:party:' + id;
+const partyCodeKey = code => 'frf:partycode:' + code;
+const partyPlayerKey = pid => 'frf:partyplayer:' + pid;
 const lobbyKey = id => 'frf:lobby:' + id;
 const roomKey = id => 'frf:room:' + id;
 const QUEUE_KEY = 'frf:queue';
@@ -61,12 +67,18 @@ class MemoryBackend {
     this.lobbies = new Map();
     this.rooms = new Map();
     this.claims = new Map();
+    this.parties = new Map();
   }
   async createTicket(t) { this.tickets.set(t.ticketId, t); }
   async getTicket(id) { return this.tickets.get(id) || null; }
   async saveTicket(t) { this.tickets.set(t.ticketId, t); }
   async deleteTicket(id) { this.tickets.delete(id); }
   async queuedTickets() { return [...this.tickets.values()].filter(t => t.status === 'queued'); }
+  async saveParty(p) { this.parties.set(p.partyId, p); }
+  async getParty(id) { return this.parties.get(id) || null; }
+  async getPartyByCode(code) { return [...this.parties.values()].find(p => p.code === code) || null; }
+  async deleteParty(id) { this.parties.delete(id); }
+  async getPartyByPlayer(playerId) { return [...this.parties.values()].find(p => p.members.includes(playerId)) || null; }
   async saveLobby(l) { this.lobbies.set(l.lobbyId, l); }
   async getLobby(id) { return this.lobbies.get(id) || null; }
   async registerRoom(id, info) { this.rooms.set(id, info); }
@@ -94,6 +106,9 @@ class MemoryBackend {
     for (const [id, l] of this.lobbies) {
       const ts = Date.parse(l.createdAt || '');
       if (Number.isFinite(ts) && nowMs - ts > 3600000) { this.lobbies.delete(id); removed++; }
+    }
+    for (const [id, p] of this.parties) {
+      if (nowMs - (p.createdAtMs || 0) > PARTY_TTL_S * 1000) { this.parties.delete(id); removed++; }
     }
     return removed;
   }
@@ -149,6 +164,35 @@ class RedisBackend {
       if (t.status === 'queued') out.push(t);
     });
     return out;
+  }
+  async saveParty(p) {
+    const m = this.redis.multi();
+    m.set(partyKey(p.partyId), JSON.stringify(p), 'EX', PARTY_TTL_S);
+    m.set(partyCodeKey(p.code), p.partyId, 'EX', PARTY_TTL_S);
+    for (const pid of p.members) m.set(partyPlayerKey(pid), p.partyId, 'EX', PARTY_TTL_S);
+    await m.exec();
+  }
+  async getParty(id) {
+    const raw = await this.redis.get(partyKey(id));
+    return raw ? JSON.parse(raw) : null;
+  }
+  async getPartyByCode(code) {
+    const id = await this.redis.get(partyCodeKey(code));
+    return id ? this.getParty(id) : null;
+  }
+  async getPartyByPlayer(playerId) {
+    const id = await this.redis.get(partyPlayerKey(playerId));
+    return id ? this.getParty(id) : null;
+  }
+  async deleteParty(id) {
+    const p = await this.getParty(id);
+    const m = this.redis.multi();
+    m.del(partyKey(id));
+    if (p) {
+      m.del(partyCodeKey(p.code));
+      for (const pid of p.members) m.del(partyPlayerKey(pid));
+    }
+    await m.exec();
   }
   async saveLobby(l) { await this.redis.set(lobbyKey(l.lobbyId), JSON.stringify(l), 'EX', LOBBY_TTL_S); }
   async getLobby(id) {

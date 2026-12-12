@@ -123,6 +123,24 @@ function createServer(opts = {}) {
     }
   }
 
+  const PARTY_CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  async function partyView(party) {
+    const members = [];
+    for (const pid of party.members) {
+      const pl = await store.getPlayer(pid).catch(() => null);
+      members.push({ playerId: pid, displayName: pl ? pl.displayName : 'Racer', isLeader: pid === party.leaderId });
+    }
+    return { partyId: party.partyId, code: party.code, leaderId: party.leaderId, members, tickets: party.tickets || {}, createdAt: party.createdAt };
+  }
+  async function removeFromParty(playerId, exceptPartyId) {
+    const party = await backend.getPartyByPlayer(playerId).catch(() => null);
+    if (!party || party.partyId === exceptPartyId || !party.members.includes(playerId)) return;
+    party.members = party.members.filter(id => id !== playerId);
+    if (party.leaderId === playerId) party.leaderId = party.members[0] || null;
+    if (!party.members.length) await backend.deleteParty(party.partyId);
+    else await backend.saveParty(party);
+  }
+
   // Gather queued players (same mode+region+track) into one lobby/race:
   // 3+ humans match immediately as a humans-only race; 2 humans match after a
   // 2.5 s grace window (a third may join); a lone ticket fills with 5 bots
@@ -148,7 +166,7 @@ function createServer(opts = {}) {
         const fresh = (await backend.queuedTickets()).filter(t => t.region === region);
         const groups = new Map();
         for (const t of fresh) {
-          const key = t.mode + '|' + (t.trackId || 'coast') + '|' + (t.code || '');
+          const key = t.mode + '|' + (t.trackId || 'coast') + '|' + (t.code || '') + '|' + (t.partyId || '');
           if (!groups.has(key)) groups.set(key, []);
           groups.get(key).push(t);
         }
@@ -157,7 +175,7 @@ function createServer(opts = {}) {
           const age = Date.now() - group[0].createdAt;
           if (group.length >= 3) await makeMatch(group.splice(0, Math.min(group.length, RACE_SIZE)));
           else if (group.length >= 2 && age >= 2500) await makeMatch(group.splice(0, group.length));
-          else if (group.length === 1 && age > SOLO_FILL_MS && !group[0].code) await makeMatch(group.splice(0, 1)); // private tickets never bot-fill
+          else if (group.length === 1 && age > SOLO_FILL_MS && !group[0].code && !group[0].partyId) await makeMatch(group.splice(0, 1)); // private/party tickets never bot-fill
         }
       }, region);
     }
@@ -384,6 +402,91 @@ function createServer(opts = {}) {
           return sendJson(res, 200, { playerId: player.playerId, token, expiresInSec: tokenTtlSec });
         }
 
+        // POST /api/v1/parties  {playerId} -> party (create; caller becomes leader)
+        if (p === '/api/v1/parties' && req.method === 'POST') {
+          const body = await readBody(req);
+          const me = await requirePlayer(req, res, body.playerId || null);
+          if (!me) return;
+          if (guestRateLimited(req)) return sendJson(res, 429, { error: 'too many party changes — wait a minute and retry' });
+          await removeFromParty(me.playerId, null);
+          let party = null;
+          for (let i = 0; i < 6 && !party; i++) {
+            const code = Array.from({ length: 6 }, () => PARTY_CODE_CHARS[Math.floor(Math.random() * PARTY_CODE_CHARS.length)]).join('');
+            if (!(await backend.getPartyByCode(code).catch(() => null))) {
+              party = { partyId: 'party_' + crypto.randomBytes(4).toString('hex'), code, leaderId: me.playerId, members: [me.playerId], tickets: {}, createdAt: new Date().toISOString(), createdAtMs: Date.now() };
+            }
+          }
+          if (!party) return sendJson(res, 503, { error: 'could not allocate a party code — retry' });
+          await backend.saveParty(party);
+          return sendJson(res, 201, await partyView(party));
+        }
+
+        // POST /api/v1/parties/join  {playerId, code}
+        if (p === '/api/v1/parties/join' && req.method === 'POST') {
+          const body = await readBody(req);
+          const me = await requirePlayer(req, res, body.playerId || null);
+          if (!me) return;
+          const code = String(body.code || '').trim().toUpperCase();
+          const party = await backend.getPartyByCode(code).catch(() => null);
+          if (!party) return sendJson(res, 404, { error: 'party not found for that code' });
+          if (!party.members.includes(me.playerId)) {
+            if (party.members.length >= 8) return sendJson(res, 400, { error: 'party is full (8 max)' });
+            await removeFromParty(me.playerId, party.partyId);
+            party.members.push(me.playerId);
+            await backend.saveParty(party);
+          }
+          return sendJson(res, 200, await partyView(party));
+        }
+
+        const partyMatch = p.match(/^\/api\/v1\/parties\/([\w-]+)(?:\/(queue|leave))?$/);
+        if (partyMatch && !partyMatch[2] && req.method === 'GET') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const party = await backend.getParty(partyMatch[1]).catch(() => null);
+          if (!party) return sendJson(res, 404, { error: 'party not found' });
+          if (!party.members.includes(me.playerId)) return sendJson(res, 403, { error: 'forbidden — not a party member' });
+          return sendJson(res, 200, await partyView(party));
+        }
+        if (partyMatch && partyMatch[2] === 'leave' && req.method === 'POST') {
+          const body = await readBody(req).catch(() => ({}));
+          const me = await requirePlayer(req, res, body.playerId || null);
+          if (!me) return;
+          const party = await backend.getParty(partyMatch[1]).catch(() => null);
+          if (!party) return sendJson(res, 404, { error: 'party not found' });
+          if (!party.members.includes(me.playerId)) return sendJson(res, 403, { error: 'forbidden — not a party member' });
+          party.members = party.members.filter(id => id !== me.playerId);
+          if (party.leaderId === me.playerId) party.leaderId = party.members[0] || null;
+          if (!party.members.length) await backend.deleteParty(party.partyId);
+          else await backend.saveParty(party);
+          return sendJson(res, 200, { ok: true });
+        }
+        if (partyMatch && partyMatch[2] === 'queue' && req.method === 'POST') {
+          const body = await readBody(req).catch(() => ({}));
+          const me = await requirePlayer(req, res, body.playerId || null);
+          if (!me) return;
+          const party = await backend.getParty(partyMatch[1]).catch(() => null);
+          if (!party) return sendJson(res, 404, { error: 'party not found' });
+          if (party.leaderId !== me.playerId) return sendJson(res, 403, { error: 'forbidden — only the party leader can queue the party' });
+          const fwdProto = String((req.headers && req.headers['x-forwarded-proto']) || '').split(',')[0].trim();
+          const wsProto = (fwdProto || (req.socket.encrypted ? 'https' : 'http')) === 'https' ? 'wss' : 'ws';
+          const reqRegion = body.region || 'auto';
+          const tickets = {};
+          for (const pid of party.members) {
+            const ticket = {
+              ticketId: 't_' + crypto.randomBytes(6).toString('hex'), playerId: pid, status: 'queued', code: null, partyId: party.partyId,
+              region: reqRegion === 'auto' ? instanceRegion : reqRegion, mode: body.mode || 'circuit', laps: body.laps ?? null,
+              trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
+              wsHost: wsProto + '://' + ((req.headers && req.headers.host) || 'localhost:3000') + '/race',
+              createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
+            };
+            await backend.createTicket(ticket);
+            tickets[pid] = ticket.ticketId;
+          }
+          party.tickets = tickets;
+          await backend.saveParty(party);
+          return sendJson(res, 201, { ok: true, tickets, leaderTicketId: tickets[me.playerId] });
+        }
+
         // POST /api/v1/matchmaking/tickets {playerId, region, mode, ...} -> {ticketId}
         if (p === '/api/v1/matchmaking/tickets' && req.method === 'POST') {
           const body = await readBody(req);
@@ -402,8 +505,13 @@ function createServer(opts = {}) {
           const reqRegion = body.region || 'auto';
           const codeRaw = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
           const code = /^[A-Z0-9]{4,8}$/.test(codeRaw) ? codeRaw : null; // private-room code (optional)
+          let partyId = null;
+          if (typeof body.partyId === 'string' && body.partyId) {
+            const party = await backend.getParty(body.partyId).catch(() => null);
+            if (party && party.members.includes(body.playerId)) partyId = body.partyId;
+          }
           const ticket = {
-            ticketId, playerId: body.playerId, status: 'queued', code,
+            ticketId, playerId: body.playerId, status: 'queued', code, partyId,
             region: reqRegion === 'auto' ? instanceRegion : reqRegion, mode: body.mode || 'circuit', laps: body.laps ?? null,
             trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
             wsHost: wsProto + '://' + ((req.headers && req.headers.host) || 'localhost:3000') + '/race',

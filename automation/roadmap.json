@@ -487,10 +487,11 @@
     {
       "id": "party-queue",
       "title": "Party queue: party codes + member list, leader queues members together (matcher grouping)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "weather-variants",

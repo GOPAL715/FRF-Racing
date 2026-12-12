@@ -636,6 +636,48 @@ async function main() {
       await privSrv.closeStores();
     }
 
+    // --- Party queue: create/join by code, leader queues members into one race ---
+    {
+      const partySrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend() });
+      await new Promise(r => partySrv.listen(0, '127.0.0.1', r));
+      const pb2 = 'http://127.0.0.1:' + partySrv.address().port;
+      const pcall2 = async (method, path, body, token) => {
+        const res = await fetch(pb2 + path, {
+          method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        return { status: res.status, json: await res.json().catch(() => ({})) };
+      };
+      const pg1 = await pcall2('POST', '/api/v1/auth/guest', { displayName: 'Party1', color: '#111111' });
+      const pg2 = await pcall2('POST', '/api/v1/auth/guest', { displayName: 'Party2', color: '#222222' });
+      const pg3 = await pcall2('POST', '/api/v1/auth/guest', { displayName: 'Party3', color: '#333333' });
+      const created = await pcall2('POST', '/api/v1/parties', { playerId: pg1.json.playerId }, pg1.json.token);
+      assert(created.status === 201 && created.json.code && created.json.leaderId === pg1.json.playerId, 'party created with code + leader');
+      const joined = await pcall2('POST', '/api/v1/parties/join', { playerId: pg2.json.playerId, code: created.json.code.toLowerCase() }, pg2.json.token);
+      assert(joined.status === 200 && joined.json.members.length === 2, 'second player joined party by code (case-insensitive)');
+      const peek3 = await pcall2('GET', '/api/v1/parties/' + created.json.partyId, undefined, pg3.json.token);
+      assert(peek3.status === 403, 'non-member cannot view party (403)');
+      const badQueue = await pcall2('POST', '/api/v1/parties/' + created.json.partyId + '/queue', { playerId: pg2.json.playerId, mode: 'circuit' }, pg2.json.token);
+      assert(badQueue.status === 403, 'non-leader cannot queue the party (403)');
+      const queued = await pcall2('POST', '/api/v1/parties/' + created.json.partyId + '/queue', { playerId: pg1.json.playerId, mode: 'circuit', trackId: 'forest', laps: 2 }, pg1.json.token);
+      assert(queued.status === 201 && queued.json.tickets[pg1.json.playerId] && queued.json.tickets[pg2.json.playerId], 'leader queue creates tickets for all members');
+      let tm1 = null, tm2 = null;
+      for (let i = 0; i < 40 && !(tm1 && tm2); i++) {
+        await new Promise(r => setTimeout(r, 250));
+        if (!tm1) { const x = await pcall2('GET', '/api/v1/matchmaking/tickets/' + queued.json.tickets[pg1.json.playerId], undefined, pg1.json.token); if (x.json.status === 'matched') tm1 = x.json; }
+        if (!tm2) { const x = await pcall2('GET', '/api/v1/matchmaking/tickets/' + queued.json.tickets[pg2.json.playerId], undefined, pg2.json.token); if (x.json.status === 'matched') tm2 = x.json; }
+      }
+      assert(tm1 && tm2 && tm1.raceId === tm2.raceId, 'party tickets matched into the same race');
+      const plobby2 = await pcall2('GET', '/api/v1/lobbies/' + tm1.lobbyId, undefined, pg1.json.token);
+      assert(plobby2.json.racers.length === 2 && plobby2.json.racers.every(r => !r.isBot), 'party lobby = only the 2 party members (humans only)');
+      const left = await pcall2('POST', '/api/v1/parties/' + created.json.partyId + '/leave', { playerId: pg2.json.playerId }, pg2.json.token);
+      assert(left.status === 200, 'member can leave party');
+      const afterLeave = await pcall2('GET', '/api/v1/parties/' + created.json.partyId, undefined, pg1.json.token);
+      assert(afterLeave.json.members.length === 1, 'party view reflects leave');
+      partySrv.close();
+      await partySrv.closeStores();
+    }
+
     const home = await fetch(base + '/');
     const html = await home.text();
     assert(home.status === 200 && html.includes('FRF'), 'static game served at /');
