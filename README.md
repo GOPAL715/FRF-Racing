@@ -71,6 +71,8 @@ Client ──HTTP──▶ API (auth · matchmaking · lobbies · results · pro
                               simulates every car, validates inputs/pickups/resets/finishes
 ```
 
+<img src="docs/architecture.svg" alt="FRF Race system architecture" width="100%">
+
 1. Guest sign-in (`POST /api/v1/auth/guest`) → token. The token is **enforced**:
    every endpoint except sign-in/health/metrics requires
    `Authorization: Bearer <token>` (401 missing/invalid), mutating/personal
