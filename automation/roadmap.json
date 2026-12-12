@@ -246,10 +246,11 @@
     {
       "id": "readme-screenshots",
       "title": "README screenshots captured via browser automation (docs/img)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node automation/capture-screenshots.mjs"
-      ]
+      ],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "architecture-diagram",
