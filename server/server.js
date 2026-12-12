@@ -63,6 +63,17 @@ function createServer(opts = {}) {
   const store = opts.store || createStoreFromEnv();      // store.js: JSON file or PostgreSQL
   const backend = opts.backend || createBackendFromEnv(); // queue.js: memory or Redis
   const instanceId = (opts.instanceId || (crypto.randomBytes(4).toString('hex') + '@' + process.pid));
+  // Regional routing: this instance's region ('auto' tickets adopt it), and an
+  // optional region -> race-server URL map (REGION_HOSTS env, JSON). When a
+  // ticket's region has an advertised host, clients pin their socket there;
+  // otherwise they connect to the matching instance directly (see wsHost).
+  const instanceRegion = opts.region || process.env.RACE_REGION || 'auto';
+  let regionHosts = opts.regionHosts || {};
+  if (!opts.regionHosts && process.env.REGION_HOSTS) {
+    try { regionHosts = JSON.parse(process.env.REGION_HOSTS); }
+    catch (e) { console.error('[server] ignoring invalid REGION_HOSTS JSON:', e.message); regionHosts = {}; }
+  }
+  const maxHumansPerInstance = opts.maxHumansPerInstance || parseInt(process.env.MAX_HUMANS_PER_INSTANCE, 10) || 64;
   const rateHits = new Map();  // ip -> [ts]
   const SOLO_FILL_MS = 6000;   // start with bots if no second human joins in time
 
@@ -79,7 +90,10 @@ function createServer(opts = {}) {
     });
     for (const t of group) {
       t.status = 'matched'; t.lobbyId = lobbyId; t.raceId = raceId; t.laps = laps; t.trackId = trackId;
-      t.server = { host: t.wsHost || 'ws://localhost:3000/race', region: t.region, tickRate: TICK_RATE, protocol: 'websocket' };
+      // Advertise the region's race host when configured; else the matching
+      // instance's own race endpoint (t.wsHost) — either way the client pins
+      // its socket to exactly one instance and the room is created there.
+      t.server = { host: regionHosts[t.region] || t.wsHost || 'ws://localhost:3000/race', region: t.region, tickRate: TICK_RATE, protocol: 'websocket' };
       await backend.saveTicket(t);
     }
   }
@@ -190,9 +204,12 @@ function createServer(opts = {}) {
           // race to this instance even behind a load balancer.
           const fwdProto = String((req.headers && req.headers['x-forwarded-proto']) || '').split(',')[0].trim();
           const wsProto = (fwdProto || (req.socket.encrypted ? 'https' : 'http')) === 'https' ? 'wss' : 'ws';
+          // 'auto' adopts this instance's region so auto players match the
+          // region's players instead of forming a separate pool.
+          const reqRegion = body.region || 'auto';
           const ticket = {
             ticketId, playerId: body.playerId, status: 'queued',
-            region: body.region || 'auto', mode: body.mode || 'circuit', laps: body.laps ?? null,
+            region: reqRegion === 'auto' ? instanceRegion : reqRegion, mode: body.mode || 'circuit', laps: body.laps ?? null,
             trackId: TRACK_IDS.includes(body.trackId) ? body.trackId : 'coast',
             wsHost: wsProto + '://' + ((req.headers && req.headers.host) || 'localhost:3000') + '/race',
             createdAt: Date.now(), lobbyId: null, raceId: null, server: null,
@@ -277,7 +294,7 @@ function createServer(opts = {}) {
           return sendJson(res, 200, { playerId: id, history: await store.getHistory(id) });
         }
 
-        if (p === '/api/v1/health') return sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: TICK_RATE });
+        if (p === '/api/v1/health') return sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: TICK_RATE, instanceId, region: instanceRegion });
 
         // GET /api/v1/metrics — lightweight ops view (uptime checks, dashboards)
         if (p === '/api/v1/metrics') {
@@ -291,12 +308,16 @@ function createServer(opts = {}) {
           const roomsByInstance = {};
           for (const r of registered) { const k = r.instanceId || 'unknown'; roomsByInstance[k] = (roomsByInstance[k] || 0) + 1; }
           return sendJson(res, 200, {
-            service: 'frf-race-api', tickRate: TICK_RATE, instanceId,
+            service: 'frf-race-api', tickRate: TICK_RATE, instanceId, region: instanceRegion,
             uptimeSec: Math.round(process.uptime()),
             players, racesRecorded,
             ticketsQueued: queued.length,
             raceRooms: rooms.length, humansOnline,
             registeredRooms: registered.length, roomsByInstance,
+            // Autoscaling signals: scale out when tickets queue or utilization
+            // stays high; scale in only after drain (SIGTERM closes cleanly).
+            maxHumansPerInstance,
+            utilization: Math.round((humansOnline / Math.max(1, maxHumansPerInstance)) * 100) / 100,
           });
         }
 
@@ -348,10 +369,28 @@ function createServer(opts = {}) {
 
 if (require.main === module) {
   const port = parseInt(process.env.PORT || '3000', 10);
-  createServer().listen(port, () => {
-    console.log('FRF Race API + game on http://localhost:' + port);
+  const srv = createServer();
+  srv.listen(port, () => {
+    console.log('FRF Race API + game on http://localhost:' + port + ' (instance ' + srv.instanceId + ', region ' + (process.env.RACE_REGION || 'auto') + ')');
     console.log('  API: POST /api/v1/auth/guest · /api/v1/matchmaking/tickets · GET /api/v1/lobbies/{id} · POST /api/v1/races/{id}/results');
   });
+  // Graceful drain for autoscaling/rolling deploys: stop accepting, close the
+  // race tick loop + stores, then exit. In-flight races are lost by design
+  // (clients fall back to offline), but no half-written records.
+  let shuttingDown = false;
+  const shutdown = sig => {
+    if (shuttingDown) return; shuttingDown = true;
+    console.log('[server] ' + sig + ' — draining (' + srv.instanceId + ')...');
+    const force = setTimeout(() => { console.error('[server] drain timeout, forcing exit'); process.exit(1); }, 5000);
+    srv.close(async () => {
+      try { await srv.raceServer.close(); await srv.closeStores(); } catch { /* noop */ }
+      clearTimeout(force);
+      console.log('[server] drained, goodbye');
+      process.exit(0);
+    });
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 module.exports = { createServer };

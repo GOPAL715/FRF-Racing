@@ -102,3 +102,23 @@ queue survives via ticket TTLs) but guest profiles and results persist
   domain all instances share that host, so keep sticky sessions at Caddy
   (or give instances distinct hostnames) until rooms themselves are shared —
   a single instance comfortably serves the launch audience
+
+## Regional + autoscaling
+
+Set per instance: `RACE_REGION=eu|us|asia` and optionally
+`REGION_HOSTS={"eu":"wss://race-eu.example.com/race",...}` (plus
+`MAX_HUMANS_PER_INSTANCE`, default 64).
+
+- Players pick a region in the menu (`auto` adopts the matching instance's
+  region, so auto players join that region's pool instead of a separate one).
+- If the ticket's region has an advertised host in `REGION_HOSTS`, the
+  ticket's `server.host` points there and the client races on that region's
+  instance; otherwise it races on the matching instance. Rooms register in
+  Redis (`roomsByInstance` in `/api/v1/metrics`), so any instance can see
+  where races live.
+- **Scale out** when `ticketsQueued > 0` persists (~10 s) or any instance's
+  `utilization` (humans/capacity) stays > ~0.7. **Scale in** by SIGTERM:
+  the process drains (stops accepting, closes tick loop + stores, exits 0);
+  in-flight races end and their clients fall back to offline — drain only
+  instances whose `registeredRooms`/`raceRooms` are 0 (or accept the cut).
+  With Redis the matchmaking queue survives instance churn (ticket TTLs).

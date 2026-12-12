@@ -148,9 +148,16 @@ socket itself is pinned (or use sticky sessions at the balancer). Live
 rooms also register in a shared Redis registry (`/api/v1/metrics` reports
 `roomsByInstance`), so every instance can see where races are hosted.
 
+Regional routing + autoscaling signals are in: instances declare
+`RACE_REGION`, `auto` tickets adopt it, per-region race hosts can be
+advertised via `REGION_HOSTS` (the ticket's `server.host` pins the client),
+`/api/v1/metrics` exposes per-instance utilization, and SIGTERM drains
+cleanly for scale-in (see DEPLOY.md). Room *simulation* is still
+per-instance (registry-only sharing) — moving live sim state is the
+remaining step there.
+
 Next, in order: ① replace the placeholder contact addresses in
-`privacy.html`/`terms.html` and launch the web beta · ② regional race
-servers, shared race rooms, and autoscaling by queued players · ③
-(optional) Unity scene from `unity/README.md` using the same tuning values,
-with Fusion **or** Netcode dedicated-server transport behind the same
-input/snapshot contract.
+`privacy.html`/`terms.html` and launch the web beta (needs the launch
+domain) · ② (optional) Unity scene from `unity/README.md` using the same
+tuning values, with Fusion **or** Netcode dedicated-server transport behind
+the same input/snapshot contract.

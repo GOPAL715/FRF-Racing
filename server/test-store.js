@@ -149,6 +149,26 @@ async function main() {
 
     const metrics = await call(baseB, 'GET', '/api/v1/metrics');
     assert(metrics.status === 200 && metrics.json.players >= 1 && metrics.json.racesRecorded >= 1, 'metrics via B see shared PG counts');
+    assert(metrics.json.utilization >= 0 && metrics.json.maxHumansPerInstance > 0, 'metrics expose autoscaling signals (utilization/capacity)');
+
+    // Regional routing: instance C (region eu, advertised EU race host).
+    // An 'auto' ticket adopts C's region and gets the EU host advertised.
+    const srvC = createServer({ store: storeB, backend: backendB, region: 'eu', regionHosts: { eu: 'wss://race-eu.example.invalid/race' } });
+    await new Promise(r => srvC.listen(0, '127.0.0.1', r));
+    const baseC = 'http://127.0.0.1:' + srvC.address().port;
+    const tC = await call(baseC, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, region: 'auto', mode: 'circuit', trackId: 'forest' });
+    assert(tC.status === 201, 'regional ticket created via C');
+    let mC = null;
+    for (let i = 0; i < 80 && !mC; i++) {
+      await new Promise(r => setTimeout(r, 300));
+      const t = await call(baseC, 'GET', '/api/v1/matchmaking/tickets/' + tC.json.ticketId);
+      if (t.json.status === 'matched') mC = t.json;
+    }
+    assert(mC && mC.server && mC.server.host === 'wss://race-eu.example.invalid/race',
+      'auto ticket adopted eu region and got advertised EU race host');
+    const lobbyC = await call(baseC, 'GET', '/api/v1/lobbies/' + mC.lobbyId);
+    assert(lobbyC.status === 200 && lobbyC.json.region === 'eu' && lobbyC.json.trackId === 'forest', 'regional lobby carries eu region + requested track');
+    srvC.close(); // http only — store/backend are shared with B (closed in finally)
 
     console.log('\nPOSTGRESQL/REDIS MULTI-INSTANCE TEST PASSED');
   } finally {
