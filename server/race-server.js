@@ -459,7 +459,10 @@ function attachRaceServer(httpServer, opts = {}) {
      proxied connId comes back via `frf:relay:<raceId>:state`. */
   const relay = opts.relay || null;
   const relayUnsubs = new Map(); // raceId -> unsubscribe (owner input subs)
-  const proxyState = new Map();  // conn -> {raceId, playerId, connId, unsub, retry}
+  const proxyState = new Map();  // conn -> {raceId, playerId, connId, unsub, retry, watchdog, lastSeen, sawActive}
+  const claimTokens = new Map(); // raceId -> ownership lease token (owned rooms)
+  const roomInfos = new Map();   // raceId -> registry info (for heartbeat refresh)
+  let lastClaimRefreshAt = Date.now();
   const inChannel = raceId => 'frf:relay:' + raceId + ':in';
   const stateChannel = raceId => 'frf:relay:' + raceId + ':state';
   function relayConnFor(raceId, connId) {
@@ -491,17 +494,34 @@ function attachRaceServer(httpServer, opts = {}) {
   }
   async function startProxy(conn, raceId, joinMsg) {
     const connId = crypto.randomBytes(6).toString('hex');
+    const px = {
+      raceId, playerId: String(joinMsg.playerId || ''), connId,
+      unsub: null, retry: null, watchdog: null, lastSeen: Date.now(), sawActive: false,
+    };
     let welcomed = false;
-    const unsub = await relay.subscribe(stateChannel(raceId), pkt => {
+    px.unsub = await relay.subscribe(stateChannel(raceId), pkt => {
       if (!pkt || (pkt.connId !== connId && pkt.connId !== null)) return;
+      px.lastSeen = Date.now();
+      if (pkt.msg && pkt.msg.type === 'state') px.sawActive = true;
       if (pkt.msg && pkt.msg.type === 'welcome') welcomed = true;
       try { conn.send(pkt.msg); } catch { /* socket gone */ }
       if (pkt.msg && (pkt.msg.type === 'closed' || pkt.msg.type === 'error')) { try { conn.close(); } catch { /* noop */ } }
     });
+    // Owner-death detection: once racing, silence >6 s means the owner is
+    // gone — close so the client starts its normal reconnect/fallback path
+    // instead of hanging on a dead room. (Not armed while merely waiting.)
+    px.watchdog = setInterval(() => {
+      if (px.sawActive && Date.now() - px.lastSeen > 6000) {
+        clearInterval(px.watchdog);
+        try { conn.send({ type: 'error', error: 'owner unreachable' }); } catch { /* noop */ }
+        try { conn.close(); } catch { /* noop */ }
+      }
+    }, 1000);
+    px.watchdog.unref && px.watchdog.unref();
     const sendJoin = () => Promise.resolve(relay.publish(inChannel(raceId), { kind: 'join', connId, msg: joinMsg })).catch(() => {});
-    const retry = setInterval(() => { if (!welcomed) sendJoin(); else clearInterval(retry); }, 500);
-    retry.unref && retry.unref();
-    proxyState.set(conn, { raceId, playerId: String(joinMsg.playerId || ''), connId, unsub, retry });
+    px.retry = setInterval(() => { if (!welcomed) sendJoin(); else clearInterval(px.retry); }, 500);
+    px.retry.unref && px.retry.unref();
+    proxyState.set(conn, px);
     await sendJoin();
   }
   const resultsStore = new Map(); // raceId -> verified results (kept after the room closes)
@@ -544,19 +564,24 @@ function attachRaceServer(httpServer, opts = {}) {
         const raceId = String(msg.raceId || 'room-' + crypto.randomBytes(3).toString('hex'));
         room = rooms.get(raceId);
         if (!room && relay) {
-          // Not ours: claim ownership, or proxy this client to the owner.
-          const claimed = await relay.claimRoom(raceId, { raceId, instanceId: opts.instanceId || 'unknown', createdAt: new Date().toISOString() }).catch(() => false);
+          // Not ours: claim ownership (short lease, refreshed while alive),
+          // or proxy this client to the instance that owns the race.
+          const claimToken = crypto.randomBytes(8).toString('hex');
+          const claimed = await relay.claimRoom(raceId, claimToken).catch(() => false);
           if (!claimed) { await startProxy(conn, raceId, msg); return; }
+          claimTokens.set(raceId, claimToken);
         }
         if (!room) {
           const trackId = ['coast', 'canyon', 'forest'].includes(msg.trackId) ? msg.trackId : 'coast';
           room = new RaceRoom(getTrack(trackId), raceId, { ...msg, trackId, onResults: recordResults });
           rooms.set(raceId, room);
+          const info = {
+            raceId, trackId: room.track.id, mode: room.mode, laps: room.laps,
+            createdAt: new Date().toISOString(),
+          };
+          roomInfos.set(raceId, info);
           if (typeof opts.onRoomCreated === 'function') {
-            Promise.resolve(opts.onRoomCreated(raceId, {
-              raceId, trackId: room.track.id, mode: room.mode, laps: room.laps,
-              createdAt: new Date().toISOString(),
-            })).catch(err => console.error('[race-server] room register failed:', err.message));
+            Promise.resolve(opts.onRoomCreated(raceId, info)).catch(err => console.error('[race-server] room register failed:', err.message));
           }
           if (relay) ensureOwnerRelay(raceId).catch(err => console.error('[race-server] relay subscribe failed:', err.message));
         }
@@ -589,6 +614,7 @@ function attachRaceServer(httpServer, opts = {}) {
         const px = proxyState.get(conn);
         proxyState.delete(conn);
         clearInterval(px.retry);
+        if (px.watchdog) clearInterval(px.watchdog);
         Promise.resolve(relay.publish(inChannel(px.raceId), { kind: 'leave', playerId: px.playerId })).catch(() => {});
         if (px.unsub) Promise.resolve(px.unsub()).catch(() => {});
         return;
@@ -618,6 +644,9 @@ function attachRaceServer(httpServer, opts = {}) {
           Promise.resolve(relay.publish(stateChannel(id), { connId: null, msg: { type: 'closed' } })).catch(() => {});
           const unsub = relayUnsubs.get(id);
           if (unsub) { relayUnsubs.delete(id); Promise.resolve(unsub()).catch(() => {}); }
+          const tok = claimTokens.get(id);
+          if (tok) { claimTokens.delete(id); Promise.resolve(relay.releaseClaim(id, tok)).catch(() => {}); }
+          roomInfos.delete(id);
         }
         if (typeof opts.onRoomClosed === 'function') {
           Promise.resolve(opts.onRoomClosed(id)).catch(err => console.error('[race-server] room unregister failed:', err.message));
@@ -633,6 +662,17 @@ function attachRaceServer(httpServer, opts = {}) {
     lastTickAt += steps * tickMs;
     if (now - lastTickAt > tickMs * 3) lastTickAt = now;
     for (let s = 0; s < steps; s++) stepAllRooms();
+    // Ownership lease + registry heartbeat every ~30 s for owned rooms.
+    if (relay && claimTokens.size && now - lastClaimRefreshAt > 30000) {
+      lastClaimRefreshAt = now;
+      for (const [raceId, token] of claimTokens) {
+        Promise.resolve(relay.refreshClaim(raceId, token)).catch(() => {});
+        const info = roomInfos.get(raceId);
+        if (info && typeof opts.onRoomHeartbeat === 'function') {
+          Promise.resolve(opts.onRoomHeartbeat(raceId, info)).catch(() => {});
+        }
+      }
+    }
   }, tickMs);
   timer.unref && timer.unref();
 

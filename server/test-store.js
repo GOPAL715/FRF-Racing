@@ -59,7 +59,7 @@ async function main() {
     return { status: res.status, json: await res.json().catch(() => ({})) };
   };
 
-  let pid = null, tok = null, pidD = null, pid2 = null;
+  let pid = null, tok = null, pidD = null, pid2 = null, pid3 = null;
   try {
     console.log(`PostgreSQL/Redis test: A=${baseA} B=${baseB} (shared PG + Redis)`);
 
@@ -231,6 +231,55 @@ async function main() {
       cA.ws.close(); cB.ws.close();
     }
 
+    // Owner death: kill instance A mid-race; B's proxied client must detect
+    // relay silence (watchdog ~6 s) and disconnect instead of hanging.
+    {
+      const g3 = await call(baseA, 'POST', '/api/v1/auth/guest', { displayName: 'Doomed', color: '#ff5252' });
+      pid3 = g3.json.playerId;
+      const tok3 = g3.json.token;
+      const join2 = (baseHttp, playerId, token, name) => new Promise((resolve, reject) => {
+        const ws = new WebSocket(baseHttp.replace('http', 'ws') + '/race');
+        const c = { ws, playerId, welcome: null, states: [], closed: false, errorMsg: null };
+        const to = setTimeout(() => reject(new Error('owner-death join timeout')), 15000);
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'join', raceId: 'race_xdeath', playerId, token, name, color: '#ff5252', mode: 'sprint', laps: 1, trackId: 'coast' }));
+        ws.onmessage = e => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'welcome') { c.welcome = m; clearTimeout(to); resolve(c); }
+          if (m.type === 'state') c.states.push(m);
+          if (m.type === 'error') c.errorMsg = m.error || 'error';
+        };
+        ws.onclose = () => { c.closed = true; };
+        ws.onerror = reject;
+      });
+      const dA = await join2(baseA, pid, tok, 'PgTester');
+      const dB = await join2(baseB, pid3, tok3, 'Doomed');
+      const driveD = setInterval(() => {
+        for (const c of [dA, dB]) if (c.ws.readyState === 1)
+          c.ws.send(JSON.stringify({ type: 'input', gas: true, brake: false, left: false, right: false, drift: false }));
+      }, 100);
+      let racing = false;
+      const t0 = Date.now();
+      while (Date.now() - t0 < 20000 && !racing) {
+        await new Promise(r => setTimeout(r, 500));
+        const st = dB.states[dB.states.length - 1];
+        racing = !!(st && st.phase === 'racing');
+      }
+      assert(racing, 'doomed room reached racing via B proxy before owner kill');
+      srvA.close();
+      srvA.raceServer.close();
+      await backendA.close();
+      let detected = false;
+      const t1 = Date.now();
+      while (Date.now() - t1 < 12000 && !detected) {
+        await new Promise(r => setTimeout(r, 500));
+        detected = dB.closed || !!dB.errorMsg;
+      }
+      clearInterval(driveD);
+      assert(detected, 'proxied client detects owner death promptly (watchdog close, no hang)');
+      try { dB.ws.close(); } catch { /* noop */ }
+      try { dA.ws.close(); } catch { /* noop */ }
+    }
+
     // Opaque rotation against PostgreSQL (tok is the original opaque token)
     const rr = await call(baseB, 'POST', '/api/v1/auth/refresh', undefined, tok);
     assert(rr.status === 200 && rr.json.token && rr.json.token !== tok, 'opaque refresh rotates token in PostgreSQL');
@@ -258,6 +307,10 @@ async function main() {
       if (pid2) {
         await pool.query('DELETE FROM races WHERE player_id = $1', [pid2]);
         await pool.query('DELETE FROM players WHERE player_id = $1', [pid2]);
+      }
+      if (pid3) {
+        await pool.query('DELETE FROM races WHERE player_id = $1', [pid3]);
+        await pool.query('DELETE FROM players WHERE player_id = $1', [pid3]);
       }
       await pool.query("DELETE FROM verified_results WHERE race_id = 'race_shared'");
       await pool.end();

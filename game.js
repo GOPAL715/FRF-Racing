@@ -1469,12 +1469,17 @@ function tryReconnect() {
   if (!raceWSUrl()) { giveUpReconnect(); return; }
   if (reconnectAttempts >= 10) { giveUpReconnect(); return; }
   reconnectAttempts++;
-  try {
-    ws = new WebSocket(raceWSUrl());
-    attachWSHandlers(ws, 'reconnect', null);
-  } catch (e) {
-    reconnectTimer = setTimeout(tryReconnect, 1200);
-  }
+  // Refresh first (the stored token may have expired during the outage);
+  // failure just falls through with the existing token.
+  refreshToken().catch(() => {}).finally(() => {
+    if (intentionalClose || !(state.raceState === 'racing' || state.raceState === 'countdown')) return;
+    try {
+      ws = new WebSocket(raceWSUrl());
+      attachWSHandlers(ws, 'reconnect', null);
+    } catch (e) {
+      reconnectTimer = setTimeout(tryReconnect, 1200);
+    }
+  });
 }
 
 function giveUpReconnect() {

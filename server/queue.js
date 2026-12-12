@@ -17,8 +17,10 @@
  *   registerRoom(raceId, info) / unregisterRoom(raceId) / listRooms()
  *                                -> cross-instance race-room registry (which
  *                                   instance hosts which room)
- *   claimRoom(raceId, info)      -> atomic ownership claim (first writer wins);
- *                                   losers proxy their clients to the owner
+ *   claimRoom(raceId, token)     -> atomic ownership claim (first writer wins,
+ *                                   short TTL refreshed by the owner); losers
+ *                                   proxy their clients to the owner.
+ *                                   refreshClaim/releaseClaim manage the lease
  *   publish(channel, msg) / subscribe(channel, handler)
  *                                -> relay transport (Redis pub/sub) used to
  *                                   proxy inputs/snapshots to the room owner.
@@ -48,6 +50,9 @@ const lobbyKey = id => 'frf:lobby:' + id;
 const roomKey = id => 'frf:room:' + id;
 const QUEUE_KEY = 'frf:queue';
 const ROOM_TTL_S = 3600; // rooms live minutes; the registry entry just needs to outlive them
+const CLAIM_TTL_S = 90;  // ownership lease; owner refreshes every ~30 s while the room lives
+const claimKey = id => 'frf:roomclaim:' + id;
+const REFRESH_LUA = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('expire', KEYS[1], ARGV[2]) else return 0 end";
 
 /* ---------------- In-memory backend (default) ---------------- */
 class MemoryBackend {
@@ -55,6 +60,7 @@ class MemoryBackend {
     this.tickets = new Map();
     this.lobbies = new Map();
     this.rooms = new Map();
+    this.claims = new Map();
   }
   async createTicket(t) { this.tickets.set(t.ticketId, t); }
   async getTicket(id) { return this.tickets.get(id) || null; }
@@ -67,10 +73,15 @@ class MemoryBackend {
   async unregisterRoom(id) { this.rooms.delete(id); }
   async listRooms() { return [...this.rooms.values()]; }
   async getRoom(id) { return this.rooms.get(id) || null; }
-  async claimRoom(id, info) {
-    if (this.rooms.has(id)) return false;
-    this.rooms.set(id, info);
+  async claimRoom(id, token) {
+    if (this.claims.has(id)) return false;
+    this.claims.set(id, token);
     return true;
+  }
+  async refreshClaim(id, token) { return this.claims.get(id) === token; }
+  async releaseClaim(id, token) {
+    if (this.claims.get(id) === token) { this.claims.delete(id); return true; }
+    return false;
   }
   async ping() { return true; }
   async runAsLeader(fn, _scope) { await fn(); return true; }
@@ -135,9 +146,15 @@ class RedisBackend {
     const raw = await this.redis.get(roomKey(id));
     return raw ? JSON.parse(raw) : null;
   }
-  async claimRoom(id, info) {
-    const r = await this.redis.set(roomKey(id), JSON.stringify(info), 'EX', ROOM_TTL_S, 'NX');
+  async claimRoom(id, token) {
+    const r = await this.redis.set(claimKey(id), token, 'EX', CLAIM_TTL_S, 'NX');
     return r === 'OK';
+  }
+  async refreshClaim(id, token) {
+    return (await this.redis.eval(REFRESH_LUA, 1, claimKey(id), token, CLAIM_TTL_S)) === 1;
+  }
+  async releaseClaim(id, token) {
+    return (await this.redis.eval(RELEASE_LUA, 1, claimKey(id), token)) === 1;
   }
   async publish(channel, msg) { await this.redis.publish(channel, JSON.stringify(msg)); }
   async subscribe(channel, handler) {

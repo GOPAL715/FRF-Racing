@@ -477,6 +477,7 @@ function createServer(opts = {}) {
   server.raceServer = attachRaceServer(server, {
     onResultsPersist: rec => store.saveVerifiedResult(rec),
     onRoomCreated: (raceId, info) => backend.registerRoom(raceId, { ...info, instanceId }),
+    onRoomHeartbeat: (raceId, info) => backend.registerRoom(raceId, { ...info, instanceId }),
     onRoomClosed: raceId => backend.unregisterRoom(raceId),
     instanceId,
     // Cross-instance room relay over Redis pub/sub (backend.publish exists
