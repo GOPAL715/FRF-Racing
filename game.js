@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -686,12 +686,44 @@ function pollGamepad() {
   }
 }
 let inputDirty = true; // send inputs immediately on change when online, else at ~20 Hz
-const KEYMAP = {
-  KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake',
-  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  Space: 'drift', ShiftLeft: 'drift', ShiftRight: 'drift',
+const KEY_DEFAULTS = {
+  gas: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'],
+  left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
+  drift: ['Space', 'ShiftLeft', 'ShiftRight'],
 };
+let keyOverrides = {};
+try { keyOverrides = JSON.parse(localStorage.getItem('frf_keymap_v1') || '{}') || {}; } catch (e) { keyOverrides = {}; }
+function buildKeymap() {
+  const m = {};
+  for (const [action, codes] of Object.entries(KEY_DEFAULTS)) {
+    const ov = keyOverrides[action];
+    if (ov) { // user primary replaces the default primary; secondaries stay
+      m[ov] = action;
+      for (const c of codes.slice(1)) m[c] = action;
+    } else {
+      for (const c of codes) m[c] = action;
+    }
+  }
+  return m;
+}
+let KEYMAP = buildKeymap();
+let rebindingAction = null; // settings capture mode: next keydown binds this action
+function saveKeyOverrides() {
+  try { localStorage.setItem('frf_keymap_v1', JSON.stringify(keyOverrides)); } catch (e) {}
+}
 addEventListener('keydown', ev => {
+  if (rebindingAction) {
+    ev.preventDefault();
+    if (ev.code !== 'Escape') {
+      if (ev.code === KEY_DEFAULTS[rebindingAction][0]) delete keyOverrides[rebindingAction];
+      else keyOverrides[rebindingAction] = ev.code;
+      saveKeyOverrides();
+      KEYMAP = buildKeymap();
+    }
+    rebindingAction = null;
+    renderKeyBinds();
+    return;
+  }
   if (ev.code === 'Tab' && state._spectator && lastSnapshot) {
     ev.preventDefault();
     const sorted = [...lastSnapshot.racers].sort((a, b) => (a.place || 99) - (b.place || 99));
@@ -792,10 +824,35 @@ function applyQualitySetting() {
     applyQuality();
   }
 }
+const KEY_LABELS = { gas: 'Accelerate', brake: 'Brake / reverse', left: 'Steer left', right: 'Steer right', drift: 'Drift' };
+function prettyKey(code) {
+  const arrows = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: 'Space', ShiftLeft: 'L-Shift', ShiftRight: 'R-Shift' };
+  if (arrows[code]) return arrows[code];
+  return code.replace(/^Key/, '').replace(/^Digit/, '');
+}
+function renderKeyBinds() {
+  const box = el.keyBindList;
+  if (!box) return;
+  box.innerHTML = '';
+  for (const action of Object.keys(KEY_LABELS)) {
+    const row = document.createElement('div');
+    row.className = 'keybind-row';
+    const lab = document.createElement('span');
+    lab.textContent = KEY_LABELS[action];
+    const btn = document.createElement('button');
+    btn.className = 'ghost-btn keybind-btn';
+    btn.dataset.bind = action;
+    btn.textContent = rebindingAction === action ? 'press a key…' : prettyKey(keyOverrides[action] || KEY_DEFAULTS[action][0]);
+    row.appendChild(lab);
+    row.appendChild(btn);
+    box.appendChild(row);
+  }
+}
 function syncSettingsUI() {
   if (el.qualitySelect) el.qualitySelect.value = settings.quality;
   if (el.camSelect) el.camSelect.value = String(settings.cam);
   if (el.muteToggle) el.muteToggle.textContent = state.muted ? '🔇 MUTED' : '🔊 SOUND ON';
+  renderKeyBinds();
 }
 
 function toggleMute() {
@@ -2268,6 +2325,18 @@ function wireMenu() {
   });
   $('settingsBtn').addEventListener('click', () => { syncSettingsUI(); el.settingsMenu.classList.remove('hidden'); });
   $('settingsClose').addEventListener('click', () => el.settingsMenu.classList.add('hidden'));
+  el.keyBindList.addEventListener('click', ev => {
+    const btn = ev.target.closest('[data-bind]');
+    if (!btn) return;
+    rebindingAction = btn.dataset.bind;
+    renderKeyBinds();
+  });
+  el.keyBindReset.addEventListener('click', () => {
+    keyOverrides = {};
+    saveKeyOverrides();
+    KEYMAP = buildKeymap();
+    renderKeyBinds();
+  });
   $('qualitySelect').addEventListener('change', ev => { settings.quality = ev.target.value; applyQualitySetting(); saveSettings(); });
   $('camSelect').addEventListener('change', ev => {
     settings.cam = parseInt(ev.target.value, 10) || 0;
