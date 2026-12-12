@@ -1194,8 +1194,11 @@ function apiBase() {
 async function apiFetch(path, opts = {}, timeoutMs = 2500) {
   const ctl = new AbortController();
   const to = setTimeout(() => ctl.abort(), timeoutMs);
+  // Guest bearer token (stored at sign-in) — the API requires it on
+  // everything except auth/health/metrics. Guest-grade credential only.
+  const tok = localStorage.getItem('frf_token');
   try {
-    const res = await fetch(apiBase() + path, { ...opts, signal: ctl.signal, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+    const res = await fetch(apiBase() + path, { ...opts, signal: ctl.signal, headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}), ...(opts.headers || {}) } });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return await res.json();
   } finally { clearTimeout(to); }
@@ -1217,6 +1220,7 @@ async function findRaceOnline() {
       });
       playerId = auth.playerId;
       localStorage.setItem('frf_playerId', playerId);
+      if (auth.token) localStorage.setItem('frf_token', auth.token);
     } catch (e) { throw new Error('noserver'); }
 
     setStatus('Searching for a race in region "' + $('regionSelect').value + '"…');
@@ -1368,7 +1372,7 @@ function raceWSUrl() {
 }
 function sendJoin(inst) {
   inst.send(JSON.stringify({
-    type: 'join', raceId: state.session.raceId, playerId: state.session.playerId,
+    type: 'join', raceId: state.session.raceId, playerId: state.session.playerId, token: localStorage.getItem('frf_token') || '',
     name: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'),
     mode: state.mode, laps: getLaps(), trackId: state.trackId, slot: state.session.slot ?? 0,
   }));

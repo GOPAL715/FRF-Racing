@@ -105,25 +105,53 @@ function createServer(opts = {}) {
   // With Redis the matcher runs under a leader lock (one instance at a time);
   // with the memory backend it always runs locally.
   async function matcherTick() {
-    await backend.runAsLeader(async () => {
-      const waiting = await backend.queuedTickets();
-      const groups = new Map();
-      for (const t of waiting) {
-        const key = t.mode + '|' + t.region + '|' + (t.trackId || 'coast');
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(t);
-      }
-      for (const group of groups.values()) {
-        if (!group.length) continue;
-        const age = Date.now() - group[0].createdAt;
-        if (group.length >= 3) await makeMatch(group.splice(0, Math.min(group.length, RACE_SIZE)));
-        else if (group.length >= 2 && age >= 2500) await makeMatch(group.splice(0, group.length));
-        else if (group.length === 1 && age > SOLO_FILL_MS) await makeMatch(group.splice(0, 1));
-      }
-    });
+    // Discover which regions have waiting tickets, then match per region
+    // under that region's leader lock (a regionless instance serves all;
+    // a regional instance only its own/advertised regions).
+    const waiting = await backend.queuedTickets();
+    const regions = [...new Set(waiting.map(t => t.region))];
+    for (const region of regions) {
+      if (instanceRegion !== 'auto' && region !== instanceRegion && !regionHosts[region]) continue;
+      await backend.runAsLeader(async () => {
+        // Re-read inside the lock so we never match tickets another leader took.
+        const fresh = (await backend.queuedTickets()).filter(t => t.region === region);
+        const groups = new Map();
+        for (const t of fresh) {
+          const key = t.mode + '|' + (t.trackId || 'coast');
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(t);
+        }
+        for (const group of groups.values()) {
+          if (!group.length) continue;
+          const age = Date.now() - group[0].createdAt;
+          if (group.length >= 3) await makeMatch(group.splice(0, Math.min(group.length, RACE_SIZE)));
+          else if (group.length >= 2 && age >= 2500) await makeMatch(group.splice(0, group.length));
+          else if (group.length === 1 && age > SOLO_FILL_MS) await makeMatch(group.splice(0, 1));
+        }
+      }, region);
+    }
   }
   const matcher = setInterval(() => { matcherTick().catch(err => console.error('[matchmaking]', err.message)); }, 200);
   matcher.unref && matcher.unref();
+
+  // Bearer-token auth: guest tokens are required on every endpoint except
+  // guest sign-in, health and metrics. Mutating/personal endpoints also
+  // require the token to belong to the player they act for (403 otherwise).
+  async function authPlayer(req) {
+    const h = (req.headers && req.headers.authorization) || '';
+    const m = String(h).match(/^Bearer\s+(.+)$/i);
+    if (!m) return null;
+    return store.getPlayerByToken(m[1].trim());
+  }
+  async function requirePlayer(req, res, expectedPlayerId) {
+    const me = await authPlayer(req);
+    if (!me) { sendJson(res, 401, { error: 'unauthorized — sign in via POST /api/v1/auth/guest and send Authorization: Bearer <token>' }); return null; }
+    if (expectedPlayerId && me.playerId !== expectedPlayerId) {
+      sendJson(res, 403, { error: 'forbidden — token does not belong to this player' });
+      return null;
+    }
+    return me;
+  }
 
   function rateLimited(req) {
     const ip = req.socket.remoteAddress || 'unknown';
@@ -196,7 +224,9 @@ function createServer(opts = {}) {
         // POST /api/v1/matchmaking/tickets {playerId, region, mode, ...} -> {ticketId}
         if (p === '/api/v1/matchmaking/tickets' && req.method === 'POST') {
           const body = await readBody(req);
-          if (!body.playerId || !(await store.getPlayer(body.playerId)))
+          const me = await requirePlayer(req, res, body.playerId || null);
+          if (!me) return;
+          if (!body.playerId)
             return sendJson(res, 401, { error: 'unknown playerId — sign in via POST /api/v1/auth/guest first' });
           const ticketId = 't_' + crypto.randomBytes(6).toString('hex');
           // Full race-server URL for THIS instance (ws or wss behind TLS
@@ -221,11 +251,18 @@ function createServer(opts = {}) {
         // GET /api/v1/matchmaking/tickets/{id}  (poll)  |  DELETE ... (cancel)
         const ticketMatch = p.match(/^\/api\/v1\/matchmaking\/tickets\/([\w-]+)$/);
         if (ticketMatch && req.method === 'GET') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
           const t = await backend.getTicket(ticketMatch[1]);
           if (!t) return sendJson(res, 404, { error: 'ticket not found' });
+          if (t.playerId !== me.playerId) return sendJson(res, 403, { error: 'forbidden — token does not belong to this player' });
           return sendJson(res, 200, t);
         }
         if (ticketMatch && req.method === 'DELETE') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const t = await backend.getTicket(ticketMatch[1]);
+          if (t && t.playerId !== me.playerId) return sendJson(res, 403, { error: 'forbidden — token does not belong to this player' });
           await backend.deleteTicket(ticketMatch[1]);
           return sendJson(res, 200, { ok: true });
         }
@@ -233,6 +270,8 @@ function createServer(opts = {}) {
         // GET /api/v1/lobbies/{id}
         const lobbyMatch = p.match(/^\/api\/v1\/lobbies\/([\w-]+)$/);
         if (lobbyMatch && req.method === 'GET') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
           const l = await backend.getLobby(lobbyMatch[1]);
           if (!l) return sendJson(res, 404, { error: 'lobby not found' });
           return sendJson(res, 200, l);
@@ -242,6 +281,8 @@ function createServer(opts = {}) {
         const resultsMatch = p.match(/^\/api\/v1\/races\/([\w-]+)\/results$/);
         if (resultsMatch && req.method === 'POST') {
           const body = await readBody(req);
+          const me = await requirePlayer(req, res, body.playerId || null);
+          if (!me) return;
           const raceId = resultsMatch[1];
           // Server-verified results take precedence: for races run on the
           // authoritative race server we store ITS placements/times and ignore
@@ -263,7 +304,7 @@ function createServer(opts = {}) {
             if (!valid) return sendJson(res, 400, { error: 'placements must be a 1..n permutation with positive timeMs' });
           }
           const record = {
-            raceId, playerId: body.playerId || null,
+            raceId, playerId: body.playerId || me.playerId,
             playerPosition: verified ? (serverPlayer ? serverPlayer.position : (body.playerPosition ?? null)) : (body.playerPosition ?? null),
             durationMs: verified && serverPlayer ? serverPlayer.timeMs : (body.durationMs ?? 0),
             mode: verifiedRecord ? verifiedRecord.mode : (body.mode || 'circuit'),
@@ -280,6 +321,8 @@ function createServer(opts = {}) {
         // GET /api/v1/players/{id}/profile
         const profileMatch = p.match(/^\/api\/v1\/players\/([\w-]+)\/profile$/);
         if (profileMatch && req.method === 'GET') {
+          const me = await requirePlayer(req, res, profileMatch[1]);
+          if (!me) return;
           const pl = await store.getPlayer(profileMatch[1]);
           if (!pl) return sendJson(res, 404, { error: 'player not found' });
           const { token, ...pub } = pl;
@@ -290,6 +333,8 @@ function createServer(opts = {}) {
         const historyMatch = p.match(/^\/api\/v1\/players\/([\w-]+)\/race-history$/);
         if (historyMatch && req.method === 'GET') {
           const id = historyMatch[1];
+          const me = await requirePlayer(req, res, id);
+          if (!me) return;
           if (!(await store.getPlayer(id))) return sendJson(res, 404, { error: 'player not found' });
           return sendJson(res, 200, { playerId: id, history: await store.getHistory(id) });
         }
@@ -363,6 +408,11 @@ function createServer(opts = {}) {
     onResultsPersist: rec => store.saveVerifiedResult(rec),
     onRoomCreated: (raceId, info) => backend.registerRoom(raceId, { ...info, instanceId }),
     onRoomClosed: raceId => backend.unregisterRoom(raceId),
+    validatePlayer: async (playerId, token) => {
+      if (!token) return false;
+      const p = await store.getPlayer(playerId);
+      return !!p && p.token === token;
+    },
   }); // ws://<host>/race — authoritative 30 Hz race sim
   return server;
 }

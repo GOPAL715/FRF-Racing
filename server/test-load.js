@@ -37,7 +37,7 @@ async function main() {
       const ws = new WebSocket(wsBase + '/race');
       const c = { ws, pid: g.playerId, states: [], racing: false };
       ws.onopen = () => ws.send(JSON.stringify({
-        type: 'join', raceId: 'race_load_' + i, playerId: g.playerId,
+        type: 'join', raceId: 'race_load_' + i, playerId: g.playerId, token: g.token,
         name: 'Load' + i, color: '#ff8c1a', mode: 'sprint', laps: 1, trackId: 'coast',
       }));
       ws.onmessage = e => {

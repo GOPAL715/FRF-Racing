@@ -88,7 +88,11 @@ Redis for the matchmaking queue, lobbies and a race-room registry — multiple
 API instances share all of it; unset `DATABASE_URL`/`REDIS_URL` and it runs on
 the JSON file + in-memory backend. Results submitted for server-run races are
 **verified**: the API stores the race server's placements from the shared
-store, ignoring client claims. Still to do (next phase): JWT bearer auth,
-regional dedicated-server allocation behind the ticket response (today the
-ticket's `server.host` already pins the client to its matching instance), and
+store, ignoring client claims. Auth: guest bearer tokens are **enforced** by
+both HTTP backends (401 missing/invalid, 403 wrong player) and by the race
+server on WS join (`token` field) — send `Authorization: Bearer <token>` on
+every `BackendClient` request (already wired) and `token` on join. Still to
+do (next phase): signed JWTs/expiry enforcement for those tokens, regional
+dedicated-server allocation behind the ticket response (today the ticket's
+`server.host` already pins the client to its matching instance), and
 OpenTelemetry dashboards.

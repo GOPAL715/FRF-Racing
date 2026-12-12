@@ -11,9 +11,9 @@ async function main() {
   const server = createServer({ store: new JsonStore(null), backend: new MemoryBackend() });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
-  const call = async (method, path, body) => {
+  const call = async (method, path, body, token) => {
     const res = await fetch(base + path, {
-      method, headers: { 'Content-Type': 'application/json' },
+      method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
     return { status: res.status, json: await res.json().catch(() => ({})) };
@@ -28,24 +28,25 @@ async function main() {
     const guest = await call('POST', '/api/v1/auth/guest', { displayName: 'Tester', color: '#ff2e4d' });
     assert(guest.status === 201 && guest.json.playerId && guest.json.token, 'guest auth issues token');
     const pid = guest.json.playerId;
+    const tok = guest.json.token;
 
     const bad = await call('POST', '/api/v1/matchmaking/tickets', { playerId: 'nope' });
     assert(bad.status === 401, 'ticket rejected for unknown player');
 
-    const ticket = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid, region: 'auto', mode: 'circuit' });
+    const ticket = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid, region: 'auto', mode: 'circuit' }, tok);
     assert(ticket.status === 201 && ticket.json.ticketId, 'ticket created');
     const tid = ticket.json.ticketId;
 
     let matched = null;
     for (let i = 0; i < 60 && !matched; i++) {
       await new Promise(r => setTimeout(r, 250));
-      const t = await call('GET', '/api/v1/matchmaking/tickets/' + tid);
+      const t = await call('GET', '/api/v1/matchmaking/tickets/' + tid, undefined, tok);
       if (t.json.status === 'matched') matched = t.json;
     }
     assert(matched, 'solo ticket matched after bot-fill timeout');
     assert(matched && matched.lobbyId && matched.raceId && matched.server.tickRate >= 30, 'ticket matched with lobby + race server details');
 
-    const lobby = await call('GET', '/api/v1/lobbies/' + matched.lobbyId);
+    const lobby = await call('GET', '/api/v1/lobbies/' + matched.lobbyId, undefined, tok);
     assert(lobby.status === 200 && lobby.json.racers.length === 6, 'solo lobby has 6 racers (player + 5 bots)');
     assert(lobby.json.racers.some(r => r.playerId === pid), 'lobby includes the player');
     assert(new Set(lobby.json.racers.map(r => r.color)).size === lobby.json.racers.length, 'all cars have distinct colors');
@@ -54,40 +55,50 @@ async function main() {
     const placements = lobby.json.racers.map((r, i) => ({ playerName: r.displayName, position: i + 1, timeMs: 90000 + i * 1200 }));
     const result = await call('POST', '/api/v1/races/' + matched.raceId + '/results', {
       playerId: pid, placements, playerPosition: placements.findIndex(x => x.playerName === 'Tester') + 1, durationMs: 90000, mode: 'circuit', laps: 3,
-    });
+    }, tok);
     assert(result.status === 201 && result.json.ok, 'results accepted');
 
-    const invalid = await call('POST', '/api/v1/races/x/results', { playerId: pid, placements: [{ position: 2, timeMs: 1 }, { position: 2, timeMs: 2 }] });
+    const invalid = await call('POST', '/api/v1/races/x/results', { playerId: pid, placements: [{ position: 2, timeMs: 1 }, { position: 2, timeMs: 2 }] }, tok);
     assert(invalid.status === 400, 'invalid placements rejected');
 
-    const profile = await call('GET', '/api/v1/players/' + pid + '/profile');
+    const profile = await call('GET', '/api/v1/players/' + pid + '/profile', undefined, tok);
     assert(profile.status === 200 && profile.json.displayName === 'Tester' && !profile.json.token, 'profile (token not leaked)');
 
-    const history = await call('GET', '/api/v1/players/' + pid + '/race-history');
+    const history = await call('GET', '/api/v1/players/' + pid + '/race-history', undefined, tok);
     assert(history.status === 200 && history.json.history.length === 1, 'race history has the saved race');
 
-    const cancel = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid });
-    const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId);
+    const cancel = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid }, tok);
+    const del = await call('DELETE', '/api/v1/matchmaking/tickets/' + cancel.json.ticketId, undefined, tok);
     assert(del.status === 200, 'ticket can be cancelled');
 
     // --- Grouping: three queued humans share one lobby/race, with ONLY themselves ---
     const gB = await call('POST', '/api/v1/auth/guest', { displayName: 'Bee', color: '#2e7bff' });
     const gC = await call('POST', '/api/v1/auth/guest', { displayName: 'Cee', color: '#2ee66b' });
     const gD = await call('POST', '/api/v1/auth/guest', { displayName: 'Dee', color: '#b44dff' });
-    const tB = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gB.json.playerId, mode: 'circuit', trackId: 'canyon' });
-    const tC = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gC.json.playerId, mode: 'circuit', trackId: 'canyon' });
-    const tD = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gD.json.playerId, mode: 'circuit', trackId: 'canyon' });
+    const tB = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gB.json.playerId, mode: 'circuit', trackId: 'canyon' }, gB.json.token);
+    const tC = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gC.json.playerId, mode: 'circuit', trackId: 'canyon' }, gC.json.token);
+    const tD = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gD.json.playerId, mode: 'circuit', trackId: 'canyon' }, gD.json.token);
     let mB = null, mC = null, mD = null;
     for (let i = 0; i < 24 && !(mB && mC && mD); i++) {
       await new Promise(r => setTimeout(r, 250));
-      if (!mB) { const x = await call('GET', '/api/v1/matchmaking/tickets/' + tB.json.ticketId); if (x.json.status === 'matched') mB = x.json; }
-      if (!mC) { const x = await call('GET', '/api/v1/matchmaking/tickets/' + tC.json.ticketId); if (x.json.status === 'matched') mC = x.json; }
-      if (!mD) { const x = await call('GET', '/api/v1/matchmaking/tickets/' + tD.json.ticketId); if (x.json.status === 'matched') mD = x.json; }
+      if (!mB) { const x = await call('GET', '/api/v1/matchmaking/tickets/' + tB.json.ticketId, undefined, gB.json.token); if (x.json.status === 'matched') mB = x.json; }
+      if (!mC) { const x = await call('GET', '/api/v1/matchmaking/tickets/' + tC.json.ticketId, undefined, gC.json.token); if (x.json.status === 'matched') mC = x.json; }
+      if (!mD) { const x = await call('GET', '/api/v1/matchmaking/tickets/' + tD.json.ticketId, undefined, gD.json.token); if (x.json.status === 'matched') mD = x.json; }
     }
     assert(mB && mC && mD && mB.raceId === mC.raceId && mC.raceId === mD.raceId && mB.lobbyId === mD.lobbyId, 'three humans grouped into the same race');
     assert(mB.trackId === 'canyon', 'group agreed on the Canyon track');
-    const groupLobby = await call('GET', '/api/v1/lobbies/' + mB.lobbyId);
+    const groupLobby = await call('GET', '/api/v1/lobbies/' + mB.lobbyId, undefined, gB.json.token);
     assert(groupLobby.json.racers.length === 3 && groupLobby.json.racers.every(r => !r.isBot), 'multiplayer lobby = only the 3 humans (never bots)');
+
+    // --- Auth enforcement: missing token 401, someone else's token 403 ---
+    const noTokTicket = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid });
+    assert(noTokTicket.status === 401, 'ticket without bearer token rejected (401)');
+    const wrongTokTicket = await call('POST', '/api/v1/matchmaking/tickets', { playerId: pid }, gB.json.token);
+    assert(wrongTokTicket.status === 403, 'ticket with another player token rejected (403)');
+    const profNoTok = await call('GET', '/api/v1/players/' + pid + '/profile');
+    assert(profNoTok.status === 401, 'profile without token rejected (401)');
+    const profWrongTok = await call('GET', '/api/v1/players/' + pid + '/profile', undefined, gB.json.token);
+    assert(profWrongTok.status === 403, 'profile with another player token rejected (403)');
     assert(mB.server && mB.server.protocol === 'websocket' && mB.server.tickRate >= 30, 'matched ticket carries race-server details (30 Hz)');
 
     // --- Track definitions: all three layouts build sane sampled circuits ---
@@ -133,7 +144,7 @@ async function main() {
       const bogus = await call('POST', '/api/v1/races/race_unit/results', {
         playerId: pid, playerPosition: 1, durationMs: 1,
         placements: captured.placements.map(x => ({ playerName: x.playerName, position: x.position, timeMs: 1 })),
-      });
+      }, tok);
       assert(bogus.status === 201 && bogus.json.verified === true && bogus.json.playerPosition === myServerPlacement.position,
         'API stores SERVER placements, ignoring client claims (verified)');
       const metrics = await call('GET', '/api/v1/metrics');
@@ -183,8 +194,8 @@ async function main() {
       };
       ws.onerror = reject;
     });
-    const alice = await wsJoin({ type: 'join', raceId: mB.raceId, playerId: gB.json.playerId, name: 'Bee', color: '#2e7bff', mode: 'circuit', laps: 3, slot: 0 });
-    const bob = await wsJoin({ type: 'join', raceId: mB.raceId, playerId: gC.json.playerId, name: 'Cee', color: '#2ee66b', mode: 'circuit', laps: 3, slot: 1 });
+    const alice = await wsJoin({ type: 'join', raceId: mB.raceId, playerId: gB.json.playerId, token: gB.json.token, name: 'Bee', color: '#2e7bff', mode: 'circuit', laps: 3, slot: 0 });
+    const bob = await wsJoin({ type: 'join', raceId: mB.raceId, playerId: gC.json.playerId, token: gC.json.token, name: 'Cee', color: '#2ee66b', mode: 'circuit', laps: 3, slot: 1 });
     assert(alice.welcome && bob.welcome, 'both WS clients welcomed into the race room');
     const drive = setInterval(() => {
       for (const c of [alice, bob]) if (c.ws.readyState === 1) c.ws.send(JSON.stringify({ type: 'input', gas: true, left: false, right: false, brake: false, drift: false }));
@@ -209,7 +220,7 @@ async function main() {
     alice.ws.close(); bob.ws.close();
 
     // --- Solo WS: one human alone -> bots fill after the wait window ---
-    const solo = await wsJoin({ type: 'join', raceId: 'race_solo_ws', playerId: pid, name: 'Solo', color: '#ff2e4d', mode: 'sprint', laps: 1 });
+    const solo = await wsJoin({ type: 'join', raceId: 'race_solo_ws', playerId: pid, token: tok, name: 'Solo', color: '#ff2e4d', mode: 'sprint', laps: 1 });
     const soloStart = Date.now();
     while (Date.now() - soloStart < 12000 && !solo.starting) await new Promise(r => setTimeout(r, 250));
     assert(solo.starting, 'solo WS room starts (bot fill on the realtime side too)');
@@ -218,7 +229,7 @@ async function main() {
     solo.ws.close();
 
     // --- Simulated latency: inputs delayed 250 ms still drive (no false staleness) ---
-    const laggy = await wsJoin({ type: 'join', raceId: 'race_lag_ws', playerId: pid, name: 'Laggy', color: '#22d3ee', mode: 'sprint', laps: 1 });
+    const laggy = await wsJoin({ type: 'join', raceId: 'race_lag_ws', playerId: pid, token: tok, name: 'Laggy', color: '#22d3ee', mode: 'sprint', laps: 1 });
     const lagTimer = setInterval(() => {
       setTimeout(() => { if (laggy.ws.readyState === 1) laggy.ws.send(JSON.stringify({ type: 'input', gas: true, left: false, right: false, brake: false, drift: false })); }, 250);
     }, 100);

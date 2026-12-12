@@ -43,6 +43,11 @@ async function store() {
 const memStore = {
   async savePlayer(p) { mem.players.set(p.playerId, p); },
   async getPlayer(id) { return mem.players.get(id) || null; },
+  async getPlayerByToken(token) {
+    if (!token) return null;
+    for (const p of mem.players.values()) if (p.token === token) return p;
+    return null;
+  },
   async playerCount() { return mem.players.size; },
   async saveTicket(t) { mem.tickets.set(t.ticketId, t); },
   async getTicket(id) { return mem.tickets.get(id) || null; },
@@ -63,8 +68,17 @@ const memStore = {
 function removeFromQueue(id) { const i = mem.queue.indexOf(id); if (i >= 0) mem.queue.splice(i, 1); }
 
 const redisStore = {
-  async savePlayer(p) { await redisCmd('HSET', 'frf:players:index', p.playerId, '1'); await redisCmd('SET', 'frf:player:' + p.playerId, JSON.stringify(p)); },
+  async savePlayer(p) {
+    await redisCmd('HSET', 'frf:players:index', p.playerId, '1');
+    await redisCmd('SET', 'frf:player:' + p.playerId, JSON.stringify(p));
+    if (p.token) await redisCmd('SET', 'frf:token:' + p.token, p.playerId);
+  },
   async getPlayer(id) { return j(await redisCmd('GET', 'frf:player:' + id)); },
+  async getPlayerByToken(token) {
+    if (!token) return null;
+    const pid = await redisCmd('GET', 'frf:token:' + token);
+    return pid ? j(await redisCmd('GET', 'frf:player:' + pid)) : null;
+  },
   async playerCount() { return Number(await redisCmd('HLEN', 'frf:players:index')); },
   async saveTicket(t) { await redisCmd('SET', 'frf:ticket:' + t.ticketId, JSON.stringify(t), 'EX', 3600); },
   async getTicket(id) { return j(await redisCmd('GET', 'frf:ticket:' + id)); },

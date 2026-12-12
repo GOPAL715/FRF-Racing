@@ -111,6 +111,9 @@ Set per instance: `RACE_REGION=eu|us|asia` and optionally
 
 - Players pick a region in the menu (`auto` adopts the matching instance's
   region, so auto players join that region's pool instead of a separate one).
+  An instance with `RACE_REGION` set only matches tickets for its own (or
+  advertised) regions — other regions' queues are left for their instances;
+  a regionless instance matches everything (single-instance/dev mode).
 - If the ticket's region has an advertised host in `REGION_HOSTS`, the
   ticket's `server.host` points there and the client races on that region's
   instance; otherwise it races on the matching instance. Rooms register in

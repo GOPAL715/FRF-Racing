@@ -13,6 +13,8 @@ using UnityEngine.Networking;
 /// Realtime contract (mirrors server/race-server.js + game.js):
 ///  - connect the socket straight to TicketResponse.server.host (ws:// or
 ///    wss:// + the instance that matched you — it pins the race to that host);
+///  - join with {type:"join", raceId, playerId, token: AuthToken} — the race
+///    server rejects joins whose token doesn't belong to the claimed player;
 ///  - send {type:"input", gas, brake, left, right, drift} (and {type:"reset"});
 ///    the server expires an input ~0.7 s after receipt, so keep sending;
 ///  - snapshots carry per-car x/z/yaw/speedF/vx/vz — dead-reckon remote cars
@@ -90,6 +92,7 @@ public class BackendClient : MonoBehaviour
         {
             req.method = "POST";
             req.SetRequestHeader("Content-Type", "application/json");
+            if (!string.IsNullOrEmpty(AuthToken)) req.SetRequestHeader("Authorization", "Bearer " + AuthToken);
             yield return req.SendWebRequest();
             bool ok = req.result == UnityWebRequest.Result.Success;
             if (ok && onJson != null) onJson(req.downloadHandler.text);

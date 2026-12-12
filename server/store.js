@@ -9,6 +9,7 @@
  * Interface (all return Promises):
  *   createPlayer({playerId, displayName, color, token, createdAt})
  *   getPlayer(playerId)          -> player|null  (includes token/races/wins)
+ *   getPlayerByToken(token)      -> player|null  (Bearer auth for the API/WS)
  *   recordRace(record)           -> inserts result; bumps player races/wins if known
  *   getHistory(playerId)         -> [record] newest first
  *   countPlayers() / countRaces()
@@ -54,6 +55,11 @@ class JsonStore {
     return this.data.players[p.playerId];
   }
   async getPlayer(playerId) { return this.data.players[playerId] || null; }
+  async getPlayerByToken(token) {
+    if (!token) return null;
+    for (const p of Object.values(this.data.players)) if (p.token === token) return p;
+    return null;
+  }
   async recordRace(record) {
     this.data.races.push(record);
     if (record.playerId && this.data.players[record.playerId]) {
@@ -155,6 +161,12 @@ class PgStore {
   async getPlayer(playerId) {
     await this.ready;
     const { rows } = await this.pool.query('SELECT * FROM players WHERE player_id = $1', [playerId]);
+    return rows.length ? rowToPlayer(rows[0]) : null;
+  }
+  async getPlayerByToken(token) {
+    await this.ready;
+    if (!token) return null;
+    const { rows } = await this.pool.query('SELECT * FROM players WHERE token = $1', [token]);
     return rows.length ? rowToPlayer(rows[0]) : null;
   }
   async recordRace(record) {

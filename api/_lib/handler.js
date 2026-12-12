@@ -49,6 +49,21 @@ async function readBody(req) {
   try { return JSON.parse(raw); } catch { return {}; }
 }
 
+/** Bearer-token auth (mirrors server/server.js): returns the token's player,
+ *  or sends 401/403 and returns null. expectedPlayerId pins ownership. */
+async function requirePlayer(req, res, expectedPlayerId) {
+  const s = await store();
+  const h = (req.headers && req.headers.authorization) || '';
+  const m = String(h).match(/^Bearer\s+(.+)$/i);
+  const me = m ? await s.getPlayerByToken(m[1].trim()) : null;
+  if (!me) { sendJson(res, 401, { error: 'unauthorized — sign in via POST /api/v1/auth/guest and send Authorization: Bearer <token>' }); return null; }
+  if (expectedPlayerId && me.playerId !== expectedPlayerId) {
+    sendJson(res, 403, { error: 'forbidden — token does not belong to this player' });
+    return null;
+  }
+  return me;
+}
+
 /** Wrap a handler: CORS preflight + JSON errors, like server/server.js. */
 function wrap(fn) {
   return async (req, res) => {
@@ -167,6 +182,8 @@ const handleGuest = wrap(async (req, res) => {
 const handleCreateTicket = wrap(async (req, res) => {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
   const body = await readBody(req);
+  const me = await requirePlayer(req, res, body.playerId || null);
+  if (!me) return;
   const s = await store();
   const player = body.playerId ? await s.getPlayer(body.playerId) : null;
   if (!player) return sendJson(res, 401, { error: 'unknown playerId — sign in via POST /api/v1/auth/guest first' });
@@ -185,16 +202,20 @@ const handleCreateTicket = wrap(async (req, res) => {
 });
 
 const handleTicketById = wrap(async (req, res) => {
+  const me = await requirePlayer(req, res);
+  if (!me) return;
   const s = await store();
   const id = req.query.ticketId;
   if (req.method === 'DELETE') {
     const t = await s.getTicket(id);
+    if (t && t.playerId !== me.playerId) return sendJson(res, 403, { error: 'forbidden — token does not belong to this player' });
     if (t) { t.status = 'cancelled'; await s.saveTicket(t); }
     await s.deleteTicket(id);
     return sendJson(res, 200, { ok: true });
   }
   const t = await s.getTicket(id);
   if (!t) return sendJson(res, 404, { error: 'ticket not found' });
+  if (t.playerId !== me.playerId) return sendJson(res, 403, { error: 'forbidden — token does not belong to this player' });
   if (t.status === 'queued') {
     await tryFormMatch(s, t); // group match at 3+, pair after grace, solo-fill after window
     return sendJson(res, 200, await s.getTicket(id));
@@ -203,6 +224,8 @@ const handleTicketById = wrap(async (req, res) => {
 });
 
 const handleGetLobby = wrap(async (req, res) => {
+  const me = await requirePlayer(req, res);
+  if (!me) return;
   const s = await store();
   const lobby = await s.getLobby(req.query.lobbyId);
   if (!lobby) return sendJson(res, 404, { error: 'lobby not found' });
@@ -212,6 +235,8 @@ const handleGetLobby = wrap(async (req, res) => {
 const handlePostResults = wrap(async (req, res) => {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
   const body = await readBody(req);
+  const me = await requirePlayer(req, res, body.playerId || null);
+  if (!me) return;
   const s = await store();
   const raceId = req.query.raceId;
   const placements = Array.isArray(body.placements) ? body.placements : [];
@@ -221,7 +246,7 @@ const handlePostResults = wrap(async (req, res) => {
     placements.every(x => Number.isFinite(x.timeMs) && x.timeMs > 0);
   if (!valid) return sendJson(res, 400, { error: 'placements must be a 1..n permutation with positive timeMs' });
   const record = {
-    raceId, playerId: body.playerId || null,
+    raceId, playerId: body.playerId || me.playerId,
     playerPosition: body.playerPosition ?? null,
     durationMs: body.durationMs ?? 0,
     mode: body.mode || 'circuit', laps: body.laps ?? null,
@@ -243,6 +268,8 @@ const handlePostResults = wrap(async (req, res) => {
 });
 
 const handleGetProfile = wrap(async (req, res) => {
+  const me = await requirePlayer(req, res, req.query.playerId);
+  if (!me) return;
   const s = await store();
   const pl = await s.getPlayer(req.query.playerId);
   if (!pl) return sendJson(res, 404, { error: 'player not found' });
@@ -251,6 +278,8 @@ const handleGetProfile = wrap(async (req, res) => {
 });
 
 const handleGetHistory = wrap(async (req, res) => {
+  const me = await requirePlayer(req, res, req.query.playerId);
+  if (!me) return;
   const s = await store();
   const pl = await s.getPlayer(req.query.playerId);
   if (!pl) return sendJson(res, 404, { error: 'player not found' });

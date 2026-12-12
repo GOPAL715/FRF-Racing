@@ -478,10 +478,17 @@ function attachRaceServer(httpServer, opts = {}) {
     const conn = new WSConn(socket);
     let room = null, me = null;
 
-    conn.onmessage = text => {
+    conn.onmessage = async text => {
       let msg;
       try { msg = JSON.parse(text); } catch { return; }
       if (msg.type === 'join') {
+        // Optional auth hook (wired by server.js): a join claiming a playerId
+        // must present that player's guest token — no racing as someone else.
+        if (typeof opts.validatePlayer === 'function' && msg.playerId) {
+          let ok = false;
+          try { ok = await opts.validatePlayer(String(msg.playerId), String(msg.token || '')); } catch { ok = false; }
+          if (!ok) { conn.send({ type: 'error', error: 'unauthorized' }); conn.close(); return; }
+        }
         const raceId = String(msg.raceId || 'room-' + crypto.randomBytes(3).toString('hex'));
         room = rooms.get(raceId);
         if (!room) {

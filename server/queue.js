@@ -18,8 +18,10 @@
  *                                -> cross-instance race-room registry (which
  *                                   instance hosts which room; rooms themselves
  *                                   still simulate on their owning instance)
- *   runAsLeader(fn)              -> runs fn() iff this instance holds the
- *                                   matcher lock (memory backend: always)
+ *   runAsLeader(fn, scope)       -> runs fn() iff this instance holds the
+ *                                   matcher lock for `scope` (a region);
+ *                                   memory backend: always. Per-region locks
+ *                                   stop one region's leader starving others.
  *   close()
  *
  * Note: race *rooms* (server/race-server.js) are still per-instance — pin
@@ -59,7 +61,7 @@ class MemoryBackend {
   async registerRoom(id, info) { this.rooms.set(id, info); }
   async unregisterRoom(id) { this.rooms.delete(id); }
   async listRooms() { return [...this.rooms.values()]; }
-  async runAsLeader(fn) { await fn(); return true; }
+  async runAsLeader(fn, _scope) { await fn(); return true; }
   async close() { /* nothing to release */ }
 }
 
@@ -74,6 +76,7 @@ class RedisBackend {
       this.redis = urlOrClient;
     }
     this.lockToken = crypto.randomBytes(8).toString('hex');
+    this._lockScopes = new Set();
     // ioredis surfaces connection problems as 'error' events — log, never crash
     this.redis.on('error', err => console.error('[queue] redis:', err.message));
   }
@@ -128,19 +131,23 @@ class RedisBackend {
     for (const [err, raw] of results) { if (!err && raw) { try { out.push(JSON.parse(raw)); } catch { /* skip bad entry */ } } }
     return out;
   }
-  async runAsLeader(fn) {
+  async runAsLeader(fn, scope) {
+    const key = scope ? LOCK_KEY + ':' + scope : LOCK_KEY;
     let hold = 0;
-    try { hold = await this.redis.eval(EXTEND_LUA, 1, LOCK_KEY, this.lockToken, LOCK_PX); } catch { hold = 0; }
+    try { hold = await this.redis.eval(EXTEND_LUA, 1, key, this.lockToken, LOCK_PX); } catch { hold = 0; }
     if (!hold) {
-      const got = await this.redis.set(LOCK_KEY, this.lockToken, 'NX', 'PX', LOCK_PX);
+      const got = await this.redis.set(key, this.lockToken, 'NX', 'PX', LOCK_PX);
       hold = got === 'OK' ? 1 : 0;
     }
     if (!hold) return false;
+    this._lockScopes.add(key);
     await fn();
     return true;
   }
   async close() {
-    try { await this.redis.eval(RELEASE_LUA, 1, LOCK_KEY, this.lockToken); } catch { /* noop */ }
+    for (const key of this._lockScopes) {
+      try { await this.redis.eval(RELEASE_LUA, 1, key, this.lockToken); } catch { /* noop */ }
+    }
     try { this.redis.disconnect(); } catch { /* noop */ }
   }
 }

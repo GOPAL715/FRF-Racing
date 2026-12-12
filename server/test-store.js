@@ -42,58 +42,59 @@ async function main() {
 
   const storeA = new PgStore(DATABASE_URL), storeB = new PgStore(DATABASE_URL);
   const backendA = new RedisBackend(testRedisUrl(REDIS_URL)), backendB = new RedisBackend(testRedisUrl(REDIS_URL));
-  const srvA = createServer({ store: storeA, backend: backendA });
-  const srvB = createServer({ store: storeB, backend: backendB });
+  const srvA = createServer({ store: storeA, backend: backendA, region: 'us' });
+  const srvB = createServer({ store: storeB, backend: backendB, region: 'us' });
   await Promise.all([
     new Promise(r => srvA.listen(0, '127.0.0.1', r)),
     new Promise(r => srvB.listen(0, '127.0.0.1', r)),
   ]);
   const baseA = 'http://127.0.0.1:' + srvA.address().port;
   const baseB = 'http://127.0.0.1:' + srvB.address().port;
-  const call = async (base, method, path, body) => {
+  const call = async (base, method, path, body, token) => {
     const res = await fetch(base + path, {
-      method, headers: { 'Content-Type': 'application/json' },
+      method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
     return { status: res.status, json: await res.json().catch(() => ({})) };
   };
 
-  let pid = null;
+  let pid = null, tok = null;
   try {
     console.log(`PostgreSQL/Redis test: A=${baseA} B=${baseB} (shared PG + Redis)`);
 
     const guest = await call(baseA, 'POST', '/api/v1/auth/guest', { displayName: 'PgTester', color: '#2e7bff' });
     assert(guest.status === 201 && guest.json.playerId, 'guest created via instance A (PostgreSQL insert)');
     pid = guest.json.playerId;
+    tok = guest.json.token;
 
-    const viaB = await call(baseB, 'GET', '/api/v1/players/' + pid + '/profile');
+    const viaB = await call(baseB, 'GET', '/api/v1/players/' + pid + '/profile', undefined, tok);
     assert(viaB.status === 200 && viaB.json.displayName === 'PgTester' && !viaB.json.token,
       'profile readable via instance B (shared PostgreSQL, token not leaked)');
 
-    const ticket = await call(baseA, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, mode: 'circuit', trackId: 'coast' });
+    const ticket = await call(baseA, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, mode: 'circuit', trackId: 'coast' }, tok);
     assert(ticket.status === 201 && ticket.json.ticketId, 'ticket created via A (Redis queue)');
 
     let matched = null;
     for (let i = 0; i < 80 && !matched; i++) {
       await new Promise(r => setTimeout(r, 300));
-      const t = await call(baseB, 'GET', '/api/v1/matchmaking/tickets/' + ticket.json.ticketId);
+      const t = await call(baseB, 'GET', '/api/v1/matchmaking/tickets/' + ticket.json.ticketId, undefined, tok);
       if (t.json.status === 'matched') matched = t.json;
     }
     assert(matched, 'ticket matched by the shared matcher, polled via B');
 
-    const lobby = await call(baseB, 'GET', '/api/v1/lobbies/' + matched.lobbyId);
+    const lobby = await call(baseB, 'GET', '/api/v1/lobbies/' + matched.lobbyId, undefined, tok);
     assert(lobby.status === 200 && lobby.json.racers.length === 6 && lobby.json.racers.some(r => r.playerId === pid),
       'lobby fetched via B (shared Redis), solo field = player + 5 bots');
 
     const placements = lobby.json.racers.map((r, i) => ({ playerName: r.displayName, position: i + 1, timeMs: 90000 + i * 1000 }));
     const result = await call(baseB, 'POST', '/api/v1/races/' + matched.raceId + '/results', {
       playerId: pid, placements, playerPosition: 1, durationMs: 90000, mode: 'circuit', laps: 3,
-    });
+    }, tok);
     assert(result.status === 201 && result.json.ok, 'results recorded via B (PostgreSQL insert)');
 
-    const profile = await call(baseA, 'GET', '/api/v1/players/' + pid + '/profile');
+    const profile = await call(baseA, 'GET', '/api/v1/players/' + pid + '/profile', undefined, tok);
     assert(profile.json.races === 1 && profile.json.wins === 1, 'profile via A shows races=1 wins=1 (shared counters)');
-    const history = await call(baseA, 'GET', '/api/v1/players/' + pid + '/race-history');
+    const history = await call(baseA, 'GET', '/api/v1/players/' + pid + '/race-history', undefined, tok);
     assert(history.json.history.length === 1 && history.json.history[0].mode === 'circuit' && history.json.history[0].verified === false,
       'race history via A has the PG record');
 
@@ -116,13 +117,13 @@ async function main() {
     const sharedResult = await call(baseB, 'POST', '/api/v1/races/race_shared/results', {
       playerId: pid, playerPosition: 2, durationMs: 1,
       placements: fakeVerified.placements.map(x => ({ playerName: x.playerName, position: x.position, timeMs: 1 })),
-    });
+    }, tok);
     assert(sharedResult.status === 201 && sharedResult.json.verified === true && sharedResult.json.playerPosition === 1,
       'results POST to B verifies against A authoritative record (client claim ignored)');
 
-    const t2 = await call(baseB, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, mode: 'sprint' });
-    const del = await call(baseA, 'DELETE', '/api/v1/matchmaking/tickets/' + t2.json.ticketId);
-    const gone = await call(baseB, 'GET', '/api/v1/matchmaking/tickets/' + t2.json.ticketId);
+    const t2 = await call(baseB, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, mode: 'sprint' }, tok);
+    const del = await call(baseA, 'DELETE', '/api/v1/matchmaking/tickets/' + t2.json.ticketId, undefined, tok);
+    const gone = await call(baseB, 'GET', '/api/v1/matchmaking/tickets/' + t2.json.ticketId, undefined, tok);
     assert(del.status === 200 && gone.status === 404, 'ticket cancelled via A is gone when polled via B');
 
     // Room registry: a room created on A is discoverable via B's backend,
@@ -131,7 +132,7 @@ async function main() {
       const ws = new WebSocket(baseA.replace('http', 'ws') + '/race');
       await new Promise((resolve, reject) => {
         const to = setTimeout(() => reject(new Error('ws registry welcome timeout')), 9000);
-        ws.onopen = () => ws.send(JSON.stringify({ type: 'join', raceId: 'race_registry', playerId: pid, name: 'PgTester', mode: 'sprint', laps: 1 }));
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'join', raceId: 'race_registry', playerId: pid, token: tok, name: 'PgTester', mode: 'sprint', laps: 1 }));
         ws.onmessage = e => { try { if (JSON.parse(e.data).type === 'welcome') { clearTimeout(to); resolve(); } } catch { /* ignore */ } };
         ws.onerror = reject;
       });
@@ -156,17 +157,17 @@ async function main() {
     const srvC = createServer({ store: storeB, backend: backendB, region: 'eu', regionHosts: { eu: 'wss://race-eu.example.invalid/race' } });
     await new Promise(r => srvC.listen(0, '127.0.0.1', r));
     const baseC = 'http://127.0.0.1:' + srvC.address().port;
-    const tC = await call(baseC, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, region: 'auto', mode: 'circuit', trackId: 'forest' });
+    const tC = await call(baseC, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, region: 'auto', mode: 'circuit', trackId: 'forest' }, tok);
     assert(tC.status === 201, 'regional ticket created via C');
     let mC = null;
     for (let i = 0; i < 80 && !mC; i++) {
       await new Promise(r => setTimeout(r, 300));
-      const t = await call(baseC, 'GET', '/api/v1/matchmaking/tickets/' + tC.json.ticketId);
+      const t = await call(baseC, 'GET', '/api/v1/matchmaking/tickets/' + tC.json.ticketId, undefined, tok);
       if (t.json.status === 'matched') mC = t.json;
     }
     assert(mC && mC.server && mC.server.host === 'wss://race-eu.example.invalid/race',
       'auto ticket adopted eu region and got advertised EU race host');
-    const lobbyC = await call(baseC, 'GET', '/api/v1/lobbies/' + mC.lobbyId);
+    const lobbyC = await call(baseC, 'GET', '/api/v1/lobbies/' + mC.lobbyId, undefined, tok);
     assert(lobbyC.status === 200 && lobbyC.json.region === 'eu' && lobbyC.json.trackId === 'forest', 'regional lobby carries eu region + requested track');
     srvC.close(); // http only — store/backend are shared with B (closed in finally)
 
