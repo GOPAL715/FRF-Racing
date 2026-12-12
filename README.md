@@ -87,7 +87,9 @@ Client ──HTTP──▶ API (auth · matchmaking · lobbies · results · pro
    the race server rejects WS joins whose token doesn't match the claimed
    `playerId` — in both the Node and Vercel handlers. With `AUTH_SECRET` set
    (same on every instance) tokens are signed HS256 JWTs with enforced
-   expiry (`TOKEN_TTL_SEC`, default 3600) validated statelessly; unset, they
+   expiry (`TOKEN_TTL_SEC`, default 3600) validated statelessly (with `kid`
+   key rotation: `AUTH_SECRET_PREVIOUS`/`AUTH_KID_PREVIOUS` keep verifying
+   old tokens during rollover); unset, they
    are opaque random tokens validated against the store (`server/auth.js`).
    `POST /api/v1/auth/refresh` (Bearer = current token) rotates opaque tokens
    (old one dies) or re-issues JWTs within a 10-minute post-expiry grace

@@ -173,6 +173,34 @@ async function main() {
       jwtSrv.close();
       await jwtSrv.closeStores();
     }
+
+    // --- JWT key rotation: previous-secret tokens verify via kid during rollover ---
+    {
+      const { signToken } = require('./auth');
+      const rotSrv = createServer({
+        store: new JsonStore(null), backend: new MemoryBackend(),
+        authSecret: 'new-secret', authKid: 'v2', authSecretPrevious: 'test-secret-1', authKidPrevious: 'v1',
+      });
+      await new Promise(r => rotSrv.listen(0, '127.0.0.1', r));
+      const rb = 'http://127.0.0.1:' + rotSrv.address().port;
+      const rcall = async (method, path, body, token) => {
+        const res = await fetch(rb + path, {
+          method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        return { status: res.status, json: await res.json().catch(() => ({})) };
+      };
+      const rg = await rcall('POST', '/api/v1/auth/guest', { displayName: 'Rot', color: '#ffffff' });
+      const kidOf = t => JSON.parse(Buffer.from(t.split('.')[0], 'base64url').toString()).kid;
+      assert(kidOf(rg.json.token) === 'v2', 'new tokens signed with current kid v2');
+      const oldTok = signToken(rg.json.playerId, 'test-secret-1', 3600, 'v1');
+      const rtOld = await rcall('POST', '/api/v1/matchmaking/tickets', { playerId: rg.json.playerId }, oldTok);
+      assert(rtOld.status === 201, 'previous-secret (v1) token still verifies during rotation');
+      const rtNew = await rcall('POST', '/api/v1/matchmaking/tickets', { playerId: rg.json.playerId }, rg.json.token);
+      assert(rtNew.status === 201, 'current-secret (v2) token verifies');
+      rotSrv.close();
+      await rotSrv.closeStores();
+    }
     assert(mB.server && mB.server.protocol === 'websocket' && mB.server.tickRate >= 30, 'matched ticket carries race-server details (30 Hz)');
 
     // --- Track definitions: all three layouts build sane sampled circuits ---
