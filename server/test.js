@@ -67,7 +67,7 @@ async function main() {
     const history = await call('GET', '/api/v1/players/' + pid + '/race-history', undefined, tok);
     assert(history.status === 200 && history.json.history.length === 1, 'race history has the saved race');
 
-    const lbPost = await call('POST', '/api/v1/races/' + matched.raceId + '/results', {
+    const lbPost = await call('POST', '/api/v1/races/' + matched.raceId + '_lb/results', {
       playerId: pid, placements, playerPosition: 1, durationMs: 90000, mode: 'circuit', laps: 3, trackId: 'coast',
     }, tok);
     assert(lbPost.status === 201, 'tracked result recorded for leaderboard');
@@ -193,6 +193,8 @@ async function main() {
       }, tok);
       assert(bogus.status === 201 && bogus.json.verified === true && bogus.json.playerPosition === myServerPlacement.position,
         'API stores SERVER placements, ignoring client claims (verified)');
+      const profAfter = await call('GET', '/api/v1/players/' + pid + '/profile', undefined, tok);
+      assert(profAfter.json.races === 3, 'verified race auto-recorded once; client submit deduped (races=3: main + leaderboard + verified)');
       const metrics = await call('GET', '/api/v1/metrics');
       assert(metrics.status === 200 && metrics.json.service === 'frf-race-api' && typeof metrics.json.uptimeSec === 'number', 'metrics endpoint responds');
       const promRes = await fetch(base + '/api/v1/metrics/prometheus');

@@ -547,6 +547,13 @@ function attachRaceServer(httpServer, opts = {}) {
     if (typeof opts.onResultsPersist === 'function') {
       Promise.resolve(opts.onResultsPersist(record)).catch(err => console.error('[race-server] persist verified results failed:', err.message));
     }
+    // Auto-record the authoritative placements immediately (when wired):
+    // results survive even if every client crashes before submitting.
+    // Inserts are deduped by (raceId, playerId) in the stores, so the later
+    // client submission harmlessly no-ops.
+    if (typeof opts.onResultsRecord === 'function') {
+      Promise.resolve(opts.onResultsRecord(record)).catch(err => console.error('[race-server] auto-record results failed:', err.message));
+    }
   }
   const tickMs = Math.round(1000 / TICK_HZ);
   const maxRooms = opts.maxRooms || 256; // admission cap per instance (DoS/limit guard)

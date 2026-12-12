@@ -80,6 +80,9 @@ class JsonStore {
   }
   async ping() { return true; }
   async recordRace(record) {
+    // Idempotent per (raceId, playerId): server auto-record + client submit
+    // of the same verified race must count exactly once.
+    if (record.playerId && this.data.races.some(r => r.raceId === record.raceId && r.playerId === record.playerId)) return false;
     this.data.races.push(record);
     if (record.playerId && this.data.players[record.playerId]) {
       const pl = this.data.players[record.playerId];
@@ -87,6 +90,7 @@ class JsonStore {
       (this.data.history[pl.playerId] = this.data.history[pl.playerId] || []).unshift(record);
     }
     this.save();
+    return true;
   }
   async getHistory(playerId) { return this.data.history[playerId] || []; }
   async getLeaderboard(trackId, limit = 10) {
@@ -141,6 +145,11 @@ CREATE TABLE IF NOT EXISTS races (
 );
 ALTER TABLE races ADD COLUMN IF NOT EXISTS track_id TEXT;
 CREATE INDEX IF NOT EXISTS races_player_finished_idx ON races(player_id, finished_at DESC, id DESC);
+-- Dedupe any pre-existing double-submits, then enforce (race_id, player_id)
+-- uniqueness so auto-record + client submit can never double-count.
+DELETE FROM races a USING races b
+  WHERE a.id > b.id AND a.race_id = b.race_id AND a.player_id = b.player_id AND a.player_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS races_race_player_uidx ON races(race_id, player_id);
 CREATE TABLE IF NOT EXISTS verified_results (
   race_id TEXT PRIMARY KEY,
   record JSONB NOT NULL,
@@ -225,21 +234,24 @@ class PgStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(
+      const ins = await client.query(
         `INSERT INTO races (race_id, player_id, player_position, duration_ms, mode, laps,
            penalty_seconds, stunt_score, verified, placements, finished_at, track_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         ON CONFLICT (race_id, player_id) DO NOTHING`,
         [record.raceId, record.playerId || null, record.playerPosition ?? null,
          record.durationMs ?? 0, record.mode || 'circuit', record.laps ?? null,
          record.penaltySeconds ?? 0, record.stuntScore ?? 0, !!record.verified,
          JSON.stringify(record.placements || []), record.finishedAt || new Date().toISOString(),
          record.trackId || null]);
-      if (record.playerId) {
+      const inserted = ins.rowCount > 0;
+      if (inserted && record.playerId) {
         await client.query(
           'UPDATE players SET races = races + 1, wins = wins + $2 WHERE player_id = $1',
           [record.playerId, record.playerPosition === 1 ? 1 : 0]);
       }
       await client.query('COMMIT');
+      return inserted;
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;

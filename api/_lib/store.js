@@ -70,7 +70,11 @@ const memStore = {
   async queueRemove(id) { removeFromQueue(id); },
   async saveLobby(l) { mem.lobbies.set(l.lobbyId, l); },
   async getLobby(id) { return mem.lobbies.get(id) || null; },
-  async pushRace(r) { mem.races.push(r); },
+  async pushRace(r) {
+    if (r.playerId && mem.races.some(x => x.raceId === r.raceId && x.playerId === r.playerId)) return false;
+    mem.races.push(r);
+    return true;
+  },
   async raceCount() { return mem.races.length; },
   async pushHistory(pid, rec) {
     if (!mem.history.has(pid)) mem.history.set(pid, []);
@@ -130,7 +134,14 @@ const redisStore = {
   async queueRemove(id) { await redisCmd('LREM', 'frf:queue', 0, id); },
   async saveLobby(l) { await redisCmd('SET', 'frf:lobby:' + l.lobbyId, JSON.stringify(l), 'EX', 86400); },
   async getLobby(id) { return j(await redisCmd('GET', 'frf:lobby:' + id)); },
-  async pushRace(r) { await redisCmd('RPUSH', 'frf:races', JSON.stringify(r)); },
+  async pushRace(r) {
+    if (r.playerId) {
+      const all = ((await redisCmd('LRANGE', 'frf:races', 0, -1)) || []).map(x => JSON.parse(x));
+      if (all.some(x => x.raceId === r.raceId && x.playerId === r.playerId)) return false;
+    }
+    await redisCmd('RPUSH', 'frf:races', JSON.stringify(r));
+    return true;
+  },
   async raceCount() { return Number(await redisCmd('LLEN', 'frf:races')); },
   async pushHistory(pid, rec) { await redisCmd('LPUSH', 'frf:history:' + pid, JSON.stringify(rec)); },
   async getHistory(pid) { return ((await redisCmd('LRANGE', 'frf:history:' + pid, 0, -1)) || []).map(x => JSON.parse(x)); },

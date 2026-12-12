@@ -123,6 +123,8 @@ async function main() {
     }, tok);
     assert(sharedResult.status === 201 && sharedResult.json.verified === true && sharedResult.json.playerPosition === 1,
       'results POST to B verifies against A authoritative record (client claim ignored)');
+    const profShared = await call(baseA, 'GET', '/api/v1/players/' + pid + '/profile', undefined, tok);
+    assert(profShared.json.races === 2, 'shared verified race auto-recorded exactly once (races=2, client dup ignored)');
 
     const t2 = await call(baseB, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, mode: 'sprint' }, tok);
     const del = await call(baseA, 'DELETE', '/api/v1/matchmaking/tickets/' + t2.json.ticketId, undefined, tok);

@@ -502,6 +502,16 @@ function createServer(opts = {}) {
   // them) for cross-instance visibility/routing; simulation stays local.
   server.raceServer = attachRaceServer(server, {
     onResultsPersist: rec => store.saveVerifiedResult(rec),
+    onResultsRecord: async rec => {
+      for (const pl of rec.placements || []) {
+        await store.recordRace({
+          raceId: rec.raceId, playerId: pl.playerId, playerPosition: pl.position,
+          durationMs: pl.timeMs, mode: rec.mode, laps: rec.laps, trackId: rec.trackId || null,
+          penaltySeconds: 0, stuntScore: 0, verified: true,
+          placements: rec.placements, finishedAt: rec.verifiedAt || new Date().toISOString(),
+        });
+      }
+    },
     onRoomCreated: (raceId, info) => backend.registerRoom(raceId, { ...info, instanceId }),
     onRoomHeartbeat: (raceId, info) => backend.registerRoom(raceId, { ...info, instanceId }),
     onRoomClosed: raceId => backend.unregisterRoom(raceId),

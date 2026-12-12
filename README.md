@@ -155,7 +155,8 @@ npm run automation -- done <id> # run the item's verify commands, mark done on s
 Done: playable offline racing **and** real online races (authoritative
 WebSocket race server, lobby pairing, bot fill, reconnect handling,
 **server-verified results** — the API stores the race server's placements, not
-client claims), verified end-to-end with two browser clients racing each
+client claims, auto-recorded server-side at finish and deduped (raceId,
+playerId) against the client's submission), verified end-to-end with two browser clients racing each
 other. The web build is launch-ready: see **DEPLOY.md** (Docker + automatic
 HTTPS via Caddy, metrics endpoint, privacy/terms pages). Bot pace was tuned
 down (skills 21.5–26.7 m/s, ~32–35 s sprint laps) so a clean human lap is
