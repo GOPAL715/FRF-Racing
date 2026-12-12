@@ -195,8 +195,9 @@
     {
       "id": "finish-confetti",
       "title": "Finish-line confetti burst (pooled points, all modes)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-12"
     },
     {
       "id": "guest-cap",
