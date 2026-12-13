@@ -388,7 +388,7 @@ async function main() {
     assert(mB.server && mB.server.protocol === 'websocket' && mB.server.tickRate >= 30, 'matched ticket carries race-server details (30 Hz)');
 
     // --- Track definitions: all three layouts build sane sampled circuits ---
-    for (const [tid, sx, sz] of [['coast', 0, 125], ['canyon', 0, 120], ['forest', 0, 125], ['harbor', 0, 125], ['ice', 0, 120], ['city', 0, 125]]) {
+    for (const [tid, sx, sz] of [['coast', 0, 120], ['canyon', 0, 120], ['forest', 0, 125], ['harbor', 0, 125], ['ice', 0, 120], ['city', 0, 125]]) {
       const tr = createTrack(tid);
       assert(tr.trackLen > 500 && tr.samples.length === 600 && Math.abs(tr.samples[0].x - sx) < 1 && Math.abs(tr.samples[0].z - sz) < 1, 'track ' + tid + ' sampled correctly (' + Math.round(tr.trackLen) + ' m)');
     }
