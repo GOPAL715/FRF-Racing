@@ -89,6 +89,14 @@ up the `pgdata` volume). Either way also back up `caddy_data` and the whole
 (players auto-reconnect to offline fallback for that race; with Redis the
 queue survives via ticket TTLs) but guest profiles and results persist
 (`data.json` or PostgreSQL).
+**CI/CD:** `.github/workflows/deploy.yml` runs the full suite on every
+`v*` tag push (or manual dispatch) and deploys to Vercel production when
+the `VERCEL_TOKEN`/`VERCEL_ORG_ID`/`VERCEL_PROJECT_ID` secrets are set —
+inert until then.
+**Status probe:** `GET /api/v1/status` (public, no auth) returns
+`{status, service, version, uptimeSec, tickRate, ts}` for status pages.
+**Log level:** `LOG_LEVEL=error|warn|info|debug` gates the structured
+access log (default `info`; 5xx responses still log at `error`).
 
 ## Scaling hooks (when traffic grows)
 

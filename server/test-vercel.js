@@ -20,6 +20,9 @@ async function main() {
   const auth = t => ({ authorization: 'Bearer ' + t });
 
   console.log(jwtMode ? 'Vercel handler test (JWT mode)' : 'Vercel handler test (opaque mode)');
+  const st = await call(h.handleStatus, { method: 'GET', headers: {} });
+  assert(st.code === 200 && st.body.status === 'ok' && st.body.service === 'frf-race-api' && typeof st.body.version === 'string', 'public status endpoint responds (no auth)');
+
   const g = await call(h.handleGuest, { method: 'POST', headers: {}, body: { displayName: 'Vercel', color: '#ffffff' } });
   assert(g.code === 201 && g.body.token, 'guest issued');
   const pid = g.body.playerId, tok = g.body.token;
