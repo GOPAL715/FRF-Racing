@@ -2,6 +2,19 @@
 
 All notable changes to FRF Race. Dates use the development timeline (Dec 2026).
 
+## Unreleased
+
+### Fixed
+- Online Ice/City GP races simulated on Coast geometry server-side
+  (race-server track lists now derive from `TRACK_DEFS`); WS regression test
+- Vercel anti-cheat sanity bounds now include City GP track length
+
+### Added
+- Last race setup (mode/track/weather/laps) persists across sessions
+- Daily challenge pool now includes Elimination, Drift King, and Pursuit
+- Pursuit survival score shown in the results table
+- Stats panel fetches per-track bests in parallel
+
 ## 2.0.0 — 2026-12-13
 
 Public launch release: the 1.1.0 game plus the hardening/content batch

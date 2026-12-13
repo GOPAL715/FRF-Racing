@@ -148,6 +148,22 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 28 },
       "targets": [{ "refId": "A", "expr": "frf_races_by_track{instance=~\"$instance\",region=~\"$region\"}", "legendFormat": "{{track}}" }],
       "fieldConfig": { "defaults": { "unit": "short" } }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "JS heap used (MB)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 36 },
+      "targets": [{ "refId": "A", "expr": "frf_heap_used_bytes{instance=~\"$instance\",region=~\"$region\"} / 1024 / 1024", "legendFormat": "{{instance}}" }],
+      "fieldConfig": { "defaults": { "unit": "none" } }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Process RSS (MB)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 36 },
+      "targets": [{ "refId": "A", "expr": "frf_rss_bytes{instance=~\"$instance\",region=~\"$region\"} / 1024 / 1024", "legendFormat": "{{instance}}" }],
+      "fieldConfig": { "defaults": { "unit": "none" } }
     }
   ]
 }

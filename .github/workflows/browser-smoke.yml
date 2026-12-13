@@ -1,0 +1,33 @@
+name: Browser smoke
+
+# Full Edge headless client smoke (test/browser-smoke.mjs). Manual-only:
+# it takes several minutes under SwiftShader and is sensitive to cold
+# profiles, so it is not part of the per-push CI gate. The Edge profile
+# is cached between runs (warm profiles are far more stable).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      FRF_EDGE_PROFILE: ${{ github.workspace }}\edge-profile-frf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Restore Edge profile cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.FRF_EDGE_PROFILE }}
+          key: smoke-profile-${{ hashFiles('game.js', 'index.html', 'test/browser-smoke.mjs') }}
+          restore-keys: smoke-profile-
+      - name: Browser smoke (Edge headless)
+        run: node test/browser-smoke.mjs

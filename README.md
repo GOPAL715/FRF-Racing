@@ -156,6 +156,14 @@ GET    /api/v1/version                                 (package version + commit
 GET    /api/v1/ready                                  (store + matchmaking checks)
 GET    /api/v1/metrics                                (?format=prometheus for text exposition)
 POST   /api/v1/feedback                               (auth; {category, message, rating?} beta feedback)
+GET    /api/v1/status                                 (public; {status, service, version, uptimeSec, ts})
+GET    /api/v1/players/search?q=&limit=               (auth; name-prefix player search)
+GET    /api/v1/players/{playerId}/public              (auth; sanitized profile — no email/token)
+POST   /api/v1/clubs                                  (auth; {name, tag} — tag 2-4 letters, unique)
+GET    /api/v1/clubs (?tag=XXX)                       (auth; browse list or one club by tag)
+GET    /api/v1/clubs/{clubId}                         (auth; club with enriched members)
+POST   /api/v1/clubs/{clubId}/join|leave              (auth; leadership passes on leader leave)
+GET    /api/v1/clubs/{clubId}/leaderboard?trackId=    (auth; member best times on a track)
 ```
 
 Both backends validate result placements (must be a 1..n permutation with
