@@ -54,6 +54,15 @@ const memStore = {
     for (const p of mem.players.values()) if (p.email && p.email.toLowerCase() === needle) return p;
     return null;
   },
+  async searchPlayers(q, limit = 10) {
+    const needle = String(q || '').toLowerCase();
+    if (!needle) return [];
+    const lim = Math.max(1, Math.min(50, parseInt(limit, 10) || 10));
+    return [...mem.players.values()]
+      .filter(p => (p.displayName || '').toLowerCase().startsWith(needle))
+      .slice(0, lim)
+      .map(p => ({ playerId: p.playerId, displayName: p.displayName, color: p.color, level: p.level || 1 }));
+  },
   async rotateToken(playerId, token) {
     const p = mem.players.get(playerId);
     if (!p) return false;
@@ -127,6 +136,21 @@ const redisStore = {
     if (!email) return null;
     const pid = await redisCmd('GET', 'frf:email:' + String(email).toLowerCase());
     return pid ? j(await redisCmd('GET', 'frf:player:' + pid)) : null;
+  },
+  async searchPlayers(q, limit = 10) {
+    const needle = String(q || '').toLowerCase();
+    if (!needle) return [];
+    const lim = Math.max(1, Math.min(50, parseInt(limit, 10) || 10));
+    const ids = await redisCmd('HKEYS', 'frf:players:index');
+    const out = [];
+    for (const id of ids) {
+      const p = j(await redisCmd('GET', 'frf:player:' + id));
+      if (p && (p.displayName || '').toLowerCase().startsWith(needle)) {
+        out.push({ playerId: p.playerId, displayName: p.displayName, color: p.color, level: p.level || 1 });
+        if (out.length >= lim) break;
+      }
+    }
+    return out;
   },
   async rotateToken(playerId, token) {
     const p = await redisStore.getPlayer(playerId);
