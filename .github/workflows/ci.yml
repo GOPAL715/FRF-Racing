@@ -34,7 +34,7 @@ jobs:
       - run: npm ci
       - name: Syntax checks
         run: |
-          for f in server/*.js api/*.js api/_lib/*.js automation/*.mjs test/*.mjs; do node --check "$f" || exit 1; done
+          for f in server/*.js api/*.js api/_lib/*.js client/*.js automation/*.mjs test/*.mjs; do node --check "$f" || exit 1; done
           cp game.js /tmp/game.mjs && node --check /tmp/game.mjs
       - name: Lint (no-undef gate)
         run: npm run lint

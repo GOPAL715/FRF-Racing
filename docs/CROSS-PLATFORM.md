@@ -32,6 +32,7 @@ npx cap add android   # and/or: npx cap add ios (macOS + Xcode required)
 # stage the web assets Capacitor will bundle:
 New-Item -ItemType Directory -Force www
 Copy-Item index.html, game.js, sw.js, style.css, manifest.webmanifest, icon.svg, privacy.html, terms.html www\
+Copy-Item -Recurse client www\client
 npx cap sync
 npx cap open android  # build/run from Android Studio
 ```
