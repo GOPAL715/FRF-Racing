@@ -41,7 +41,7 @@ const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
 const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f5f5', '#ff6ec7'];
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo field = 1 player + 5 bots (6 total); multiplayer = humans only, never bots
-const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor'];
+const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor', 'ice'];
 const WEATHERS = ['clear', 'rain', 'dusk', 'night'];
 const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetrial', 'drift'];
 const PKG_VERSION = require('../package.json').version;

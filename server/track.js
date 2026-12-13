@@ -16,6 +16,7 @@ const TRACK_DEFS = [
   { id: 'canyon', name: 'Canyon GP', points: [[0, 120], [65, 95], [95, 45], [60, 5], [85, -45], [45, -95], [75, -120], [5, -85], [-55, -115], [-90, -60], [-45, -15], [-85, 35], [-55, 90], [-15, 110]] },
   { id: 'forest', name: 'Forest Ring', points: [[0, 125], [60, 110], [95, 60], [75, 5], [100, -55], [55, -95], [15, -125], [-45, -110], [-85, -65], [-65, -10], [-95, 40], [-70, 95], [-25, 120]] },
   { id: 'harbor', name: 'Harbor GP', points: [[0, 125], [70, 105], [105, 55], [80, 10], [105, -45], [60, -85], [95, -115], [20, -95], [-35, -120], [-85, -80], [-60, -25], [-95, 35], [-70, 90], [-25, 115]] },
+  { id: 'ice', name: 'Glacier GP', grip: 0.62, points: [[0, 120], [55, 105], [95, 55], [70, 0], [100, -40], [60, -85], [95, -115], [25, -95], [-20, -120], [-75, -85], [-95, -30], [-60, 25], [-85, 75], [-40, 110]] },
 ];
 const TRACK_POINTS = TRACK_DEFS[0].points;
 const SAMPLES = 600;
@@ -140,7 +141,7 @@ function createTrack(trackId, customPoints) {
   const idxFromS = s => Math.round((((s % trackLen) + trackLen) % trackLen) / trackLen * SAMPLES) % SAMPLES;
 
   return {
-    id: def.id, name: def.name,
+    id: def.id, name: def.name, grip: def.grip || 1,
     trackLen, samples, tangents, curveFactor, SAMPLES,
     ROAD_HALF: 10, RUNOFF_MAX: 19, // keep in sync with game.js
     normalOf, yawOf, posFromS, nearestIdx, idxFromS, wrapDelta,

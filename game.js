@@ -55,6 +55,7 @@ const TRACK_DEFS = [
   { id: 'canyon', name: 'Canyon GP', palette: { sky: 0xf2b879, fog: [120, 380], ground: 0xb0854f, sun: 0xffd9a0, sunI: 2.6, hemiI: 0.85 }, points: [[0, 120], [65, 95], [95, 45], [60, 5], [85, -45], [45, -95], [75, -120], [5, -85], [-55, -115], [-90, -60], [-45, -15], [-85, 35], [-55, 90], [-15, 110]] },
   { id: 'forest', name: 'Forest Ring', palette: { sky: 0x7fb2d9, fog: [90, 320], ground: 0x3f7a34, sun: 0xe8f4d8, sunI: 2.0, hemiI: 0.8 }, points: [[0, 125], [60, 110], [95, 60], [75, 5], [100, -55], [55, -95], [15, -125], [-45, -110], [-85, -65], [-65, -10], [-95, 40], [-70, 95], [-25, 120]] },
   { id: 'harbor', name: 'Harbor GP', palette: { sky: 0x35406e, fog: [80, 300], ground: 0x4a6b4f, sun: 0xffb37a, sunI: 1.5, hemiI: 0.65 }, points: [[0, 125], [70, 105], [105, 55], [80, 10], [105, -45], [60, -85], [95, -115], [20, -95], [-35, -120], [-85, -80], [-60, -25], [-95, 35], [-70, 90], [-25, 115]] },
+  { id: 'ice', name: 'Glacier GP', grip: 0.62, apron: 0xcfe0ea, road: 0x39434e, palette: { sky: 0xbfe0f2, fog: [70, 260], ground: 0xe8f1f5, sun: 0xeaf4ff, sunI: 1.7, hemiI: 0.85 }, points: [[0, 120], [55, 105], [95, 55], [70, 0], [100, -40], [60, -85], [95, -115], [25, -95], [-20, -120], [-75, -85], [-95, -30], [-60, 25], [-85, 75], [-40, 110]] },
 ];
 const ROAD_HALF = 10;         // road half width (m) — 20 m wide road
 const RUNOFF_MAX = 19;        // barrier line (visual blocks sit here)
@@ -88,6 +89,7 @@ try { const w0 = localStorage.getItem('frf_weather'); if (WEATHERS[w0]) state.we
 /* ============================== Three.js setup ============================== */
 let renderer, scene, camera, curve, trackLen, segLen, samples = [], tangents = [], curveFactor = [];
 let sunLight = null, hemiLight = null, groundMat = null; // per-track atmosphere refs
+let trackGripFactor = 1; // per-track grip (ice < 1); set in buildTrack
 let carGroups = [], racers = [], player = null;
 let pickups = [], obstacles = [], rampS = [], checkpointGates = [];
 let trackGroup = null, clouds = [], groundBuilt = false;
@@ -168,6 +170,7 @@ function applyAtmosphere() {
 }
 function buildTrack() {
   const def = getTrackDef(state.trackId) || TRACK_DEFS[0];
+  trackGripFactor = def.grip || 1;
   trackGroup = new THREE.Group();
   pickups = []; obstacles = []; checkpointGates = []; rampS = []; clouds = [];
   const pts = def.points.map(p => V(p[0], 0, p[1]));
@@ -193,8 +196,8 @@ function buildTrack() {
   applyAtmosphere();
 
   // Run-off apron + road ribbons
-  trackGroup.add(ribbonGeometry(RUNOFF_MAX + 1.5, 0.012, new THREE.MeshLambertMaterial({ color: 0x9a7b52 })));
-  trackGroup.add(ribbonGeometry(ROAD_HALF, 0.03, new THREE.MeshLambertMaterial({ color: 0x3c414d })));
+  trackGroup.add(ribbonGeometry(RUNOFF_MAX + 1.5, 0.012, new THREE.MeshLambertMaterial({ color: def.apron || 0x9a7b52 })));
+  trackGroup.add(ribbonGeometry(ROAD_HALF, 0.03, new THREE.MeshLambertMaterial({ color: def.road || 0x3c414d })));
 
   // Centre dashes
   const dashGeo = new THREE.BoxGeometry(0.28, 0.02, 2.6);
@@ -1310,7 +1313,7 @@ function updatePlayer(dt) {
     // Re-decompose velocity: kill lateral slide according to grip (arcade drift feel)
     fx = Math.sin(r.yaw); fz = Math.cos(r.yaw);
     speedF = r.vel.x * fx + r.vel.z * fz;
-    const gripK = Math.exp(-(drift ? 2.0 : grippy ? 11 : 7) * weatherGrip(state.weather) * dt);
+    const gripK = Math.exp(-(drift ? 2.0 : grippy ? 11 : 7) * weatherGrip(state.weather) * trackGripFactor * dt);
     const latSpeed = Math.hypot(r.vel.x - fx * speedF, r.vel.z - fz * speedF);
     const latX = (r.vel.x - fx * speedF) * gripK, latZ = (r.vel.z - fz * speedF) * gripK;
     r.vel.x = fx * speedF + latX; r.vel.z = fz * speedF + latZ;
@@ -2278,7 +2281,7 @@ const ACH_DEFS = [
   { id: 'hundred-races', name: 'Seasoned Racer', desc: 'Finish 100 races' },
   { id: 'level-5', name: 'Rising Star', desc: 'Reach level 5' },
   { id: 'level-10', name: 'Veteran', desc: 'Reach level 10' },
-  { id: 'all-tracks', name: 'Grand Tourer', desc: 'Record a result on all 4 tracks' },
+  { id: 'all-tracks', name: 'Grand Tourer', desc: 'Record a result on every track' },
   { id: 'all-modes', name: 'Versatile', desc: 'Record results in 4+ different modes' },
   { id: 'podium-5', name: 'Podium Regular', desc: 'Finish on the podium 5 times' },
   { id: 'stunt-1000', name: 'Stunt Machine', desc: 'Score 1,000+ stunt points in one race' },
