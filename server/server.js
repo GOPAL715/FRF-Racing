@@ -755,6 +755,29 @@ function createServer(opts = {}) {
           ts: new Date().toISOString(),
         });
 
+        // POST /api/v1/feedback {category?, message, rating?} — beta feedback
+        // (auth required; categories bug|feature|balance|other, rating 1..5)
+        if (p === '/api/v1/feedback' && req.method === 'POST') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const body = await readBody(req).catch(() => ({}));
+          const message = String(body.message || '').trim();
+          const category = body.category || 'other';
+          if (!message || message.length > 1000) return sendJson(res, 400, { error: 'message required (1..1000 chars)' });
+          if (!['bug', 'feature', 'balance', 'other'].includes(category)) return sendJson(res, 400, { error: 'invalid category' });
+          let rating = null;
+          if (body.rating !== undefined && body.rating !== null && body.rating !== '') {
+            rating = parseInt(body.rating, 10);
+            if (!Number.isInteger(rating) || rating < 1 || rating > 5) return sendJson(res, 400, { error: 'rating must be 1..5' });
+          }
+          const entry = {
+            id: 'fb_' + crypto.randomBytes(6).toString('hex'), playerId: me.playerId,
+            category, message, rating, createdAt: new Date().toISOString(),
+          };
+          await store.saveFeedback(entry);
+          return sendJson(res, 201, { ok: true, feedback: entry });
+        }
+
         // GET /api/v1/ready — readiness probe for load balancers (store + queue)
         if (p === '/api/v1/ready') {
           let storeOk = true, queueOk = true;

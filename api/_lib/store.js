@@ -30,7 +30,7 @@ async function redisCmd(...args) {
 // ---- in-memory fallback (demo) ----
 const mem = {
   players: new Map(), tickets: new Map(), lobbies: new Map(),
-  queue: [], history: new Map(), races: [],
+  queue: [], history: new Map(), races: [], feedback: [],
 };
 
 const j = v => (v == null ? null : (typeof v === 'string' ? JSON.parse(v) : v));
@@ -68,6 +68,11 @@ const memStore = {
     if (!p) return false;
     p.token = token;
     return true;
+  },
+  async saveFeedback(entry) { mem.feedback.push({ ...entry }); return entry; },
+  async listFeedback(limit = 50) {
+    const lim = Math.max(1, Math.min(500, parseInt(limit, 10) || 50));
+    return mem.feedback.slice(-lim).reverse();
   },
   async updateProfile(playerId, fields) {
     const p = mem.players.get(playerId);
@@ -151,6 +156,15 @@ const redisStore = {
       }
     }
     return out;
+  },
+  async saveFeedback(entry) {
+    await redisCmd('RPUSH', 'frf:feedback', JSON.stringify(entry));
+    return entry;
+  },
+  async listFeedback(limit = 50) {
+    const lim = Math.max(1, Math.min(500, parseInt(limit, 10) || 50));
+    const items = await redisCmd('LRANGE', 'frf:feedback', -lim, -1);
+    return (items || []).map(x => j(x)).reverse();
   },
   async rotateToken(playerId, token) {
     const p = await redisStore.getPlayer(playerId);

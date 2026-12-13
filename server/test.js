@@ -247,6 +247,16 @@ async function main() {
     assert(srchEmpty.status === 200 && srchEmpty.json.players.length === 0, 'empty search returns no players');
     const srchNoTok = await call('GET', '/api/v1/players/search?q=search');
     assert(srchNoTok.status === 401, 'player search requires token (401)');
+    const fbOk = await call('POST', '/api/v1/feedback', { category: 'bug', message: 'Ice track feels slippery (good)', rating: 4 }, tok);
+    assert(fbOk.status === 201 && fbOk.json.feedback.id.startsWith('fb_') && fbOk.json.feedback.playerId === pid && fbOk.json.feedback.category === 'bug', 'feedback accepted and stored (201)');
+    const fbEmpty = await call('POST', '/api/v1/feedback', { category: 'bug', message: '   ' }, tok);
+    assert(fbEmpty.status === 400, 'empty feedback message rejected (400)');
+    const fbBadCat = await call('POST', '/api/v1/feedback', { category: 'spam', message: 'hi' }, tok);
+    assert(fbBadCat.status === 400, 'invalid feedback category rejected (400)');
+    const fbBadRating = await call('POST', '/api/v1/feedback', { message: 'hi', rating: 9 }, tok);
+    assert(fbBadRating.status === 400, 'out-of-range feedback rating rejected (400)');
+    const fbNoTok = await call('POST', '/api/v1/feedback', { message: 'hi' });
+    assert(fbNoTok.status === 401, 'feedback requires token (401)');
 
     // --- JWT mode: AUTH_SECRET signs expiring tokens; wrong-secret/expired rejected ---
     {

@@ -59,6 +59,14 @@ With no API running, the game falls back to a local practice lobby with
 **Controls:** `WASD`/arrows drive · `SPACE` drift · `R` reset · `C` camera ·
 `P`/`Esc` pause · `M` mute. Touch controls appear on mobile.
 
+**Feedback & balance:** beta testers send feedback from the menu's
+💬 Feedback panel (`POST /api/v1/feedback`, categories bug/feature/balance).
+Balance numbers are intentionally unchanged until beta data arrives — the
+load drills (`npm run test:load`, `test:scale`, `test:soak`) verify the
+server holds 30 Hz ticks under concurrent rooms, but gameplay tuning
+(pickup durations, bot skill spread, penalties) waits for real player
+reports rather than blind tweaks.
+
 **Performance & smoothness (web client):** the frame loop allocates nothing
 (scalar physics, reused scratch vectors, in-place standings sort), DOM refs
 are cached at boot and HUD text is written only when a value changes, the
@@ -142,6 +150,7 @@ GET    /api/v1/health
 GET    /api/v1/version                                 (package version + commit when GIT_SHA set)
 GET    /api/v1/ready                                  (store + matchmaking checks)
 GET    /api/v1/metrics                                (?format=prometheus for text exposition)
+POST   /api/v1/feedback                               (auth; {category, message, rating?} beta feedback)
 ```
 
 Both backends validate result placements (must be a 1..n permutation with

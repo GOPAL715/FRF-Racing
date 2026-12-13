@@ -23,6 +23,8 @@
  *                                   room, keyed by raceId (shared across instances
  *                                   so any instance can verify a results POST)
  *   getVerifiedResult(raceId)    -> record|null
+ *   saveFeedback(entry)          -> stored beta-feedback entry {id, playerId, category, message, rating, createdAt}
+ *   listFeedback(limit)          -> [entry] newest first (ops review)
  *   close()
  *
  * The HTTP layer (server.js) only ever talks to this interface, so swapping
@@ -81,13 +83,14 @@ class JsonStore {
   /** @param file path to data.json, or null for pure in-memory (tests) */
   constructor(file = DATA_FILE) {
     this.file = file;
-    this.data = { players: {}, races: [], history: {}, verified: {} };
+    this.data = { players: {}, races: [], history: {}, verified: {}, feedback: [] };
     if (file) {
       try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* start empty */ }
       this.data.players = this.data.players || {};
       this.data.races = this.data.races || [];
       this.data.history = this.data.history || {};
       this.data.verified = this.data.verified || {};
+      this.data.feedback = this.data.feedback || [];
     }
   }
   save() {
@@ -183,6 +186,16 @@ class JsonStore {
     for (const r of this.data.races) { const k = r.trackId || 'unknown'; out[k] = (out[k] || 0) + 1; }
     return out;
   }
+  async saveFeedback(entry) {
+    const stored = { ...entry };
+    this.data.feedback.push(stored);
+    this.save();
+    return stored;
+  }
+  async listFeedback(limit = 50) {
+    const lim = Math.max(1, Math.min(500, parseInt(limit, 10) || 50));
+    return this.data.feedback.slice(-lim).reverse();
+  }
   async close() { /* nothing to release */ }
 }
 
@@ -235,6 +248,15 @@ CREATE TABLE IF NOT EXISTS verified_results (
   record JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS feedback (
+  id TEXT PRIMARY KEY,
+  player_id TEXT,
+  category TEXT NOT NULL DEFAULT 'other',
+  message TEXT NOT NULL,
+  rating INT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS feedback_created_idx ON feedback(created_at DESC, id DESC);
 `;
 
 function rowToPlayer(r) {
@@ -419,6 +441,22 @@ class PgStore {
     const out = {};
     for (const r of rows) out[r.track_id] = r.n;
     return out;
+  }
+  async saveFeedback(entry) {
+    await this.ready;
+    await this.pool.query(
+      'INSERT INTO feedback (id, player_id, category, message, rating, created_at) VALUES ($1,$2,$3,$4,$5,$6)',
+      [entry.id, entry.playerId || null, entry.category || 'other', entry.message, entry.rating ?? null, entry.createdAt || new Date().toISOString()]);
+    return entry;
+  }
+  async listFeedback(limit = 50) {
+    await this.ready;
+    const lim = Math.max(1, Math.min(500, parseInt(limit, 10) || 50));
+    const { rows } = await this.pool.query('SELECT * FROM feedback ORDER BY created_at DESC, id DESC LIMIT $1', [lim]);
+    return rows.map(r => ({
+      id: r.id, playerId: r.player_id, category: r.category, message: r.message, rating: r.rating,
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+    }));
   }
   async close() { await this.pool.end().catch(() => {}); }
 }

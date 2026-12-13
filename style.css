@@ -76,6 +76,9 @@ body { overscroll-behavior:none; }
 .fld input[type=text], .fld input[type=email], .fld input[type=password], .fld select { width:100%; margin-top:5px; padding:10px 12px; font-size:16px; border-radius:9px; border:1px solid #41548c; background:rgba(10,16,38,.85); color:#fff; outline:none; }
 .fld input:focus { border-color:#ff8c1a; }
 .fld input[type=range] { width:100%; margin-top:6px; accent-color:#ff8c1a; }
+.fld textarea { width:100%; margin-top:5px; padding:10px 12px; font-size:15px; font-family:inherit; border-radius:9px; border:1px solid #41548c; background:rgba(10,16,38,.85); color:#fff; outline:none; resize:vertical; }
+.fld textarea:focus { border-color:#ff8c1a; }
+#feedbackStatus { min-height:18px; margin-top:8px; }
 .fld-row { display:flex; gap:12px; } .fld-row .fld { flex:1; }
 .keybind-row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 0; font-size:14px; }
 .keybind-btn { min-width:96px; }

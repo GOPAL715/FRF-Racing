@@ -72,6 +72,13 @@ async function main() {
     assert(viaB.status === 200 && viaB.json.displayName === 'PgTester' && !viaB.json.token,
       'profile readable via instance B (shared PostgreSQL, token not leaked)');
 
+    // Beta feedback persists in PostgreSQL and is visible cross-instance.
+    const fbEntry = { id: 'fb_' + Math.random().toString(16).slice(2, 14), playerId: pid, category: 'balance', message: 'Ice grip feels fair', rating: 4, createdAt: new Date().toISOString() };
+    await storeA.saveFeedback(fbEntry);
+    const fbList = await storeB.listFeedback(10);
+    assert(fbList.some(f => f.id === fbEntry.id && f.category === 'balance' && f.rating === 4),
+      'feedback saved via A is listed via B (PostgreSQL feedback table)');
+
     const ticket = await call(baseA, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, mode: 'circuit', trackId: 'coast' }, tok);
     assert(ticket.status === 201 && ticket.json.ticketId, 'ticket created via A (Redis queue)');
 
@@ -304,6 +311,7 @@ async function main() {
       const pool = new Pool({ connectionString: DATABASE_URL });
       if (pid) {
         await pool.query('DELETE FROM races WHERE player_id = $1', [pid]);
+        await pool.query('DELETE FROM feedback WHERE player_id = $1', [pid]);
         await pool.query('DELETE FROM players WHERE player_id = $1', [pid]);
       }
       if (pidD) {
