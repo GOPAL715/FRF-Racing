@@ -674,8 +674,9 @@
     {
       "id": "esports-spectator",
       "title": "Phase 27: Esports & spectator experience (director cam, spectator telemetry HUD, local cup bracket)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "cross-platform",
