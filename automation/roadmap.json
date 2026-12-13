@@ -599,10 +599,11 @@
     {
       "id": "anti-cheat",
       "title": "Phase 19: Anti-cheat & security (result sanity bounds, teleport detection, login throttling, public profiles)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "perf-latency",

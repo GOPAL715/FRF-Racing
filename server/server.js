@@ -25,7 +25,17 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 const { attachRaceServer } = require('./race-server');
-const { validateTrackPoints } = require('./track');
+const { validateTrackPoints, createTrack } = require('./track');
+const trackLenCache = new Map();
+function trackLengthFor(trackId) {
+  if (!TRACK_IDS.includes(trackId)) return 150; // custom/unknown: conservative nominal
+  if (!trackLenCache.has(trackId)) trackLenCache.set(trackId, createTrack(trackId).trackLen);
+  return trackLenCache.get(trackId);
+}
+// Minimum plausible race time: track length at a generous 55 m/s cap, with margin.
+function sanityMinMs(trackId, laps) {
+  return Math.max(1, parseInt(laps, 10) || 3) * trackLengthFor(trackId) / 55 * 1000 * 0.6;
+}
 function pointsKey(pts) {
   const s = JSON.stringify(pts || []);
   let h = 0;
@@ -103,6 +113,16 @@ function createServer(opts = {}) {
   const issueToken = pid => authSecret ? signToken(pid, authSecret, tokenTtlSec, authKid) : crypto.randomBytes(18).toString('hex');
   const rateHits = new Map();  // ip -> [ts]
   const guestHits = new Map(); // ip -> [ts] (stricter cap: guest creation is the spam vector)
+  const loginHits = new Map(); // email -> [ts] (per-email credential-stuffing throttle)
+  function loginRateLimited(email) {
+    const key = String(email || '').toLowerCase();
+    if (!key) return false;
+    if (loginHits.size > 8192) loginHits.clear();
+    const now = Date.now();
+    const hits = (loginHits.get(key) || []).filter(t => now - t < 60000);
+    hits.push(now); loginHits.set(key, hits);
+    return hits.length > 8;
+  }
   function guestRateLimited(req) {
     const ip = req.socket.remoteAddress || 'unknown';
     const now = Date.now();
@@ -368,6 +388,7 @@ function createServer(opts = {}) {
           const body = await readBody(req).catch(() => ({}));
           const email = String(body.email || '').trim().toLowerCase();
           const password = String(body.password || '');
+          if (loginRateLimited(email)) return sendJson(res, 429, { error: 'too many attempts for this email — wait a minute and retry' });
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8)
             return sendJson(res, 400, { error: 'valid email and password of at least 8 characters required' });
           if (await store.getPlayerByEmail(email)) return sendJson(res, 409, { error: 'account already exists — sign in instead' });
@@ -389,6 +410,7 @@ function createServer(opts = {}) {
           if (guestRateLimited(req)) return sendJson(res, 429, { error: 'too many sign-ins — wait a minute and retry' });
           const body = await readBody(req).catch(() => ({}));
           const email = String(body.email || '').trim().toLowerCase();
+          if (loginRateLimited(email)) return sendJson(res, 429, { error: 'too many attempts for this email — wait a minute and retry' });
           const player = email ? await store.getPlayerByEmail(email) : null;
           if (!player || !player.passHash || !verifyPassword(String(body.password || ''), player.passHash))
             return sendJson(res, 401, { error: 'invalid email or password' });
@@ -596,6 +618,14 @@ function createServer(opts = {}) {
               positions.every((pos, i) => pos === i + 1) &&
               placements.every(x => Number.isFinite(x.timeMs) && x.timeMs > 0);
             if (!valid) return sendJson(res, 400, { error: 'placements must be a 1..n permutation (n<=64) with positive timeMs' });
+            // Anti-cheat sanity: unverified claims can't beat physics.
+            const minMs = sanityMinMs(body.trackId, body.laps);
+            if (placements.some(x => x.timeMs < minMs))
+              return sendJson(res, 400, { error: 'placement timeMs implausibly fast for this track/laps' });
+            if (Number.isFinite(body.durationMs) && body.durationMs > 0 && body.durationMs < minMs)
+              return sendJson(res, 400, { error: 'durationMs implausibly fast for this track/laps' });
+            if (Number.isFinite(body.durationMs) && body.durationMs > 1800000)
+              return sendJson(res, 400, { error: 'durationMs out of range' });
           }
           const record = {
             raceId, playerId: body.playerId || me.playerId,
@@ -614,6 +644,20 @@ function createServer(opts = {}) {
         }
 
         // GET /api/v1/players/{id}/profile
+        // GET /api/v1/players/{id}/public  (sanitized profile — no email/token)
+        if (p.startsWith('/api/v1/players/') && p.endsWith('/public') && req.method === 'GET') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const id = decodeURIComponent(p.slice('/api/v1/players/'.length, -'/public'.length));
+          const player = await store.getPlayer(id);
+          if (!player) return sendJson(res, 404, { error: 'player not found' });
+          return sendJson(res, 200, {
+            playerId: player.playerId, displayName: player.displayName, color: player.color,
+            level: player.level || 1, races: player.races || 0, wins: player.wins || 0,
+            achievements: (player.achievements || []).length,
+          });
+        }
+
         const profileMatch = p.match(/^\/api\/v1\/players\/([\w-]+)\/profile$/);
         if (profileMatch && req.method === 'GET') {
           const me = await requirePlayer(req, res, profileMatch[1]);

@@ -75,6 +75,14 @@ async function main() {
       playerId: pid, placements, playerPosition: 1, durationMs: 90000, mode: 'circuit', laps: 3, trackId: 'coast',
     }, tok);
     assert(lbPost.status === 201, 'tracked result recorded for leaderboard');
+    const fastPost = await call('POST', '/api/v1/races/' + matched.raceId + '_fast/results', {
+      playerId: pid, placements, playerPosition: 1, durationMs: 1000, mode: 'circuit', laps: 3, trackId: 'coast',
+    }, tok);
+    assert(fastPost.status === 400, 'implausibly fast durationMs rejected (400)');
+    const fastPlace = await call('POST', '/api/v1/races/' + matched.raceId + '_fast2/results', {
+      playerId: pid, placements: placements.map(p => ({ ...p, timeMs: 1000 })), playerPosition: 1, durationMs: 90000, mode: 'circuit', laps: 3, trackId: 'coast',
+    }, tok);
+    assert(fastPlace.status === 400, 'implausibly fast placement timeMs rejected (400)');
     const lb = await call('GET', '/api/v1/leaderboard?trackId=coast');
     assert(lb.status === 200 && lb.json.entries.length >= 1 && lb.json.entries[0].playerId === pid && lb.json.entries[0].timeMs === 90000, 'leaderboard returns best coast time for the player');
     const lbBad = await call('GET', '/api/v1/leaderboard?trackId=nope');
@@ -225,6 +233,10 @@ async function main() {
     assert(patchWrong.status === 403, 'profile PATCH with another player token rejected (403)');
     const patchNoTok = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' });
     assert(patchNoTok.status === 401, 'profile PATCH without token rejected (401)');
+    const pubProf = await call('GET', '/api/v1/players/' + pid + '/public', undefined, tok);
+    assert(pubProf.status === 200 && pubProf.json.playerId === pid && !('email' in pubProf.json) && !('token' in pubProf.json), 'public profile sanitized (no email/token)');
+    const pub404 = await call('GET', '/api/v1/players/p_nope123/public', undefined, tok);
+    assert(pub404.status === 404, 'public profile unknown player 404');
 
     // --- JWT mode: AUTH_SECRET signs expiring tokens; wrong-secret/expired rejected ---
     {
@@ -263,6 +275,13 @@ async function main() {
       assert(badPw.status === 401, 'login with wrong password rejected (401)');
       const login = await jcall('POST', '/api/v1/auth/login', { email: 'TESTER@example.com', password: 'correct-horse-1' });
       assert(login.status === 200 && login.json.token, 'login with correct password issues token');
+      // --- Login throttle: >8 attempts/min per email → 429 ---
+      let throttleStatus = 0;
+      for (let i = 0; i < 10; i++) {
+        const bad = await call('POST', '/api/v1/auth/login', { email: 'throttle@x.com', password: 'wrong-password' });
+        throttleStatus = bad.status;
+      }
+      assert(throttleStatus === 429, 'login attempts throttled per email (429 after >8/min)');
       const loginProf = await fetch(jb + '/api/v1/players/' + reg.json.playerId + '/profile', { headers: { Authorization: 'Bearer ' + login.json.token } });
       const loginProfJson = await loginProf.json();
       assert(loginProf.status === 200 && loginProfJson.email === 'tester@example.com' && !loginProfJson.passHash, 'account profile via login token (email present, hash hidden)');
@@ -385,6 +404,17 @@ async function main() {
       assert(stale.r.speedF < fresh.r.speedF * 0.6, 'stale gas is ignored — car coasts down instead of driving blind');
       stale.room.setInput(stale.r, GAS);
       assert(stale.r.inputAgeTicks === 0, 'fresh input resets the staleness budget');
+
+      // --- Anti-cheat: impossible progress jumps clamped + strike recorded ---
+      {
+        const tp = mkRoom();
+        tp.tick(10, GAS);
+        const beforeP = tp.r.progress;
+        tp.r.x += 60; // teleport jump
+        tp.tick(1, null);
+        assert((tp.r._teleportStrikes || 0) >= 1, 'teleport jump flagged with a strike');
+        assert(tp.r.progress - beforeP < 60, 'teleport progress clamped (delta=' + (tp.r.progress - beforeP).toFixed(1) + 'm)');
+      }
       const custTrack = createTrack('custom', [[0, 80], [60, 30], [40, -50], [-30, -70], [-70, -10], [-40, 50]]);
       assert(custTrack.id === 'custom' && custTrack.trackLen > 300, 'server samples custom track (len ' + Math.round(custTrack.trackLen) + 'm)');
 
