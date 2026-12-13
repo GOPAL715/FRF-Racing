@@ -19,6 +19,8 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 .hud-rows b { color:#fff; }
 #stuntBox { margin-top:4px; font-size:13px; color:#ff9de2; letter-spacing:.06em; }
 #standingsBox { top:112px; left:14px; font-size:12.5px; line-height:1.55; min-width:150px; color:#c4d2f7; }
+#specTelemetry { top:14px; left:50%; transform:translateX(-50%); text-align:center; font-size:13px; letter-spacing:.06em; color:#c4d2f7; min-width:220px; }
+#specTelemetry b { color:#ffd23f; }
 #standingsBox .st-me { color:#ffd23f; font-weight:700; }
 #standingsBox .st-out { opacity:.55; text-decoration:line-through; }
 #minimapWrap { top:14px; right:14px; padding:8px; text-align:center; }

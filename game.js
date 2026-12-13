@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1027,6 +1027,11 @@ addEventListener('keydown', ev => {
       showBanner('👀 Following ' + (next.id === serverId ? 'You' : next.name), 1200);
     }
   }
+  if (ev.code === 'KeyD' && state._spectator) {
+    state._director = !state._director;
+    state._directorNextAt = 0; // switch immediately on next frame
+    showBanner(state._director ? '🎬 DIRECTOR CAM ON — auto-cutting to battles' : '🎬 DIRECTOR CAM OFF', 1600);
+  }
   if (KEYMAP[ev.code]) { kb[KEYMAP[ev.code]] = true; inputDirty = true; ev.preventDefault(); }
   if (ev.code === 'KeyR' && state.raceState === 'racing') resetToCheckpoint();
   if (ev.code === 'KeyC' && (state.raceState === 'racing' || state.raceState === 'countdown')) { camMode = (camMode + 1) % CAM_NAMES.length; showBanner(CAM_NAMES[camMode], 900); }
@@ -1272,6 +1277,7 @@ function startRace() {
   state.raceTime = (midRaceJoin && lastSnapshot) ? (lastSnapshot.simTime || 0) : 0;
   penaltySeconds = 0;
   hudCache.place = -1; hudCache.gateK = -1; // force fresh HUD writes this race
+  state._director = false; state._directorNextAt = 0;
   el.menu.classList.add('hidden');
   el.results.classList.add('hidden');
   el.pauseMenu.classList.add('hidden');
@@ -1768,6 +1774,24 @@ function updateCamera(dt) {
     return;
   }
   // Spectating: follow the chosen racer (Tab cycles) or the current leader.
+  // Director cam (D): auto-cut every ~6 s to the closest battle on track.
+  if (state._spectator && state._director && lastSnapshot && lastSnapshot.racers.length > 1) {
+    const nowMs = performance.now();
+    if (!state._directorNextAt || nowMs >= state._directorNextAt) {
+      state._directorNextAt = nowMs + 6000;
+      const byProg = [...lastSnapshot.racers].sort((a, b) => b.progress - a.progress);
+      let target = byProg[0], bestGap = Infinity;
+      for (let i = 0; i + 1 < byProg.length; i++) {
+        const gap = byProg[i].progress - byProg[i + 1].progress;
+        if (gap >= 0 && gap < bestGap) { bestGap = gap; target = byProg[i + 1]; } // trailing car of the closest pair
+      }
+      if (bestGap > 60) target = byProg[0]; // no battle close — stay with the leader
+      if (target && target.id !== state._specTargetId) {
+        state._specTargetId = target.id;
+        showBanner('🎬 ' + (target.id === serverId ? 'You' : target.name), 1100);
+      }
+    }
+  }
   if (state._spectator && lastSnapshot) {
     let leader = state._specTargetId ? lastSnapshot.racers.find(r => r.id === state._specTargetId) || null : null;
     if (!leader) for (const r of lastSnapshot.racers) if (!leader || r.progress > leader.progress) leader = r;
@@ -1925,7 +1949,7 @@ function showBanner(txt, ms = 1200) {
 
 /* HUD writes only when a value actually changes (text writes every frame
    force style/layout work). `hudCache` holds the last-written strings/flags. */
-const hudCache = { place: -1, lap: '', time: '', cp: '', lapTime: '', elim: '', standings: '', speed: -1, stunt: -1, boost: null, shield: null, grip: null, wrong: null, vignette: null, gateK: -1 };
+const hudCache = { place: -1, lap: '', time: '', cp: '', lapTime: '', elim: '', standings: '', speed: -1, stunt: -1, boost: null, shield: null, grip: null, wrong: null, vignette: null, gateK: -1, spec: '', specName: '', specVisible: null };
 function updateHUD() {
   if (!player || state.raceState === 'menu') return;
   const place = player.place || 1;
@@ -2005,6 +2029,19 @@ function updateHUD() {
   }
   if (standingsTxt !== hudCache.standings) { hudCache.standings = standingsTxt; el.standingsBox.innerHTML = standingsTxt; }
   el.standingsBox.classList.toggle('hidden', !standingsTxt);
+  // Spectator telemetry: focused racer's live line (place/speed/progress/gap).
+  const showSpec = !!(state._spectator && lastSnapshot && lastSnapshot.racers.length);
+  if (showSpec !== hudCache.specVisible) { hudCache.specVisible = showSpec; if (el.specTelemetry) el.specTelemetry.classList.toggle('hidden', !showSpec); }
+  if (showSpec && el.specStats) {
+    const sr = lastSnapshot.racers.find(r => r.id === state._specTargetId) || lastSnapshot.racers.reduce((a, b) => (b.progress > a.progress ? b : a), lastSnapshot.racers[0]);
+    const lead = lastSnapshot.racers.reduce((a, b) => (b.progress > a.progress ? b : a), lastSnapshot.racers[0]);
+    const gapTxt = sr.id === lead.id ? 'LEADER' : '+' + (((lead.progress - sr.progress) / Math.max(8, sr.speedF || 25))).toFixed(1) + 's';
+    const total = Math.max(1, getLaps() * trackLen);
+    const specTxt = (sr.hunter ? '🚓 ' : '') + 'P' + (sr.place || '?') + ' · ' + Math.round(Math.abs(sr.speedF || 0) * 3.6) + ' km/h · ' + Math.round(Math.max(0, Math.min(100, sr.progress / total * 100))) + '% · ' + gapTxt + (sr.tagged ? ' · 🏷 tagged' : '');
+    if (specTxt !== hudCache.spec) { hudCache.spec = specTxt; el.specStats.textContent = specTxt; }
+    const nm = (sr.id === serverId ? 'You' : sr.name) + (state._director ? ' 🎬' : '');
+    if (nm !== hudCache.specName) { hudCache.specName = nm; el.specName.textContent = nm; }
+  }
 }
 
 /* The track outline never changes within a race — render it once per track
@@ -2130,6 +2167,7 @@ function showResults() {
   });
   el.results.classList.remove('hidden');
   careerAward(rows); // offline career races award season points here
+  cupAward(rows); // offline cup heats award bracket points here
   const showRematch = state.online && state.session && state.session.raceId && state.mode !== 'timetrial';
   el.rematchBtn.classList.toggle('hidden', !showRematch);
   el.rematchBtn.disabled = false;
@@ -2643,6 +2681,84 @@ function careerAward(rows) {
   showBanner('🏆 Career: +' + gained + ' pts (P' + myPos + ')' + (c.round >= CAREER_ROUNDS.length ? ' — season complete!' : ''), 2600);
   state._careerRound = null;
 }
+/* Local cup: 3 winner-take-points heats vs the 5 career rivals; bracket
+   standings persist on-device (frf_cup_v1). Mirrors the career flow. */
+const CUP_HEATS = [
+  { track: 'coast', mode: 'circuit', laps: 1 },
+  { track: 'canyon', mode: 'sprint', laps: 1 },
+  { track: 'harbor', mode: 'circuit', laps: 2 },
+];
+const CUP_POINTS = [15, 10, 7, 4, 2, 1];
+function loadCup() {
+  try {
+    const c = JSON.parse(localStorage.getItem('frf_cup_v1') || 'null');
+    if (c && c.points && Number.isFinite(c.heat)) return c;
+  } catch (e) {}
+  return { heat: 0, points: { You: 0, Vex: 0, Nova: 0, Blaze: 0, Riko: 0, Talon: 0 }, results: [] };
+}
+function saveCup(c) { try { localStorage.setItem('frf_cup_v1', JSON.stringify(c)); } catch (e) {} }
+function renderCup() {
+  const box = el.cupBox;
+  if (!box) return;
+  const c = loadCup();
+  const done = c.heat >= CUP_HEATS.length;
+  const standings = Object.entries(c.points).sort((a, b) => b[1] - a[1]);
+  const heatRows = CUP_HEATS.map((h, i) => {
+    const res = c.results.find(r => r.heat === i);
+    const tName = (TRACK_DEFS.find(t => t.id === h.track) || {}).name || h.track;
+    return '<div>' + (res ? '✔' : i === c.heat ? '▶' : '·') + ' Heat ' + (i + 1) + ': ' + escapeHtml(tName) + ' · ' + h.mode + (res ? ' — You P' + res.position : '') + '</div>';
+  }).join('');
+  box.innerHTML = '<b>🏅 Cup bracket</b>' + (done
+    ? '<br>🏆 Champion: <b>' + escapeHtml(standings[0][0]) + '</b> (' + standings[0][1] + ' pts)<br>'
+    : '<br>Heat ' + (c.heat + 1) + '/' + CUP_HEATS.length + ' next<br>')
+    + heatRows
+    + '<table>' + standings.map(([n, p], i) => '<tr><td>' + (i + 1) + '. ' + escapeHtml(n) + '</td><td>' + p + ' pts</td></tr>').join('') + '</table>'
+    + (done
+      ? '<button class="primary-btn" data-cup="new" style="margin-top:8px">🆕 NEW CUP</button>'
+      : '<button class="primary-btn" data-cup="next" style="margin-top:8px">🏁 START HEAT ' + (c.heat + 1) + '</button>')
+    + ' <button class="link-btn" data-cup="reset">Reset cup</button>';
+}
+function showCup() {
+  const box = el.cupBox;
+  box.classList.toggle('hidden');
+  if (box.classList.contains('hidden')) return;
+  renderCup();
+}
+function startCupRace() {
+  const c = loadCup();
+  if (c.heat >= CUP_HEATS.length) return;
+  const cfg = CUP_HEATS[c.heat];
+  state.mode = cfg.mode;
+  document.querySelectorAll('.mode-card').forEach(m => m.classList.toggle('selected', m.dataset.mode === cfg.mode));
+  $('trackSelect').value = cfg.track;
+  $('lapsSelect').value = String(cfg.laps);
+  state._cupHeat = c.heat;
+  intentionalClose = true; reconnecting = false; clearTimeout(reconnectTimer);
+  try { ws && ws.close(); } catch (e) {}
+  ws = null; state.online = false; pendingOnlineRace = false;
+  clearRemoteCars(); lastSnapshot = null; serverId = null;
+  setLocalAIVisible(true);
+  switchTrack(cfg.track);
+  currentDefs = careerDefs(c.round || 0); renderLobby(currentDefs);
+  startRace();
+}
+function cupAward(rows) {
+  if (state.online || state._cupHeat == null) return;
+  const c = loadCup();
+  rows.forEach((row, i) => {
+    const name = row.r.isPlayer ? 'You' : row.r.def.name;
+    if (c.points[name] === undefined) c.points[name] = 0;
+    c.points[name] += CUP_POINTS[i] || 0;
+  });
+  const myPos = rows.findIndex(x => x.r.isPlayer) + 1;
+  c.results.push({ heat: c.heat, position: myPos });
+  c.heat++;
+  saveCup(c);
+  const gained = CUP_POINTS[myPos - 1] || 0;
+  showBanner('🏅 Cup heat ' + c.heat + ': +' + gained + ' pts (P' + myPos + ')' + (c.heat >= CUP_HEATS.length ? ' — cup complete!' : ''), 2600);
+  state._cupHeat = null;
+}
+
 async function showWatchList() {
   const box = el.watchBox;
   box.classList.toggle('hidden');
@@ -2839,7 +2955,7 @@ function attachWSHandlers(inst, mode, done) {
         }
         return;
       }
-      if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; if (m.phase === 'racing') state._midRaceJoin = true; state._spectator = !!m.spectator; if (m.spectator) showBanner('👀 SPECTATING — Tab to change target', 2200); done && done(true); }
+      if (m.phase === 'countdown' || m.phase === 'racing') { state.online = true; pendingOnlineRace = true; if (m.phase === 'racing') state._midRaceJoin = true; state._spectator = !!m.spectator; if (m.spectator) showBanner('👀 SPECTATING — Tab: target · D: director cam', 2200); done && done(true); }
     } else if (m.type === 'starting') {
       state.online = true; pendingOnlineRace = true; done && done(true);
       if (m.raceId && state.session) state.session.resultRaceId = m.raceId;
@@ -3181,6 +3297,14 @@ function wireMenu() {
   el.chatBtn.addEventListener('click', () => el.chatBar.classList.toggle('hidden'));
   $('partyBtn').addEventListener('click', showParty);
   $('careerBtn').addEventListener('click', showCareer);
+  if (el.cupBtn) el.cupBtn.addEventListener('click', showCup);
+  if (el.cupBox) el.cupBox.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-cup]');
+    if (!b) return;
+    if (b.dataset.cup === 'next') startCupRace();
+    else if (b.dataset.cup === 'new') { saveCup({ heat: 0, points: { You: 0, Vex: 0, Nova: 0, Blaze: 0, Riko: 0, Talon: 0 }, results: [] }); renderCup(); }
+    else if (b.dataset.cup === 'reset') { try { localStorage.removeItem('frf_cup_v1'); } catch (e) {} renderCup(); }
+  });
   el.careerBox.addEventListener('click', ev => {
     const b = ev.target.closest('[data-career]');
     if (!b) return;
@@ -3464,7 +3588,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen, camMode, camZoom, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
+      state: state.raceState, trackLen, camMode, camZoom, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, director: !!state._director, cupHeat: state._cupHeat ?? null, cupPts: loadCup().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
