@@ -775,8 +775,11 @@ function createServer(opts = {}) {
     validatePlayer: async (playerId, token) => {
       if (!token) return false;
       if (authSecret) {
+        // Stateless: a valid signature for this subject is enough (the player
+        // may have been issued on another instance/deployment sharing the
+        // secret — e.g. Vercel-issued JWTs joining a tunnel-hosted race).
         const payload = verifyToken(token, authSecretsMap);
-        return !!payload && payload.sub === playerId && !!(await store.getPlayer(playerId));
+        return !!payload && payload.sub === playerId;
       }
       const p = await store.getPlayer(playerId);
       return !!p && p.token === token;

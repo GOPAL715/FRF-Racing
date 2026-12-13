@@ -2147,8 +2147,17 @@ function escapeHtml(s) {
    If the API server isn't running, the game falls back to a local practice lobby
    with the exact same 8-driver field, so it is always playable. */
 let currentDefs = null;
+const PROD_API_BASE = 'https://frf-race.vercel.app';
+const PROD_RACE_WS_URL = 'wss://his-sessions-choice-thereby.trycloudflare.com/race'; // hosted race server (Cloudflare tunnel → local Node); update if the tunnel restarts
 function apiBase() {
-  return location.protocol.startsWith('http') ? location.origin : 'http://localhost:3000';
+  const saved = (localStorage.getItem('frf_api_url') || '').replace(/\/+$/, '');
+  if (saved) return saved;
+  const h = location.hostname;
+  // Served by the Node API itself (local dev origin) → same-origin.
+  if ((h === 'localhost' || h === '127.0.0.1') && location.port) return location.origin;
+  if (h === 'frf-race.vercel.app') return location.origin;
+  // file:// or any other static host → production API (no local server needed).
+  return PROD_API_BASE;
 }
 async function refreshToken() {
   try {
@@ -2268,7 +2277,7 @@ async function findRaceOnline() {
     return true;
   } catch (e) {
     btn.disabled = false;
-    setStatus('API server unreachable — running an offline practice lobby with 7 rivals. (Start it with: node server/server.js)');
+    setStatus('API server unreachable — running an offline practice lobby with 7 rivals.' + ((location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? ' (Start it with: node server/server.js)' : ''));
     currentDefs = defaultDefs();
     renderLobby(currentDefs);
     return false;
@@ -2786,9 +2795,13 @@ let reconnectTimer = null;
 function raceWSUrl() {
   const override = localStorage.getItem('frf_ws_url'); // e.g. an external race server (see DEPLOY.md)
   if (override) return override;
+  const h = location.hostname;
+  const isDevOrigin = (h === 'localhost' || h === '127.0.0.1') && !!location.port;
+  // Off-dev origins (production/static/file) prefer the hosted race server.
+  if (!isDevOrigin && PROD_RACE_WS_URL) return PROD_RACE_WS_URL;
   // Vercel serverless cannot host the persistent WebSocket race server:
   // skip straight to the offline race there (API/matchmaking still work).
-  if (location.hostname.endsWith('vercel.app')) return null;
+  if (h.endsWith('vercel.app')) return null;
   // Prefer the race host our ticket was issued by (correct ws/wss + instance
   // when API instances sit behind a balancer); falls back to this origin.
   if (state.session && state.session.wsUrl) return state.session.wsUrl;
