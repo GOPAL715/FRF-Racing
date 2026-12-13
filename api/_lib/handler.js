@@ -29,6 +29,16 @@ const BOT_LANES = [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8];
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo = player + 5 bots; multiplayer = connected humans only, never bots
 const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor', 'ice', 'city'];
+// Rank tier from XP level (mirrors server.js rankForLevel; display-only).
+function rankForLevel(level) {
+  const lv = parseInt(level, 10) || 1;
+  if (lv >= 50) return '👑 Legend';
+  if (lv >= 30) return '💎 Diamond';
+  if (lv >= 18) return '🏆 Platinum';
+  if (lv >= 10) return '🥇 Gold';
+  if (lv >= 5) return '🥈 Silver';
+  return '🥉 Bronze';
+}
 const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetrial', 'drift', 'pursuit'];
 const SOLO_FILL_MS = 6000;
 const startedAt = Date.now();
@@ -509,7 +519,12 @@ const handleLeaderboard = wrap(async (req, res) => {
   const modeParam = (req.query && req.query.mode) || null;
   if (modeParam && !MODES.includes(modeParam)) return sendJson(res, 400, { error: 'unknown mode — expected one of ' + MODES.join(', ') });
   const s = await store();
-  return sendJson(res, 200, { trackId, mode: modeParam, entries: await s.getLeaderboard(trackId, limit, offset, modeParam) });
+  const entries = await s.getLeaderboard(trackId, limit, offset, modeParam);
+  for (const e of entries) {
+    const pl = await s.getPlayer(e.playerId).catch(() => null);
+    e.rank = rankForLevel(pl ? pl.level : 1);
+  }
+  return sendJson(res, 200, { trackId, mode: modeParam, entries });
 });
 
 /* Parties — in-instance Map (serverless demo parity; the Node deployment
@@ -625,7 +640,12 @@ const handleClubLeaderboard = wrap(async (req, res) => {
   if (!TRACK_IDS.includes(trackId)) return sendJson(res, 400, { error: 'unknown trackId — expected one of ' + TRACK_IDS.join(', ') });
   const all = await s.getLeaderboard(trackId, 1000, 0);
   const memberSet = new Set(club.members);
-  return sendJson(res, 200, { trackId, tag: club.tag, entries: all.filter(e => memberSet.has(e.playerId)).slice(0, 50) });
+  const entries = all.filter(e => memberSet.has(e.playerId)).slice(0, 50);
+  for (const e of entries) {
+    const pl = await s.getPlayer(e.playerId).catch(() => null);
+    e.rank = rankForLevel(pl ? pl.level : 1);
+  }
+  return sendJson(res, 200, { trackId, tag: club.tag, entries });
 });
 
 const handleCreateParty = wrap(async (req, res) => {

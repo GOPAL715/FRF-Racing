@@ -44,6 +44,10 @@ async function main() {
   assert(clubBoard.code === 200 && Array.isArray(clubBoard.body.entries), 'club leaderboard responds');
   const fastCity = await call(h.handlePostResults, { method: 'POST', headers: auth(tok), query: { raceId: 'race_city_fast' }, body: { playerId: pid, placements: [{ playerId: pid, position: 1, timeMs: 1000 }], playerPosition: 1, durationMs: 1000, mode: 'circuit', laps: 3, trackId: 'city' } });
   assert(fastCity.code === 400, 'implausibly fast city result rejected (400, TRACK_LEN includes city)');
+  const lbPost = await call(h.handlePostResults, { method: 'POST', headers: auth(tok), query: { raceId: 'race_lb_rank' }, body: { playerId: pid, placements: [{ playerId: pid, position: 1, timeMs: 90000 }], playerPosition: 1, durationMs: 90000, mode: 'circuit', laps: 3, trackId: 'coast' } });
+  assert(lbPost.code === 201, 'valid result recorded for rank leaderboard');
+  const lbRes = await call(h.handleLeaderboard, { method: 'GET', headers: auth(tok), query: { trackId: 'coast' } });
+  assert(lbRes.code === 200 && lbRes.body.entries.length >= 1 && typeof lbRes.body.entries[0].rank === 'string', 'leaderboard entries carry rank tier');
 
   const prof = await call(h.handleGetProfile, { method: 'GET', headers: auth(tok), query: { playerId: pid } });
   assert(prof.code === 200, 'profile with token 200');

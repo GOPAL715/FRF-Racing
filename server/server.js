@@ -57,6 +57,16 @@ const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetri
 const PKG_VERSION = require('../package.json').version;
 const TICK_RATE = 30; // dedicated race server tick (tune 30-60 in Unity build)
 const clampInt = (v, dflt, lo, hi) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt; };
+// Rank tier from XP level (mirrors client rankForLevel; display-only).
+function rankForLevel(level) {
+  const lv = parseInt(level, 10) || 1;
+  if (lv >= 50) return '👑 Legend';
+  if (lv >= 30) return '💎 Diamond';
+  if (lv >= 18) return '🏆 Platinum';
+  if (lv >= 10) return '🥇 Gold';
+  if (lv >= 5) return '🥈 Silver';
+  return '🥉 Bronze';
+}
 
 /** Build the 8-driver field for a lobby: the real player(s) + bot rivals. */
 function buildField(playersArr, mode) {
@@ -771,6 +781,10 @@ function createServer(opts = {}) {
           const all = await store.getLeaderboard(trackId, 1000, 0);
           const memberSet = new Set(club.members);
           const entries = all.filter(e => memberSet.has(e.playerId)).slice(0, 50);
+          for (const e of entries) {
+            const pl = await store.getPlayer(e.playerId).catch(() => null);
+            e.rank = rankForLevel(pl ? pl.level : 1);
+          }
           return sendJson(res, 200, { trackId, tag: club.tag, entries });
         }
 
@@ -830,6 +844,10 @@ function createServer(opts = {}) {
           const modeParam = url.searchParams.get('mode');
           if (modeParam && !MODES.includes(modeParam)) return sendJson(res, 400, { error: 'unknown mode — expected one of ' + MODES.join(', ') });
           const entries = await store.getLeaderboard(trackId, limit, offset, modeParam || null);
+          for (const e of entries) {
+            const pl = await store.getPlayer(e.playerId).catch(() => null);
+            e.rank = rankForLevel(pl ? pl.level : 1);
+          }
           return sendJson(res, 200, { trackId, mode: modeParam || null, entries });
         }
 

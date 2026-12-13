@@ -922,14 +922,24 @@ const ACCENT_DEFS = [
 /* Car bodies: 'sport' (default) and 'muscle' — cosmetic geometry variants;
    ids must match the server PATCH whitelist. Same physics for both. */
 const CAR_BODIES = [
-  { id: 'sport', name: 'Sport' },
-  { id: 'muscle', name: 'Muscle' },
+  { id: 'sport', name: 'Sport', level: 1 },
+  { id: 'muscle', name: 'Muscle', level: 3 }, // Lv3 unlock (already-equipped cars stay equipped)
 ];
 let garage = { decal: 'none', accent: '#ffd23f', car: 'sport' };
 try { Object.assign(garage, JSON.parse(localStorage.getItem('frf_garage') || '{}')); } catch (e) {}
 if (!CAR_BODIES.some(b => b.id === garage.car)) garage.car = 'sport';
 let myProfile = null; // last fetched own profile (level gates garage choices)
 function myLevel() { return (myProfile && myProfile.level) || 1; }
+/* Rank tier from XP level (display-only; matchmaking stays queue-based). */
+function rankForLevel(level) {
+  const lv = parseInt(level, 10) || 1;
+  if (lv >= 50) return '👑 Legend';
+  if (lv >= 30) return '💎 Diamond';
+  if (lv >= 18) return '🏆 Platinum';
+  if (lv >= 10) return '🥇 Gold';
+  if (lv >= 5) return '🥈 Silver';
+  return '🥉 Bronze';
+}
 function saveGarageLocal() { try { localStorage.setItem('frf_garage', JSON.stringify(garage)); } catch (e) {} }
 
 function defaultDefs() {
@@ -2672,7 +2682,7 @@ async function loadBoardPage() {
     const entries = lb.entries || [];
     boardCount = entries.length;
     box.innerHTML = '<b>🏆 ' + escapeHtml(trackName) + ' — best times</b><br>' + (entries.length
-      ? '<table>' + entries.map((e, i) => '<tr class="' + (e.playerId === myId ? 'lb-me' : '') + '"><td>' + (boardPage * BOARD_PAGE_SIZE + i + 1) + '.</td><td>' + escapeHtml(e.displayName) + '</td><td>' + fmtTime(e.timeMs / 1000) + '</td></tr>').join('') + '</table>'
+      ? '<table>' + entries.map((e, i) => '<tr class="' + (e.playerId === myId ? 'lb-me' : '') + '"><td>' + (boardPage * BOARD_PAGE_SIZE + i + 1) + '.</td><td>' + escapeHtml(e.displayName) + (e.rank ? ' · ' + escapeHtml(e.rank) : '') + '</td><td>' + fmtTime(e.timeMs / 1000) + '</td></tr>').join('') + '</table>'
       : 'No timed races on this track yet — be the first!')
       + '<div style="margin-top:6px"><button id="boardPrev" class="link-btn">◀ Prev</button> Page ' + (boardPage + 1) + ' <button id="boardNext" class="link-btn">Next ▶</button></div>';
   } catch (e) {
@@ -2740,7 +2750,7 @@ async function showStats() {
     const bests = bestRows.join('');
     const have = new Set(prof.achievements || []);
     const grid = ACH_DEFS.map(a => '<div class="ach-item ' + (have.has(a.id) ? 'ach-on' : 'ach-off') + '">' + (have.has(a.id) ? '🏆' : '🔒') + ' <b>' + escapeHtml(a.name) + '</b><br><small>' + escapeHtml(a.desc) + '</small></div>').join('');
-    box.innerHTML = '<b>📊 ' + escapeHtml(prof.displayName || 'Racer') + '</b> · Level ' + level + '<br>'
+    box.innerHTML = '<b>📊 ' + escapeHtml(prof.displayName || 'Racer') + '</b> · ' + rankForLevel(level) + ' · Level ' + level + '<br>'
       + '<div class="xp-bar"><div class="xp-fill" style="width:' + pct + '%"></div></div>'
       + '<small>' + xp + ' XP · ' + pct + '% to level ' + (level + 1) + '</small><br>'
       + '🏁 Races ' + (prof.races || 0) + ' · Wins ' + (prof.wins || 0) + ' (' + winPct + '%)<br>'
@@ -2769,9 +2779,10 @@ function renderGarage() {
     const locked = lv < a.level;
     return '<button class="garage-accent' + (garage.accent === a.color ? ' garage-sel' : '') + '" data-accent="' + a.color + '"' + (locked ? ' disabled' : '') + ' style="background:' + a.color + '" title="' + (locked ? 'Unlocks at level ' + a.level : a.color) + '">' + (locked ? '🔒' : '') + '</button>';
   }).join(' ');
-  const bodies = CAR_BODIES.map(b =>
-    '<button class="link-btn garage-decal' + (garage.car === b.id ? ' garage-sel' : '') + '" data-car="' + b.id + '">' + escapeHtml(b.name) + '</button>'
-  ).join(' ');
+  const bodies = CAR_BODIES.map(b => {
+    const locked = lv < b.level;
+    return '<button class="link-btn garage-decal' + (garage.car === b.id ? ' garage-sel' : '') + '" data-car="' + b.id + '"' + (locked ? ' disabled' : '') + '>' + (locked ? '🔒 ' : '') + escapeHtml(b.name) + (locked ? ' · Lv ' + b.level : '') + '</button>';
+  }).join(' ');
   box.innerHTML = '<b>🚗 Garage</b> · Level ' + lv + '<br><small>Body:</small><br>' + bodies + '<br><small>Decal:</small><br>' + decals + '<br><small>Accent:</small><br>' + accents + '<br><small>Applies from your next race.</small>';
 }
 async function pickGarage(kind, value) {
@@ -2780,7 +2791,9 @@ async function pickGarage(kind, value) {
     if (!d || myLevel() < d.level) { showBanner('🔒 Unlocks at level ' + (d ? d.level : '?'), 1400); return; }
     garage.decal = value;
   } else if (kind === 'car') {
-    if (!CAR_BODIES.some(b => b.id === value)) return;
+    const b = CAR_BODIES.find(x => x.id === value);
+    if (!b) return;
+    if (myLevel() < b.level) { showBanner('🔒 Unlocks at level ' + b.level, 1400); return; }
     garage.car = value;
   } else {
     const a = ACCENT_DEFS.find(x => x.color === value);
@@ -2888,7 +2901,7 @@ async function showClubBoard() {
     const { entries = [], tag } = await apiFetch('/api/v1/clubs/' + saved + '/leaderboard?trackId=' + encodeURIComponent(state.trackId));
     board.innerHTML = '<b>🏆 [' + escapeHtml(tag) + '] board — ' + escapeHtml((TRACK_DEFS.find(t => t.id === state.trackId) || {}).name || state.trackId) + '</b><br>' +
       (entries.length
-        ? '<table>' + entries.map((e, i) => '<tr><td>' + (i + 1) + '.</td><td>' + escapeHtml(e.displayName) + '</td><td>' + fmtTime(e.timeMs / 1000) + '</td></tr>').join('') + '</table>'
+        ? '<table>' + entries.map((e, i) => '<tr><td>' + (i + 1) + '.</td><td>' + escapeHtml(e.displayName) + (e.rank ? ' · ' + escapeHtml(e.rank) : '') + '</td><td>' + fmtTime(e.timeMs / 1000) + '</td></tr>').join('') + '</table>'
         : '<small>No timed races by club members on this track yet.</small>');
   } catch (e) { board.textContent = 'Club board unavailable.'; }
 }

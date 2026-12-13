@@ -87,6 +87,7 @@ async function main() {
     assert(fastPlace.status === 400, 'implausibly fast placement timeMs rejected (400)');
     const lb = await call('GET', '/api/v1/leaderboard?trackId=coast');
     assert(lb.status === 200 && lb.json.entries.length >= 1 && lb.json.entries[0].playerId === pid && lb.json.entries[0].timeMs === 90000, 'leaderboard returns best coast time for the player');
+    assert(typeof lb.json.entries[0].rank === 'string' && lb.json.entries[0].rank.includes('Bronze'), 'leaderboard entries carry XP rank tier');
     const lbBad = await call('GET', '/api/v1/leaderboard?trackId=nope');
     assert(lbBad.status === 400, 'leaderboard rejects unknown trackId (400)');
     const g2nd = await call('POST', '/api/v1/auth/guest', { displayName: 'Second', color: '#2e7bff' });
