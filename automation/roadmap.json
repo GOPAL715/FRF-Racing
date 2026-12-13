@@ -647,10 +647,11 @@
     {
       "id": "post-launch-content",
       "title": "Phase 25: Post-launch updates (City GP track, second car body, Pursuit mode)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "racing-clubs",

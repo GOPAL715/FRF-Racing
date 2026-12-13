@@ -58,7 +58,7 @@ const ACHIEVEMENTS = [
   { id: 'hundred-races', name: 'Seasoned Racer', desc: 'Finish 100 races', test: p => p.races >= 100 },
   { id: 'level-5', name: 'Rising Star', desc: 'Reach level 5', test: p => (p.level || 1) >= 5 },
   { id: 'level-10', name: 'Veteran', desc: 'Reach level 10', test: p => (p.level || 1) >= 10 },
-  { id: 'all-tracks', name: 'Grand Tourer', desc: 'Record a result on every track', test: (p, r, ctx) => ctx.tracks.size >= 5 },
+  { id: 'all-tracks', name: 'Grand Tourer', desc: 'Record a result on every track', test: (p, r, ctx) => ctx.tracks.size >= 6 },
   { id: 'all-modes', name: 'Versatile', desc: 'Record results in 4+ different modes', test: (p, r, ctx) => ctx.modes.size >= 4 },
   { id: 'podium-5', name: 'Podium Regular', desc: 'Finish on the podium 5 times', test: (p, r, ctx) => ctx.podiums >= 5 },
   { id: 'stunt-1000', name: 'Stunt Machine', desc: 'Score 1,000+ stunt points in one race', test: (p, r) => (r.stuntScore || 0) >= 1000 },
@@ -94,7 +94,7 @@ class JsonStore {
     try { fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2)); } catch { /* ephemeral ok */ }
   }
   async createPlayer(p) {
-    this.data.players[p.playerId] = { ...p, createdAt: p.createdAt || new Date().toISOString(), races: 0, wins: 0, xp: 0, level: 1, achievements: [] };
+    this.data.players[p.playerId] = { ...p, createdAt: p.createdAt || new Date().toISOString(), races: 0, wins: 0, xp: 0, level: 1, achievements: [], car: p.car === 'muscle' ? 'muscle' : 'sport' };
     this.data.history[p.playerId] = this.data.history[p.playerId] || [];
     this.save();
     return this.data.players[p.playerId];
@@ -125,6 +125,7 @@ class JsonStore {
     if (fields.color !== undefined) p.color = fields.color;
     if (fields.decal !== undefined) p.decal = fields.decal;
     if (fields.accent !== undefined) p.accent = fields.accent;
+    if (fields.car !== undefined) p.car = fields.car;
     this.save();
     return p;
   }
@@ -195,6 +196,7 @@ ALTER TABLE players ADD COLUMN IF NOT EXISTS xp INT NOT NULL DEFAULT 0;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS achievements JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS level INT NOT NULL DEFAULT 1;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS decal TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE players ADD COLUMN IF NOT EXISTS car TEXT NOT NULL DEFAULT 'sport';
 ALTER TABLE players ADD COLUMN IF NOT EXISTS accent TEXT NOT NULL DEFAULT '#ffd23f';
 CREATE UNIQUE INDEX IF NOT EXISTS players_email_uidx ON players(email);
 CREATE TABLE IF NOT EXISTS races (
@@ -229,7 +231,7 @@ function rowToPlayer(r) {
   return {
     playerId: r.player_id, displayName: r.display_name, color: r.color, token: r.token,
     email: r.email || null, passHash: r.pass_hash || null,
-    races: r.races, wins: r.wins, xp: r.xp || 0, level: r.level || levelForXp(r.xp || 0), achievements: r.achievements || [], decal: r.decal || 'none', accent: r.accent || '#ffd23f',
+    races: r.races, wins: r.wins, xp: r.xp || 0, level: r.level || levelForXp(r.xp || 0), achievements: r.achievements || [], decal: r.decal || 'none', accent: r.accent || '#ffd23f', car: r.car === 'muscle' ? 'muscle' : 'sport',
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
   };
 }
@@ -295,9 +297,9 @@ class PgStore {
     await this.ready;
     const { rows } = await this.pool.query(
       `UPDATE players SET display_name = COALESCE($2, display_name), color = COALESCE($3, color),
-             decal = COALESCE($4, decal), accent = COALESCE($5, accent)
+             decal = COALESCE($4, decal), accent = COALESCE($5, accent), car = COALESCE($6, car)
        WHERE player_id = $1 RETURNING *`,
-      [playerId, fields.displayName ?? null, fields.color ?? null, fields.decal ?? null, fields.accent ?? null]);
+      [playerId, fields.displayName ?? null, fields.color ?? null, fields.decal ?? null, fields.accent ?? null, fields.car ?? null]);
     return rows.length ? rowToPlayer(rows[0]) : null;
   }
   async ping() {
