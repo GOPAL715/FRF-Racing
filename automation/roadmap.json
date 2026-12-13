@@ -585,8 +585,9 @@
     {
       "id": "audio-engine",
       "title": "Phase 17: Audio engine upgrade (layered engine sound, gear/wind, jingles, volume sliders, generated reverb)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "backend-cloud",
