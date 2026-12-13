@@ -91,6 +91,12 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 .garage-accent:disabled { opacity:.45; cursor:default; }
 .garage-decal:disabled { opacity:.45; cursor:default; }
 #rotateOverlay { display:none; position:fixed; inset:0; z-index:999; background:#0b1020; color:#c4d2f7; align-items:center; justify-content:center; text-align:center; padding:24px; }
+body.photo-mode #hud .hud-card, body.photo-mode #chatFeed, body.photo-mode #chatBtn, body.photo-mode #chatBar,
+body.photo-mode #touchControls, body.photo-mode #arrowLayer, body.photo-mode #countdown { display:none !important; }
+#photoBar { position:fixed; left:50%; transform:translateX(-50%); bottom:18px; z-index:50; display:flex; gap:10px; }
+#photoBar.hidden { display:none; }
+#photoBar .ghost-btn { width:auto; margin-top:0; padding:10px 18px; }
+#photoBar .primary-btn { padding:10px 18px; }
 .rotate-inner h2 { margin:10px 0 6px; color:#fff; }
 .rotate-icon { font-size:54px; display:inline-block; }
 @media (prefers-reduced-motion: no-preference) {
