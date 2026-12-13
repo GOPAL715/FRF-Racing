@@ -51,9 +51,9 @@ const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
 const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f5f5', '#ff6ec7'];
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo field = 1 player + 5 bots (6 total); multiplayer = humans only, never bots
-const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor', 'ice'];
+const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor', 'ice', 'city'];
 const WEATHERS = ['clear', 'rain', 'dusk', 'night'];
-const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetrial', 'drift'];
+const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetrial', 'drift', 'pursuit'];
 const PKG_VERSION = require('../package.json').version;
 const TICK_RATE = 30; // dedicated race server tick (tune 30-60 in Unity build)
 const clampInt = (v, dflt, lo, hi) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt; };
@@ -64,7 +64,7 @@ function buildField(playersArr, mode) {
   const racers = list.map((player, i) => ({
     playerId: player.playerId, displayName: player.displayName,
     color: player.color || '#ff8c1a', skill: 0, lane: i % 2 === 0 ? -2.8 : 2.8, isBot: false,
-    decal: player.decal || 'none', accent: player.accent || '#ffd23f',
+    decal: player.decal || 'none', accent: player.accent || '#ffd23f', car: player.car === 'muscle' ? 'muscle' : 'sport',
   }));
   if (list.length >= 2) return racers; // multiplayer: only the connected humans, never bots
   const usedColors = new Set(racers.map(r => r.color.toLowerCase()));
@@ -78,7 +78,7 @@ function buildField(playersArr, mode) {
       displayName: BOT_NAMES[i], color,
       skill: 21.5 + (i % 4) * 1.4 + (i === 0 ? 1.0 : 0),
       lane: [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8][i], isBot: true,
-      decal: 'none', accent: '#ffd23f',
+      decal: 'none', accent: '#ffd23f', car: i % 2 ? 'muscle' : 'sport',
     });
   }
   return racers;
@@ -700,6 +700,7 @@ function createServer(opts = {}) {
           if (typeof body.displayName === 'string' && body.displayName.trim()) fields.displayName = body.displayName.trim().slice(0, 20);
           if (typeof body.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.color)) fields.color = body.color;
           if (typeof body.decal === 'string' && ['none', 'stripe', 'twin', 'side', 'spoiler'].includes(body.decal)) fields.decal = body.decal;
+          if (typeof body.car === 'string' && ['sport', 'muscle'].includes(body.car)) fields.car = body.car;
           if (typeof body.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.accent)) fields.accent = body.accent;
           const updated = await store.updateProfile(profileMatch[1], fields);
           if (!updated) return sendJson(res, 404, { error: 'player not found' });

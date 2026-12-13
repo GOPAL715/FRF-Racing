@@ -28,8 +28,8 @@ const BOT_COLORS = ['#2e7bff', '#ff2e4d', '#2ee66b', '#b44dff', '#22d3ee', '#f5f
 const BOT_LANES = [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8];
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo = player + 5 bots; multiplayer = connected humans only, never bots
-const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor', 'ice'];
-const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetrial', 'drift'];
+const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor', 'ice', 'city'];
+const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetrial', 'drift', 'pursuit'];
 const SOLO_FILL_MS = 6000;
 const startedAt = Date.now();
 
@@ -102,7 +102,7 @@ function buildField(playersArr) {
   const racers = list.map((player, i) => ({
     playerId: player.playerId, displayName: player.displayName,
     color: player.color || '#ff8c1a', skill: 0, lane: i % 2 === 0 ? -2.8 : 2.8, isBot: false,
-    decal: player.decal || 'none', accent: player.accent || '#ffd23f',
+    decal: player.decal || 'none', accent: player.accent || '#ffd23f', car: player.car === 'muscle' ? 'muscle' : 'sport',
   }));
   if (list.length >= 2) return racers; // multiplayer: only connected humans, never bots
   const used = new Set(racers.map(r => r.color.toLowerCase()));
@@ -113,7 +113,7 @@ function buildField(playersArr) {
     racers.push({
       playerId: 'bot_' + hex(3), displayName: BOT_NAMES[i % BOT_NAMES.length], color,
       skill: 21.5 + (i % 4) * 1.4 + (i === 0 ? 1.0 : 0), lane: BOT_LANES[i % BOT_LANES.length], isBot: true,
-      decal: 'none', accent: '#ffd23f',
+      decal: 'none', accent: '#ffd23f', car: i % 2 ? 'muscle' : 'sport',
     });
   }
   return racers;
@@ -469,6 +469,7 @@ const handlePatchProfile = wrap(async (req, res) => {
   if (typeof body.displayName === 'string' && body.displayName.trim()) fields.displayName = body.displayName.trim().slice(0, 20);
   if (typeof body.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.color)) fields.color = body.color;
   if (typeof body.decal === 'string' && ['none', 'stripe', 'twin', 'side', 'spoiler'].includes(body.decal)) fields.decal = body.decal;
+  if (typeof body.car === 'string' && ['sport', 'muscle'].includes(body.car)) fields.car = body.car;
   if (typeof body.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.accent)) fields.accent = body.accent;
   const s = await store();
   const updated = await s.updateProfile(req.query.playerId, fields);

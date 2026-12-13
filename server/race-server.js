@@ -30,6 +30,8 @@ const { createTrack, validateTrackPoints } = require('./track');
 const TICK_HZ = 30;
 const DT = 1 / TICK_HZ;
 const DRIFT_HEAT_S = 90; // Drift King: heats last 90 s, placements by score
+const PURSUIT_HEAT_S = 90; // Pursuit: 90 s hunt; the slot-0 racer tags runners by proximity
+const TAG_RADIUS_M = 5; // hunter tags a runner within this 2D distance
 const MAX_HUMANS_PER_ROOM = 8; // matches the lobby field cap (server.js RACE_SIZE)
 const COUNTDOWN_S = 3.0; // matches the client's 3-2-1-GO (its timer shows GO at 3.0 s)
 // Latency hardening: a human's last input is trusted for at most this many
@@ -182,6 +184,8 @@ class RaceRoom {
     this.rampsS = [track.trackLen * 0.46, track.trackLen * 0.71];
     this._snapshotEvery = 1; // set by attachRaceServer when shedding under load
     this._nextElimAt = 20;   // elimination mode: first elimination at simTime 20s
+    this.hunterId = null;    // pursuit mode: slot-0 racer hunts the others
+    this.tags = 0;           // pursuit mode: successful tags this run
     this.run = 0;            // rematch run counter — results ids get ':rN' suffixes
     this.rematchVotes = new Set();
   }
@@ -213,6 +217,7 @@ class RaceRoom {
       id, name: (msg.name || 'Racer').toString().slice(0, 20), color: parseInt(String(msg.color || '#ff8c1a').replace('#', ''), 16) || 0xff8c1a, isBot: false, startS, lane, slot,
       decal: ['none', 'stripe', 'twin', 'side', 'spoiler'].includes(msg.decal) ? msg.decal : 'none',
       accent: /^#[0-9a-fA-F]{6}$/.test(msg.accent || '') ? msg.accent : '#ffd23f',
+      car: msg.car === 'muscle' ? 'muscle' : 'sport',
     });
     r.conn = conn; r.connected = true; this.setInput(r, EMPTY_INPUT);
     this.racers.set(id, r);
@@ -221,7 +226,7 @@ class RaceRoom {
     return r;
   }
 
-  roster() { return [...this.racers.values()].map(r => ({ id: r.id, name: r.name, color: r.color, isBot: r.isBot, decal: r.decal || 'none', accent: r.accent || '#ffd23f' })); }
+  roster() { return [...this.racers.values()].map(r => ({ id: r.id, name: r.name, color: r.color, isBot: r.isBot, decal: r.decal || 'none', accent: r.accent || '#ffd23f', car: r.car === 'muscle' ? 'muscle' : 'sport' })); }
 
   newRacer(def) {
     const { pos, tan } = this.track.posFromS(def.startS, def.lane);
@@ -235,6 +240,7 @@ class RaceRoom {
       fx: { boostEnd: -1, shieldEnd: -1, handlingEnd: -1 },
       penalty: 0, skill: def.skill || 28, phase: def.phase || 0,
       driftScore: 0, driftChainT: 0, driftIdleT: 0,
+      tagged: false, taggedAt: 0, // pursuit mode
       lastRampHit: -10, connected: !!def.isBot, inputAgeTicks: 0,
     };
   }
@@ -251,6 +257,7 @@ class RaceRoom {
         name: BOT_NAMES[bi % BOT_NAMES.length], color: BOT_COLORS[bi % BOT_COLORS.length],
         isBot: true, startS, lane, slot,
         skill: 21.5 + (bi % 4) * 1.4 + (bi === 0 ? 1.0 : 0), phase: bi * 1.7,
+        car: bi % 2 ? 'muscle' : 'sport',
       });
       this.racers.set(r.id, r);
       bi++;
@@ -316,6 +323,7 @@ class RaceRoom {
       r.fx = { boostEnd: -1, shieldEnd: -1, handlingEnd: -1 };
       r.penalty = 0; r.inputAgeTicks = 0;
       r.driftScore = 0; r.driftChainT = 0; r.driftIdleT = 0;
+      r.tagged = false; r.taggedAt = 0;
       this.setInput(r, EMPTY_INPUT);
     }
     this.phase = 'countdown';
@@ -342,7 +350,15 @@ class RaceRoom {
       }
     } else if (this.phase === 'countdown') {
       this.countdownLeft -= DT;
-      if (this.countdownLeft <= 0) { this.phase = 'racing'; this.simTime = 0; this.broadcast({ type: 'go' }); }
+      if (this.countdownLeft <= 0) {
+        this.phase = 'racing'; this.simTime = 0;
+        if (this.mode === 'pursuit') {
+          const h = [...this.racers.values()].find(r => r.slot === 0) || this.humans()[0] || null;
+          this.hunterId = h ? h.id : null;
+          this.tags = 0;
+        }
+        this.broadcast({ type: 'go' });
+      }
     } else if (this.phase === 'racing') {
       this.simTime += DT;
       for (const r of this.racers.values()) {
@@ -350,6 +366,7 @@ class RaceRoom {
       }
       this.checkPickups();
       if (this.mode === 'elimination') this.stepElimination();
+      if (this.mode === 'pursuit') this.stepPursuit();
       if (this.mode === 'drift' && this.simTime >= DRIFT_HEAT_S) {
         const ordered = [...this.racers.values()].sort((a, b) => (b.driftScore || 0) - (a.driftScore || 0));
         ordered.forEach((r, i) => {
@@ -385,6 +402,13 @@ class RaceRoom {
     if (diff > 90) target += 2.4; else if (diff < -90) target -= 2.0;
     const idx = this.track.idxFromS(r.s);
     target *= (1 - 0.28 * (this.track.curveFactor[idx] || 0));
+    if (this.mode === 'pursuit' && r.id !== this.hunterId) {
+      if (r.tagged) target *= 0.55; // caught runners limp
+      else {
+        const hunter = this.hunterId ? this.racers.get(this.hunterId) : null;
+        if (hunter && Math.hypot(hunter.x - r.x, hunter.z - r.z) < 30) target += 2; // flee burst
+      }
+    }
     target = Math.max(17, Math.min(34, target));
     const prev = r.s;
     r.s += target * DT; r.progress = r.s; r.speedF = target;
@@ -438,7 +462,7 @@ class RaceRoom {
       const dragK = Math.exp(-0.28 * DT);
       r.vx *= dragK; r.vz *= dragK;
       speedF = r.vx * fx + r.vz * fz;
-      const maxF = boosting ? 49 : 34;
+      const maxF = (boosting ? 49 : 34) * (this.mode === 'pursuit' && r.tagged ? 0.55 : 1);
       if (speedF > maxF) { const over = (speedF - maxF) * Math.min(1, DT * 3); r.vx -= fx * over; r.vz -= fz * over; }
       if (speedF < -11) { const over = (-11 - speedF) * Math.min(1, DT * 3); r.vx -= fx * over; r.vz -= fz * over; }
       if (!inp.gas && !inp.brake) { const k = Math.exp(-0.35 * DT); r.vx *= k; r.vz *= k; }
@@ -516,8 +540,52 @@ class RaceRoom {
     }
   }
 
+  /** Pursuit survival score (higher = better placement): untagged runners
+   *  outscore everyone; the hunter sits between the free and the caught;
+   *  tagged runners score by how long they survived. If the hunter tags
+   *  everyone, the bonus (200000 band) puts the hunter first. */
+  pursuitScore(r) {
+    if (r.id === this.hunterId) {
+      const allTagged = [...this.racers.values()].every(x => x.id === this.hunterId || x.tagged);
+      return (allTagged ? 200000 : 150000) + this.tags * 100;
+    }
+    if (r.tagged) return Math.round((r.taggedAt || 0) * 1000);
+    return 200000 + r.progress;
+  }
+  pursuitOrder() {
+    return [...this.racers.values()].sort((a, b) => this.pursuitScore(b) - this.pursuitScore(a));
+  }
+
+  /** Pursuit mode: the hunter tags runners by proximity (tagged runners run
+   *  at reduced speed); the heat ends when everyone is tagged or at 90 s. */
+  stepPursuit() {
+    const hunter = this.hunterId ? this.racers.get(this.hunterId) : null;
+    if (!hunter) return;
+    for (const r of this.racers.values()) {
+      if (r === hunter || r.tagged || r.finished) continue;
+      const dx = r.x - hunter.x, dz = r.z - hunter.z;
+      if (dx * dx + dz * dz < TAG_RADIUS_M * TAG_RADIUS_M) {
+        r.tagged = true; r.taggedAt = this.simTime; this.tags++;
+        this.events.push({ type: 'tagged', id: r.id, by: hunter.id, tags: this.tags });
+      }
+    }
+    const allTagged = [...this.racers.values()].every(x => x === hunter || x.tagged);
+    if (allTagged || this.simTime >= PURSUIT_HEAT_S) {
+      const ordered = this.pursuitOrder();
+      ordered.forEach((r, i) => {
+        if (!r.finished) {
+          r.finished = true;
+          r.finishTime = this.simTime + r.penalty;
+          r.place = i + 1;
+          this.events.push({ type: 'finished', id: r.id, position: r.place, time: +r.finishTime.toFixed(3) });
+        }
+      });
+      this.finishCounter = ordered.length;
+    }
+  }
+
   checkFinish(r, prevProgress) {
-    if (this.mode === 'drift') return; // heats end on the timer, placements by score
+    if (this.mode === 'drift' || this.mode === 'pursuit') return; // heats end on hunt/timer, placements by score
     if (!r.finished && !r.eliminated && r.progress >= this.laps * this.track.trackLen) {
       r.finished = true;
       r.finishTime = this.simTime + r.penalty;
@@ -558,6 +626,18 @@ class RaceRoom {
   /** Authoritative placements from the simulation — the results API stores
    *  these instead of trusting client-submitted times for online races. */
   collectResults() {
+    if (this.mode === 'pursuit') {
+      const ordered = this.pursuitOrder();
+      return {
+        raceId: this.resultRaceId(), mode: this.mode, laps: this.laps, trackId: this.track.id,
+        verifiedAt: new Date().toISOString(),
+        placements: ordered.map((r, i) => ({
+          playerId: r.id, playerName: r.name, position: i + 1,
+          timeMs: Math.max(1000, Math.round(290000 - this.pursuitScore(r))),
+          projected: false, score: Math.round(this.pursuitScore(r)),
+        })),
+      };
+    }
     if (this.mode === 'drift') {
       const ordered = [...this.racers.values()].sort((a, b) => (b.driftScore || 0) - (a.driftScore || 0));
       return {
@@ -585,6 +665,11 @@ class RaceRoom {
 
   standings() {
     const arr = [...this.racers.values()];
+    if (this.mode === 'pursuit') {
+      arr.sort((a, b) => this.pursuitScore(b) - this.pursuitScore(a));
+      arr.forEach((r, i) => r.place = i + 1);
+      return arr;
+    }
     if (this.mode === 'drift') {
       arr.sort((a, b) => (b.driftScore || 0) - (a.driftScore || 0));
       arr.forEach((r, i) => r.place = i + 1);
@@ -606,11 +691,12 @@ class RaceRoom {
       events: this.events,
       racers: ordered.map(r => ({
         id: r.id, name: r.name, color: r.color, isBot: r.isBot, connected: r.isBot || r.connected,
-        decal: r.decal || 'none', accent: r.accent || '#ffd23f',
+        decal: r.decal || 'none', accent: r.accent || '#ffd23f', car: r.car === 'muscle' ? 'muscle' : 'sport',
         x: +r.x.toFixed(2), z: +r.z.toFixed(2), y: +r.y.toFixed(2),
         yaw: +r.yaw.toFixed(3), speedF: +r.speedF.toFixed(1),
         vx: +r.vx.toFixed(2), vz: +r.vz.toFixed(2),
         progress: +r.progress.toFixed(1), place: r.place, driftScore: Math.round(r.driftScore || 0), strikes: r._teleportStrikes || 0,
+        hunter: r.id === this.hunterId, tagged: !!r.tagged, tags: this.tags,
         finished: r.finished, eliminated: !!r.eliminated, finishTime: r.finished ? +r.finishTime.toFixed(3) : null,
         fx: {
           boost: Math.max(0, +(r.fx.boostEnd - this.simTime).toFixed(2)),

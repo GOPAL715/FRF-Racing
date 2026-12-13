@@ -56,11 +56,13 @@ const TRACK_DEFS = [
   { id: 'forest', name: 'Forest Ring', palette: { sky: 0x7fb2d9, fog: [90, 320], ground: 0x3f7a34, sun: 0xe8f4d8, sunI: 2.0, hemiI: 0.8 }, points: [[0, 125], [60, 110], [95, 60], [75, 5], [100, -55], [55, -95], [15, -125], [-45, -110], [-85, -65], [-65, -10], [-95, 40], [-70, 95], [-25, 120]] },
   { id: 'harbor', name: 'Harbor GP', palette: { sky: 0x35406e, fog: [80, 300], ground: 0x4a6b4f, sun: 0xffb37a, sunI: 1.5, hemiI: 0.65 }, points: [[0, 125], [70, 105], [105, 55], [80, 10], [105, -45], [60, -85], [95, -115], [20, -95], [-35, -120], [-85, -80], [-60, -25], [-95, 35], [-70, 90], [-25, 115]] },
   { id: 'ice', name: 'Glacier GP', grip: 0.62, apron: 0xcfe0ea, road: 0x39434e, palette: { sky: 0xbfe0f2, fog: [70, 260], ground: 0xe8f1f5, sun: 0xeaf4ff, sunI: 1.7, hemiI: 0.85 }, points: [[0, 120], [55, 105], [95, 55], [70, 0], [100, -40], [60, -85], [95, -115], [25, -95], [-20, -120], [-75, -85], [-95, -30], [-60, 25], [-85, 75], [-40, 110]] },
+  { id: 'city', name: 'City GP', apron: 0x565d68, road: 0x2f333b, palette: { sky: 0x2e3a5c, fog: [70, 260], ground: 0x3a3f4a, sun: 0xffc98a, sunI: 1.3, hemiI: 0.55 }, points: [[0, 125], [75, 125], [115, 85], [115, 25], [75, -15], [115, -65], [70, -115], [0, -90], [-70, -115], [-115, -65], [-75, -15], [-115, 25], [-115, 85], [-75, 125]] },
 ];
 const ROAD_HALF = 10;         // road half width (m) — 20 m wide road
 const RUNOFF_MAX = 19;        // barrier line (visual blocks sit here)
 const SAMPLES = 600;
 const DRIFT_HEAT_S = 90; // Drift King heat length (mirrors race-server.js)
+const PURSUIT_HEAT_S = 90; // Pursuit hunt length (mirrors race-server.js)
 
 /* Weather variants: palette overrides over the per-track atmosphere plus a
    grip factor applied to lateral grip decay (client prediction + race-server
@@ -692,6 +694,35 @@ function buildScenery() {
     leaves.castShadow = true;
     trackGroup.add(trunks, leaves);
   }
+  // City GP skyline: instanced towers kept off the road (1 draw call)
+  if (state.trackId === 'city') {
+    const bGeo = new THREE.BoxGeometry(1, 1, 1);
+    const bMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const spots = [];
+    let btries = 0;
+    while (spots.length < 70 && btries < 500) {
+      btries++;
+      const x = (Math.random() - 0.5) * 380, z = (Math.random() - 0.5) * 380;
+      let ok = true;
+      for (let i = 0; i < SAMPLES; i += 10) {
+        const dx = samples[i].x - x, dz = samples[i].z - z;
+        if (dx * dx + dz * dz < 27 * 27) { ok = false; break; }
+      }
+      if (ok) spots.push({ x, z, w: 6 + Math.random() * 7, d: 6 + Math.random() * 7, h: 9 + Math.random() * 20, rot: (Math.random() < 0.5 ? 0 : Math.PI / 2) });
+    }
+    const towers = new THREE.InstancedMesh(bGeo, bMat, spots.length);
+    const tcol = new THREE.Color();
+    const towerColors = [0x5b6577, 0x4a5468, 0x6b7280, 0x3f4a63, 0x71665a, 0x54607a];
+    const tm4 = new THREE.Matrix4(), tq2 = new THREE.Quaternion(), te2 = new THREE.Euler();
+    spots.forEach((b, i) => {
+      te2.set(0, b.rot, 0); tq2.setFromEuler(te2);
+      tm4.compose(V(b.x, b.h / 2, b.z), tq2, V(b.w, b.h, b.d));
+      towers.setMatrixAt(i, tm4);
+      towers.setColorAt(i, tcol.setHex(towerColors[i % towerColors.length]));
+    });
+    towers.castShadow = true;
+    trackGroup.add(towers);
+  }
   // Grandstand near start
   const stand = new THREE.Group();
   const base = new THREE.Mesh(new THREE.BoxGeometry(26, 3, 8), new THREE.MeshLambertMaterial({ color: 0x8b95a8 }));
@@ -812,11 +843,20 @@ function makeNameSprite(name, colorHex) {
 
 function makeCarMesh(def) {
   const grp = new THREE.Group();
+  const muscle = def.car === 'muscle'; // second body: wider/taller, cab rearward, bigger wing (same physics)
   const paint = new THREE.MeshLambertMaterial({ color: def.color });
-  const body = new THREE.Mesh(GEO.body, paint); body.position.y = 0.52; body.castShadow = true; grp.add(body);
-  const nose = new THREE.Mesh(GEO.nose, paint); nose.position.set(0, 0.44, 2.35); nose.castShadow = true; grp.add(nose);
-  const cabin = new THREE.Mesh(GEO.cabin, glassMat); cabin.position.set(0, 0.98, -0.25); cabin.castShadow = true; grp.add(cabin);
-  const wing = new THREE.Mesh(GEO.wing, trimMat); wing.position.set(0, 1.12, -2.05); grp.add(wing);
+  const body = new THREE.Mesh(GEO.body, paint); body.position.y = muscle ? 0.58 : 0.52;
+  if (muscle) body.scale.set(1.08, 1.18, 1.05);
+  body.castShadow = true; grp.add(body);
+  const nose = new THREE.Mesh(GEO.nose, paint); nose.position.set(0, muscle ? 0.4 : 0.44, muscle ? 2.48 : 2.35);
+  if (muscle) nose.scale.set(1.06, 0.82, 1.18);
+  nose.castShadow = true; grp.add(nose);
+  const cabin = new THREE.Mesh(GEO.cabin, glassMat); cabin.position.set(0, muscle ? 1.05 : 0.98, muscle ? -0.55 : -0.25);
+  if (muscle) cabin.scale.set(1.05, 1.12, 0.85);
+  cabin.castShadow = true; grp.add(cabin);
+  const wing = new THREE.Mesh(GEO.wing, trimMat); wing.position.set(0, muscle ? 1.3 : 1.12, -2.05);
+  if (muscle) wing.scale.set(1.14, 1, 1.3);
+  grp.add(wing);
   for (const sx of [-0.6, 0.6]) {
     const post = new THREE.Mesh(GEO.wingPost, trimMat); post.position.set(sx, 0.88, -2.05); grp.add(post);
   }
@@ -828,10 +868,11 @@ function makeCarMesh(def) {
   if (def.decal && def.decal !== 'none') {
     const accMat = new THREE.MeshLambertMaterial({ color: def.accent || '#ffd23f' });
     const addDecal = (geo, x, y, z) => { const m = new THREE.Mesh(geo, accMat); m.position.set(x, y, z); grp.add(m); };
-    if (def.decal === 'stripe') addDecal(GEO.decalStripe, 0, 0.81, 0);
-    else if (def.decal === 'twin') { addDecal(GEO.decalTwin, -0.32, 0.81, 0); addDecal(GEO.decalTwin, 0.32, 0.81, 0); }
-    else if (def.decal === 'side') { addDecal(GEO.decalSide, -0.99, 0.52, 0); addDecal(GEO.decalSide, 0.99, 0.52, 0); }
-    else if (def.decal === 'spoiler') addDecal(GEO.decalWing, 0, 1.38, -2.05);
+    const dy = muscle ? 0.94 : 0.81; // decal rides on top of the taller muscle body
+    if (def.decal === 'stripe') addDecal(GEO.decalStripe, 0, dy, 0);
+    else if (def.decal === 'twin') { addDecal(GEO.decalTwin, -0.32, dy, 0); addDecal(GEO.decalTwin, 0.32, dy, 0); }
+    else if (def.decal === 'side') { addDecal(GEO.decalSide, muscle ? -1.08 : -0.99, 0.52, 0); addDecal(GEO.decalSide, muscle ? 1.08 : 0.99, 0.52, 0); }
+    else if (def.decal === 'spoiler') addDecal(GEO.decalWing, 0, muscle ? 1.56 : 1.38, -2.05);
   }
   // Night headlight beam cone (shown at night; apex at the headlights).
   const cone = new THREE.Mesh(GEO.headCone, headConeMat);
@@ -867,17 +908,25 @@ const ACCENT_DEFS = [
   { color: '#2ee66b', level: 2 }, { color: '#22d3ee', level: 3 },
   { color: '#b44dff', level: 5 }, { color: '#f5f5f5', level: 8 },
 ];
-let garage = { decal: 'none', accent: '#ffd23f' };
+/* Car bodies: 'sport' (default) and 'muscle' — cosmetic geometry variants;
+   ids must match the server PATCH whitelist. Same physics for both. */
+const CAR_BODIES = [
+  { id: 'sport', name: 'Sport' },
+  { id: 'muscle', name: 'Muscle' },
+];
+let garage = { decal: 'none', accent: '#ffd23f', car: 'sport' };
 try { Object.assign(garage, JSON.parse(localStorage.getItem('frf_garage') || '{}')); } catch (e) {}
+if (!CAR_BODIES.some(b => b.id === garage.car)) garage.car = 'sport';
 let myProfile = null; // last fetched own profile (level gates garage choices)
 function myLevel() { return (myProfile && myProfile.level) || 1; }
 function saveGarageLocal() { try { localStorage.setItem('frf_garage', JSON.stringify(garage)); } catch (e) {} }
 
 function defaultDefs() {
-  const defs = [{ name: state.playerName || 'You', color: state.playerColor, isPlayer: true, skill: 0, lane: 2.6, decal: garage.decal, accent: garage.accent }];
+  const defs = [{ name: state.playerName || 'You', color: state.playerColor, isPlayer: true, skill: 0, lane: 2.6, decal: garage.decal, accent: garage.accent, car: garage.car }];
   BOT_NAMES.forEach((n, i) => defs.push({
     name: n, color: CAR_COLORS[(i + 1) % CAR_COLORS.length], isPlayer: false,
     skill: 21.5 + (i % 4) * 1.4 + (i === 0 ? 1.0 : 0), lane: [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8][i], phase: i * 1.7,
+    car: i % 2 ? 'muscle' : 'sport',
   }));
   // Ensure distinct from player color
   defs.forEach((d, i) => { if (i > 0 && d.color === state.playerColor) d.color = CAR_COLORS[(CAR_COLORS.indexOf(d.color) + 3) % CAR_COLORS.length]; });
@@ -907,6 +956,7 @@ function buildRacers(defs) {
       lastCpCount: Math.floor(startS / (trackLen / 8)), lastCheckpointS: startS,
       finished: false, finishTime: Infinity, place: i + 1,
       speedF: 0, stuntScore: 0, driftScore: 0, driftChainT: 0, driftIdleT: 0, _driftMaxMult: 1, rollSm: 0, pitchSm: 0,
+      tagged: false, taggedAt: 0, // pursuit mode
       fx: { boostEnd: -1, shieldEnd: -1, handlingEnd: -1 },
       lastRampHit: -10, shieldBreakCd: 0, resetCd: 0,
       _lapIdx: Math.floor(startS / trackLen), _lapStartTime: 0, _lapStartPenalty: 0, _lapTiming: false,
@@ -1346,11 +1396,12 @@ function startRace() {
   state.raceTime = (midRaceJoin && lastSnapshot) ? (lastSnapshot.simTime || 0) : 0;
   penaltySeconds = 0;
   hudCache.place = -1; hudCache.gateK = -1; // force fresh HUD writes this race
+  state._pursuitTags = 0;
   el.menu.classList.add('hidden');
   el.results.classList.add('hidden');
   el.pauseMenu.classList.add('hidden');
   el.hud.classList.remove('hidden');
-  el.stuntBox.classList.toggle('hidden', state.mode !== 'stunt' && state.mode !== 'drift');
+  el.stuntBox.classList.toggle('hidden', state.mode !== 'stunt' && state.mode !== 'drift' && state.mode !== 'pursuit');
   el.lapTimeRow.classList.toggle('hidden', state.mode !== 'timetrial');
   el.elimRow.classList.toggle('hidden', state.mode !== 'elimination');
   el.modeTxt.textContent = state.mode.toUpperCase() + ' · ' + getLaps() + (getLaps() === 1 ? ' LAP' : ' LAPS');
@@ -1688,6 +1739,10 @@ function updateAI(dt) {
     }
     const idx = idxFromS(r.s);
     target *= (1 - 0.28 * (curveFactor[idx] || 0));
+    if (state.mode === 'pursuit') {
+      if (r.tagged) target *= 0.55; // caught runners limp (mirrors server)
+      else if (player && Math.hypot(player.mesh.position.x - r.mesh.position.x, player.mesh.position.z - r.mesh.position.z) < 30) target += 2; // flee burst
+    }
     target = clamp(target, 17, 34);
     r.s += target * dt;
     r.totalProgress = r.s;
@@ -1706,12 +1761,40 @@ function updateAI(dt) {
     r.mesh.position.set(pos.x, y, pos.z);
     r.mesh.rotation.set(pitch, r.yaw, 0);
     for (const w of r.wheels) w.wheel.rotation.x += target * dt / 0.4;
-    if (!r.finished && r.s >= getLaps() * trackLen) {
+    if (!r.finished && state.mode !== 'pursuit' && r.s >= getLaps() * trackLen) {
       r.finished = true;
       const remain = r.s - prevProgress;
       r.finishTime = state.raceTime - (remain > 0 ? (remain / target) : 0);
     }
   }
+}
+
+/* Pursuit (offline): the player is the hunter (slot 0, mirrors server).
+   Tag runners by proximity; heat ends when all are tagged or at 90 s. */
+function pursuitScoreLocal(r) {
+  if (r.isPlayer) {
+    const all = racers.every(x => x.isPlayer || x.tagged);
+    return (all ? 200000 : 150000) + (state._pursuitTags || 0) * 100;
+  }
+  if (r.tagged) return Math.round((r.taggedAt || 0) * 1000);
+  return 200000 + r.totalProgress;
+}
+function stepPursuitOffline() {
+  if (!player || state.raceState !== 'racing') return;
+  const pp = player.mesh.position;
+  for (const r of racers) {
+    if (r.isPlayer || r.tagged) continue;
+    const dx = r.mesh.position.x - pp.x, dz = r.mesh.position.z - pp.z;
+    if (dx * dx + dz * dz < 25) {
+      r.tagged = true; r.taggedAt = state.raceTime;
+      state._pursuitTags = (state._pursuitTags || 0) + 1;
+      showBanner('🏷 Tagged ' + r.def.name + '! (' + state._pursuitTags + '/' + (racers.length - 1) + ')', 1400);
+      beep(700, 0.12, 0.16);
+    }
+  }
+  const allTagged = racers.every(r => r.isPlayer || r.tagged);
+  if (allTagged) showBanner('🚓 EVERYONE TAGGED!', 2200);
+  if (allTagged || state.raceTime >= PURSUIT_HEAT_S) onPlayerFinish();
 }
 
 /* Time Trial ghost: best-run recording (sampled every 0.2 s, saved on-device
@@ -2026,7 +2109,7 @@ function updateHUD() {
   const lap = clamp(Math.floor(player.totalProgress / trackLen) + 1, 1, getLaps());
   const lapTxt = lap + '/' + getLaps();
   if (lapTxt !== hudCache.lap) { hudCache.lap = lapTxt; el.lapTxt.textContent = lapTxt; }
-  const timeTxt = state.mode === 'drift' ? fmtTime(Math.max(0, DRIFT_HEAT_S - state.raceTime)) : fmtTime(state.raceTime + penaltySeconds);
+  const timeTxt = (state.mode === 'drift' || state.mode === 'pursuit') ? fmtTime(Math.max(0, (state.mode === 'pursuit' ? PURSUIT_HEAT_S : DRIFT_HEAT_S) - state.raceTime)) : fmtTime(state.raceTime + penaltySeconds);
   if (timeTxt !== hudCache.time) { hudCache.time = timeTxt; el.timeTxt.textContent = timeTxt; }
   const cpTxt = (Math.max(0, player.lastCpCount) % 8) + '/8';
   if (cpTxt !== hudCache.cp) { hudCache.cp = cpTxt; el.cpTxt.textContent = cpTxt; }
@@ -2040,9 +2123,11 @@ function updateHUD() {
     hudCache.speed = speed; el.speedTxt.textContent = speed;
     el.speedTxt.classList.toggle('hot', speed >= 110);
   }
-  const stunt = state.mode === 'drift'
-    ? Math.round(player.driftScore || 0) + ' ×' + (1 + Math.min(4, Math.floor((player.driftChainT || 0) / 2)))
-    : Math.round(player.stuntScore);
+  const stunt = state.mode === 'pursuit'
+    ? '🏷 ' + (state.online && lastSnapshot ? ((lastSnapshot.racers[0] || {}).tags || 0) : (state._pursuitTags || 0)) + (state.online ? '' : '/' + Math.max(0, racers.length - 1))
+    : state.mode === 'drift'
+      ? Math.round(player.driftScore || 0) + ' ×' + (1 + Math.min(4, Math.floor((player.driftChainT || 0) / 2)))
+      : Math.round(player.stuntScore);
   if (stunt !== hudCache.stunt) { hudCache.stunt = stunt; el.stuntTxt.textContent = stunt; }
   const t = state.raceTime;
   const boostOn = t < player.fx.boostEnd, shieldOn = t < player.fx.shieldEnd, gripOn = t < player.fx.handlingEnd;
@@ -2142,6 +2227,23 @@ function drawMinimap() {
 
 /* ============================== Results ============================== */
 function projectedResults() {
+  if (state.mode === 'pursuit') {
+    // Placements by survival score (mirrors server bands); timeMs inverse.
+    if (state.online && lastSnapshot) {
+      const rows = lastSnapshot.racers.map(r => {
+        const score = r.hunter ? 150000 + (r.tags || 0) * 100 : r.tagged ? 45000 + r.progress * 0.01 : 200000 + r.progress;
+        return {
+          r: { def: { name: r.name, color: r.color }, isPlayer: r.id === serverId, stuntScore: 0 },
+          time: Math.max(1, (290000 - score) / 1000),
+        };
+      });
+      rows.sort((a, b) => a.time - b.time);
+      return rows;
+    }
+    const rows = racers.map(r => ({ r, time: Math.max(1, (290000 - pursuitScoreLocal(r)) / 1000) }));
+    rows.sort((a, b) => a.time - b.time);
+    return rows;
+  }
   if (state.mode === 'drift') {
     // Placements by score; timeMs mirrors the server (higher score = lower time).
     const rows = state.online && lastSnapshot
@@ -2321,10 +2423,10 @@ async function raceFromTicket(playerId, ticketId, setStatus) {
   currentDefs = lobby.racers.map(r => ({
     name: r.displayName, color: parseInt(r.color.replace('#', ''), 16),
     isPlayer: r.playerId === playerId, skill: r.skill || 27, lane: r.lane, phase: Math.random() * 6,
-    decal: r.decal || 'none', accent: r.accent || '#ffd23f',
+    decal: r.decal || 'none', accent: r.accent || '#ffd23f', car: r.car === 'muscle' ? 'muscle' : 'sport',
   }));
   // Server decides order; guarantee player present. Keep lobby order = grid slots.
-  if (!currentDefs.some(d => d.isPlayer)) currentDefs[0] = { name: state.playerName, color: state.playerColor, isPlayer: true, skill: 0, lane: -2.8, decal: garage.decal, accent: garage.accent };
+  if (!currentDefs.some(d => d.isPlayer)) currentDefs[0] = { name: state.playerName, color: state.playerColor, isPlayer: true, skill: 0, lane: -2.8, decal: garage.decal, accent: garage.accent, car: garage.car };
   state.session.slot = Math.max(0, currentDefs.findIndex(d => d.isPlayer));
   if (state.session.trackId && state.session.trackId !== state.trackId) {
     $('trackSelect').value = state.session.trackId;
@@ -2458,6 +2560,7 @@ async function refreshProfile() {
     myProfile = prof;
     if (prof.decal) garage.decal = prof.decal;
     if (prof.accent) garage.accent = prof.accent;
+    if (prof.car && CAR_BODIES.some(b => b.id === prof.car)) garage.car = prof.car;
     box.textContent = '🏎 ' + prof.displayName + ' · Lv ' + (prof.level || 1) + ' · Races ' + (prof.races || 0) + ' · Wins ' + (prof.wins || 0);
     box.classList.remove('hidden');
   } catch (e) { box.classList.add('hidden'); }
@@ -2578,13 +2681,19 @@ function renderGarage() {
     const locked = lv < a.level;
     return '<button class="garage-accent' + (garage.accent === a.color ? ' garage-sel' : '') + '" data-accent="' + a.color + '"' + (locked ? ' disabled' : '') + ' style="background:' + a.color + '" title="' + (locked ? 'Unlocks at level ' + a.level : a.color) + '">' + (locked ? '🔒' : '') + '</button>';
   }).join(' ');
-  box.innerHTML = '<b>🚗 Garage</b> · Level ' + lv + '<br><small>Decal:</small><br>' + decals + '<br><small>Accent:</small><br>' + accents + '<br><small>Applies from your next race.</small>';
+  const bodies = CAR_BODIES.map(b =>
+    '<button class="link-btn garage-decal' + (garage.car === b.id ? ' garage-sel' : '') + '" data-car="' + b.id + '">' + escapeHtml(b.name) + '</button>'
+  ).join(' ');
+  box.innerHTML = '<b>🚗 Garage</b> · Level ' + lv + '<br><small>Body:</small><br>' + bodies + '<br><small>Decal:</small><br>' + decals + '<br><small>Accent:</small><br>' + accents + '<br><small>Applies from your next race.</small>';
 }
 async function pickGarage(kind, value) {
   if (kind === 'decal') {
     const d = DECAL_DEFS.find(x => x.id === value);
     if (!d || myLevel() < d.level) { showBanner('🔒 Unlocks at level ' + (d ? d.level : '?'), 1400); return; }
     garage.decal = value;
+  } else if (kind === 'car') {
+    if (!CAR_BODIES.some(b => b.id === value)) return;
+    garage.car = value;
   } else {
     const a = ACCENT_DEFS.find(x => x.color === value);
     if (!a || myLevel() < a.level) { showBanner('🔒 Unlocks at level ' + (a ? a.level : '?'), 1400); return; }
@@ -2594,7 +2703,7 @@ async function pickGarage(kind, value) {
   renderGarage();
   const playerId = localStorage.getItem('frf_playerId');
   if (playerId && localStorage.getItem('frf_token')) {
-    try { await apiFetch('/api/v1/players/' + playerId + '/profile', { method: 'PATCH', body: JSON.stringify({ decal: garage.decal, accent: garage.accent }) }); } catch (e) { /* local choice still applies offline */ }
+    try { await apiFetch('/api/v1/players/' + playerId + '/profile', { method: 'PATCH', body: JSON.stringify({ decal: garage.decal, accent: garage.accent, car: garage.car }) }); } catch (e) { /* local choice still applies offline */ }
   }
 }
 
@@ -2937,7 +3046,7 @@ function sendJoin(inst) {
   inst.send(JSON.stringify({
     type: 'join', raceId: state.session.raceId, playerId: state.session.playerId, token: localStorage.getItem('frf_token') || '', spectate: !!state._spectator, code: state._roomCode || undefined,
     name: state.playerName, color: '#' + state.playerColor.toString(16).padStart(6, '0'), weather: state.weather,
-    decal: garage.decal, accent: garage.accent,
+    decal: garage.decal, accent: garage.accent, car: garage.car,
     mode: state.mode, laps: getLaps(), trackId: state.trackId, slot: state.session.slot ?? 0,
     trackPoints: state.session.trackPoints || undefined,
   }));
@@ -3067,6 +3176,14 @@ function applySnapshot(snap) {
       else { const nm = (snap.racers.find(r => r.id === ev.id) || {}).name || 'Someone'; showBanner('💥 ' + nm + ' eliminated!', 1200); }
     }
     if (ev.type === 'pickup' && ev.id === serverId && PICKUP_LABELS[ev.kind]) showBanner(PICKUP_LABELS[ev.kind], 1100);
+    if (ev.type === 'tagged') {
+      const taggedRacer = snap.racers.find(r => r.id === ev.id);
+      const byHunter = ev.by === serverId;
+      if (ev.id === serverId) showBanner('🏷 TAGGED! You\'re caught — limp home', 2000);
+      else if (byHunter) showBanner('🏷 Tagged ' + ((taggedRacer || {}).name || 'Someone') + '! (' + (ev.tags || 0) + ')', 1400);
+      else showBanner('🏷 ' + ((taggedRacer || {}).name || 'Someone') + ' tagged!', 1200);
+      if (byHunter) beep(700, 0.12, 0.16);
+    }
   }
   if (player) {
     const me = snap.racers.find(r => r.id === serverId);
@@ -3111,7 +3228,7 @@ function applySnapshot(snap) {
     seen.add(r.id);
     let ent = remoteCars.get(r.id);
     if (!ent) {
-      const { grp, wheelPivots } = makeCarMesh({ name: r.name, color: r.color, decal: r.decal, accent: r.accent });
+      const { grp, wheelPivots } = makeCarMesh({ name: r.name, color: r.color, decal: r.decal, accent: r.accent, car: r.car });
       scene.add(grp);
       grp.position.set(r.x, r.y || 0, r.z);
       grp.rotation.y = r.yaw;
@@ -3299,7 +3416,9 @@ function wireMenu() {
     const d = ev.target.closest('[data-decal]');
     if (d) { pickGarage('decal', d.dataset.decal); return; }
     const a = ev.target.closest('[data-accent]');
-    if (a) pickGarage('accent', a.dataset.accent);
+    if (a) { pickGarage('accent', a.dataset.accent); return; }
+    const c = ev.target.closest('[data-car]');
+    if (c) pickGarage('car', c.dataset.car);
   });
   el.chatBar.innerHTML = CHAT_PRESETS.map((t, i) => '<button class="chat-chip" data-chat="' + i + '">' + escapeHtml(t) + '</button>').join('');
   el.chatBar.addEventListener('click', ev => {
@@ -3533,6 +3652,7 @@ function animate() {
         nextBotChatAt = state.raceTime + 18 + Math.random() * 25;
       }
       if (state.mode === 'drift' && state.raceTime >= DRIFT_HEAT_S) onPlayerFinish(); // heat over (offline)
+      if (state.mode === 'pursuit') stepPursuitOffline(); // offline hunt (online: server-simulated)
     }
     if (state.online && (inputDirty || ++frameCount % 3 === 0)) { sendInputs(); inputDirty = false; }
     updatePickups(dt);
@@ -3599,7 +3719,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, countdownT: +state.countdownT.toFixed(2), hudFrame, trackLen, camMode, camZoom, touchSteer, engineOn: !!engineOsc, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
+      state: state.raceState, countdownT: +state.countdownT.toFixed(2), hudFrame, trackLen, camMode, camZoom, touchSteer, engineOn: !!engineOsc, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, pursuitTags: state._pursuitTags || 0, playerTagged: !!player.tagged, botsTagged: racers.filter(r => r.tagged).length, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,

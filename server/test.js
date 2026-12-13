@@ -140,8 +140,8 @@ async function main() {
     assert((await achOf()).includes('first-win'), 'first-win achievement unlocked');
     assert((await achPost('ach_stunt', { mode: 'stunt', stuntScore: 1500 })).status === 201, 'ach stunt result recorded');
     assert((await achOf()).includes('stunt-1000'), 'stunt-1000 achievement unlocked');
-    for (const t of ['canyon', 'forest', 'harbor', 'ice']) assert((await achPost('ach_' + t, { trackId: t })).status === 201, 'ach ' + t + ' result recorded');
-    assert((await achOf()).includes('all-tracks'), 'all-tracks achievement unlocked (5 tracks)');
+    for (const t of ['canyon', 'forest', 'harbor', 'ice', 'city']) assert((await achPost('ach_' + t, { trackId: t })).status === 201, 'ach ' + t + ' result recorded');
+    assert((await achOf()).includes('all-tracks'), 'all-tracks achievement unlocked (6 tracks)');
     assert((await achPost('ach_sprint', { mode: 'sprint', laps: 1 })).status === 201, 'ach sprint result recorded');
     assert((await achPost('ach_survival', { mode: 'survival' })).status === 201, 'ach survival result recorded');
     const achAll = await achOf();
@@ -231,6 +231,10 @@ async function main() {
     assert(patchGarage.status === 200 && patchGarage.json.decal === 'stripe' && patchGarage.json.accent === '#22d3ee', 'profile PATCH applies garage decal/accent');
     const patchBadGarage = await call('PATCH', '/api/v1/players/' + pid + '/profile', { decal: 'bogus', accent: 'red' }, tok);
     assert(patchBadGarage.status === 200 && patchBadGarage.json.decal === 'stripe' && patchBadGarage.json.accent === '#22d3ee', 'profile PATCH ignores invalid decal/accent values');
+    const patchCar = await call('PATCH', '/api/v1/players/' + pid + '/profile', { car: 'muscle' }, tok);
+    assert(patchCar.status === 200 && patchCar.json.car === 'muscle', 'profile PATCH sets car body (muscle)');
+    const patchCarBad = await call('PATCH', '/api/v1/players/' + pid + '/profile', { car: 'rocket' }, tok);
+    assert(patchCarBad.status === 200 && patchCarBad.json.car === 'muscle', 'profile PATCH ignores invalid car body');
     const patchWrong = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' }, gB.json.token);
     assert(patchWrong.status === 403, 'profile PATCH with another player token rejected (403)');
     const patchNoTok = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' });
@@ -341,7 +345,7 @@ async function main() {
     assert(mB.server && mB.server.protocol === 'websocket' && mB.server.tickRate >= 30, 'matched ticket carries race-server details (30 Hz)');
 
     // --- Track definitions: all three layouts build sane sampled circuits ---
-    for (const [tid, sx, sz] of [['coast', 0, 125], ['canyon', 0, 120], ['forest', 0, 125], ['harbor', 0, 125], ['ice', 0, 120]]) {
+    for (const [tid, sx, sz] of [['coast', 0, 125], ['canyon', 0, 120], ['forest', 0, 125], ['harbor', 0, 125], ['ice', 0, 120], ['city', 0, 125]]) {
       const tr = createTrack(tid);
       assert(tr.trackLen > 500 && tr.samples.length === 600 && Math.abs(tr.samples[0].x - sx) < 1 && Math.abs(tr.samples[0].z - sz) < 1, 'track ' + tid + ' sampled correctly (' + Math.round(tr.trackLen) + ' m)');
     }
@@ -503,6 +507,28 @@ async function main() {
         assert(scores.every((s, i) => i === 0 || scores[i - 1] >= s), 'drift placements ordered by score desc');
         const mine = room.results.placements.find(p => p.playerId === 'pd');
         assert(mine && mine.timeMs === 89500 && mine.score === 500, 'drift timeMs encodes score (90000-score)');
+      }
+
+      // --- Pursuit: slot-0 hunter tags every runner; hunter wins ---
+      {
+        const room = new RaceRoom(createTrack('city'), 'race_pursuit', { mode: 'pursuit', laps: 3 });
+        const hunter = room.addHuman({ send: () => {}, close: () => {} }, { playerId: 'ph', name: 'Hunter', color: '#ffffff', slot: 0 });
+        room.fillBots(6);
+        room.phase = 'racing';
+        room.hunterId = hunter.id;
+        let now = Date.now();
+        for (let i = 0; i < 6000 && room.phase !== 'finished'; i++) {
+          now += 33;
+          const target = [...room.racers.values()].find(r => r.isBot && !r.tagged);
+          if (target) { hunter.x = target.x; hunter.z = target.z; } // drive-by tag positioning
+          room.step(now);
+        }
+        assert(room.tags === 5, 'pursuit hunter tagged all 5 runners (tags=5)');
+        assert(room.phase === 'finished', 'pursuit heat ended when all runners tagged');
+        assert(room.results && room.results.trackId === 'city' && room.results.placements.length === 6, 'pursuit results recorded for the city field');
+        const winner = room.results.placements.find(p => p.position === 1);
+        assert(winner && winner.playerId === 'ph', 'pursuit hunter wins when everyone is tagged');
+        assert(room.results.placements.every(p => p.timeMs >= 1000), 'pursuit timeMs values positive');
       }
 
       const fakeSocket = { ended: false, destroyed: false, on: () => {}, write: () => {}, end: function () { this.ended = true; } };
