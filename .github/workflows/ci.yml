@@ -34,8 +34,7 @@ jobs:
       - run: npm ci
       - name: Syntax checks
         run: |
-          for f in server/*.js api/_lib/*.js automation/*.mjs; do node --check "$f" || exit 1; done
-          find api/v1 -name '*.js' -exec node --check {} +
+          for f in server/*.js api/*.js api/_lib/*.js automation/*.mjs; do node --check "$f" || exit 1; done
           cp game.js /tmp/game.mjs && node --check /tmp/game.mjs
       - name: API + race-server suite
         run: node server/test.js
