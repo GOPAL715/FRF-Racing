@@ -1,0 +1,44 @@
+name: Bug report
+description: Something is broken — racing, matchmaking, accounts, or rendering
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Repro steps make bugs fixable fast.
+        For gameplay tuning suggestions use the feature template instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead.
+      placeholder: Expected to join the race, but the countdown never started…
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps, including track/mode/weather if relevant.
+      placeholder: |
+        1. Open https://frf-race.vercel.app
+        2. Pick Harbor GP, Sprint, rain
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: Browser + version, device/OS, and where you played (production site, localhost, Docker).
+      placeholder: Edge 131 on Windows 11, production site
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else?
+      description: Screenshots, console errors (F12 → Console), raceId, or how often it happens.
+    validations:
+      required: false

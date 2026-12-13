@@ -9,6 +9,9 @@
     "test:store": "node server/test-store.js",
     "test:load": "node server/test-load.js",
     "test:scale": "node server/test-scale.js",
+    "test:soak": "node server/test-soak.js",
+    "test:browser": "node test/browser-smoke.mjs",
+    "test:all": "node server/test.js && node server/test-vercel.js && node server/test-store.js && node server/test-scale.js && node server/test-load.js && node server/test-soak.js",
     "automation": "node automation/automation.mjs"
   },
   "main": "game.js",

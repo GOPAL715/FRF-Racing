@@ -34,12 +34,14 @@ jobs:
       - run: npm ci
       - name: Syntax checks
         run: |
-          for f in server/*.js api/*.js api/_lib/*.js automation/*.mjs; do node --check "$f" || exit 1; done
+          for f in server/*.js api/*.js api/_lib/*.js automation/*.mjs test/*.mjs; do node --check "$f" || exit 1; done
           cp game.js /tmp/game.mjs && node --check /tmp/game.mjs
       - name: API + race-server suite
         run: node server/test.js
       - name: Load smoke (tick rate under concurrent races)
         run: node server/test-load.js
+      - name: Soak test (room churn + heap bound)
+        run: node server/test-soak.js
       - name: Vercel handler tests (opaque + JWT modes)
         run: node server/test-vercel.js
       - name: PostgreSQL + Redis multi-instance suite

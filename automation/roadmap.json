@@ -620,10 +620,11 @@
     {
       "id": "testing-qa",
       "title": "Phase 21: Automated testing & QA (test:all script, soak test, committed browser smoke, issue templates)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test-soak.js"
-      ]
+      ],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "cicd-monitoring",

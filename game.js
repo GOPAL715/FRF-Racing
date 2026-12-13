@@ -2273,7 +2273,7 @@ async function refreshToken() {
   return null;
 }
 
-async function apiFetch(path, opts = {}, timeoutMs = 2500, retried = false) {
+async function apiFetch(path, opts = {}, timeoutMs = 6000, retried = false) { // 6s: cold-start SW/first-load latency can exceed 2.5s; dead APIs still fail instantly (conn refused)
   const ctl = new AbortController();
   const to = setTimeout(() => ctl.abort(), timeoutMs);
   // Guest bearer token (stored at sign-in) — the API requires it on
@@ -2287,6 +2287,11 @@ async function apiFetch(path, opts = {}, timeoutMs = 2500, retried = false) {
     }
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return await res.json();
+  } catch (e) {
+    // Cold first-load fetches (SW startup / slow device) can blow the budget
+    // on auth paths — retry those once; other paths keep strict timeouts.
+    if (e && e.name === 'AbortError' && !retried && path.startsWith('/api/v1/auth/')) return apiFetch(path, opts, timeoutMs, true);
+    throw e;
   } finally { clearTimeout(to); }
 }
 
@@ -3457,7 +3462,7 @@ function animate() {
   pollGamepad(); // merge gamepad into effective keys before any physics reads them
 
   if (state.raceState === 'countdown') {
-    state.countdownT -= dt;
+    state.countdownT -= Math.min(rawDt, 0.25); // UI timer: wall-clock, not sim-dt (no slow-mo countdowns at low FPS)
     const n = Math.ceil(state.countdownT - 0.6);
     const cd = el.countdown;
     if (n !== state.lastCountShown && n >= 1) {
@@ -3573,7 +3578,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen, camMode, camZoom, touchSteer, engineOn: !!engineOsc, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
+      state: state.raceState, countdownT: +state.countdownT.toFixed(2), hudFrame, trackLen, camMode, camZoom, touchSteer, engineOn: !!engineOsc, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
