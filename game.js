@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'touchWheel', 'touchWheelKnob', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'touchWheel', 'touchWheelKnob', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox', 'deleteAccountBtn'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -3812,6 +3812,26 @@ function wireMenu() {
     if (root.requestFullscreen) root.requestFullscreen().then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
   });
   $('muteToggle').addEventListener('click', () => { toggleMute(); syncSettingsUI(); });
+  if (el.deleteAccountBtn) {
+    let deleteArmedAt = 0;
+    el.deleteAccountBtn.addEventListener('click', async () => {
+      const now = Date.now();
+      if (now - deleteArmedAt > 5000) {
+        deleteArmedAt = now;
+        el.deleteAccountBtn.textContent = '⚠ CLICK AGAIN TO DELETE FOREVER';
+        setTimeout(() => { el.deleteAccountBtn.textContent = '🗑 DELETE ACCOUNT'; }, 5000);
+        return;
+      }
+      const playerId = localStorage.getItem('frf_playerId');
+      if (!playerId) { showBanner('Sign in first (race once)', 1600); return; }
+      try {
+        await apiFetch('/api/v1/players/' + playerId, { method: 'DELETE' });
+        for (const k of ['frf_playerId', 'frf_token', 'frf_garage', 'frf_career_v1', 'frf_cup_v1', 'frf_club_id', 'frf_party', 'frf_ws_url']) localStorage.removeItem(k);
+        showBanner('🗑 Account deleted', 1800);
+        setTimeout(() => location.reload(), 900);
+      } catch (e) { showBanner('⚠ Could not delete account', 1800); }
+    });
+  }
   if (el.fpsToggle) el.fpsToggle.addEventListener('click', () => {
     settings.showFps = !settings.showFps;
     saveSettings(); applyFpsVisibility(); syncSettingsUI();

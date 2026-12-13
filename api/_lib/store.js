@@ -86,6 +86,12 @@ const memStore = {
     return [...mem.clubs.values()].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).slice(0, lim);
   },
   async deleteClub(id) { mem.clubs.delete(id); },
+  async deletePlayer(playerId) {
+    mem.players.delete(playerId);
+    mem.history.delete(playerId);
+    mem.races = mem.races.filter(r => r.playerId !== playerId);
+    mem.feedback = mem.feedback.filter(f => f.playerId !== playerId);
+  },
   async updateProfile(playerId, fields) {
     const p = mem.players.get(playerId);
     if (!p) return null;
@@ -205,6 +211,20 @@ const redisStore = {
     await redisCmd('HDEL', 'frf:clubs:index', id);
     await redisCmd('DEL', 'frf:club:' + id);
     if (c) await redisCmd('DEL', 'frf:clubtag:' + String(c.tag).toUpperCase());
+  },
+  async deletePlayer(playerId) {
+    const p = await redisStore.getPlayer(playerId);
+    await redisCmd('DEL', 'frf:player:' + playerId);
+    await redisCmd('HDEL', 'frf:players:index', playerId);
+    if (p && p.token) await redisCmd('DEL', 'frf:token:' + p.token);
+    if (p && p.email) await redisCmd('DEL', 'frf:email:' + String(p.email).toLowerCase());
+    await redisCmd('DEL', 'frf:history:' + playerId);
+    const races = ((await redisCmd('LRANGE', 'frf:races', 0, -1)) || []).map(x => j(x)).filter(r => r && r.playerId !== playerId);
+    await redisCmd('DEL', 'frf:races');
+    for (const r of races) await redisCmd('RPUSH', 'frf:races', JSON.stringify(r));
+    const fb = ((await redisCmd('LRANGE', 'frf:feedback', 0, -1)) || []).map(x => j(x)).filter(f => f && f.playerId !== playerId);
+    await redisCmd('DEL', 'frf:feedback');
+    for (const f of fb) await redisCmd('RPUSH', 'frf:feedback', JSON.stringify(f));
   },
   async rotateToken(playerId, token) {
     const p = await redisStore.getPlayer(playerId);

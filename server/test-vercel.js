@@ -73,6 +73,11 @@ async function main() {
   }
   const prof2 = await call(h.handleGetProfile, { method: 'GET', headers: auth(refreshToken), query: { playerId: pid } });
   assert(prof2.code === 200, 'profile with refreshed token 200');
+
+  const del = await call(h.handleDeletePlayer, { method: 'DELETE', headers: auth(refreshToken), query: { playerId: pid } });
+  assert(del.code === 200 && del.body.ok, 'account deleted (200)');
+  const profDel = await call(h.handleGetProfile, { method: 'GET', headers: auth(refreshToken), query: { playerId: pid } });
+  assert(profDel.code !== 200, 'deleted player profile no longer readable');
 }
 
 main().then(() => {

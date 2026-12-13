@@ -172,6 +172,14 @@ function createServer(opts = {}) {
     }
     return { partyId: party.partyId, code: party.code, leaderId: party.leaderId, members, tickets: party.tickets || {}, createdAt: party.createdAt };
   }
+  // Remove a player from a club (leadership passes on; empty club is deleted).
+  async function leaveClub(club, playerId) {
+    club.members = (club.members || []).filter(id => id !== playerId);
+    if (!club.members.length) { await store.deleteClub(club.id); return null; }
+    if (club.leaderId === playerId) club.leaderId = club.members[0];
+    await store.saveClub(club);
+    return club;
+  }
   async function clubView(club) {
     const members = [];
     for (const pid of club.members || []) {
@@ -750,14 +758,8 @@ function createServer(opts = {}) {
           if (!me) return;
           const club = await store.getClub(clubMatch[1]);
           if (!club) return sendJson(res, 404, { error: 'club not found' });
-          club.members = club.members.filter(id => id !== me.playerId);
-          if (!club.members.length) {
-            await store.deleteClub(club.id);
-            return sendJson(res, 200, { ok: true, club: null });
-          }
-          if (club.leaderId === me.playerId) club.leaderId = club.members[0]; // leadership passes on
-          await store.saveClub(club);
-          return sendJson(res, 200, { club: await clubView(club) });
+          const remaining = await leaveClub(club, me.playerId);
+          return sendJson(res, 200, { ok: true, club: remaining ? await clubView(remaining) : null });
         }
         if (clubMatch && clubMatch[2] === 'leaderboard' && req.method === 'GET') {
           const me = await requirePlayer(req, res);
@@ -770,6 +772,18 @@ function createServer(opts = {}) {
           const memberSet = new Set(club.members);
           const entries = all.filter(e => memberSet.has(e.playerId)).slice(0, 50);
           return sendJson(res, 200, { trackId, tag: club.tag, entries });
+        }
+
+        // DELETE /api/v1/players/{id} — self-service account deletion (auth as self)
+        if (p.startsWith('/api/v1/players/') && req.method === 'DELETE') {
+          const id = decodeURIComponent(p.slice('/api/v1/players/'.length));
+          const me = await requirePlayer(req, res, id);
+          if (!me) return;
+          for (const club of await store.listClubs(200)) {
+            if ((club.members || []).includes(id)) await leaveClub(club, id);
+          }
+          await store.deletePlayer(id);
+          return sendJson(res, 200, { ok: true });
         }
 
         const profileMatch = p.match(/^\/api\/v1\/players\/([\w-]+)\/profile$/);

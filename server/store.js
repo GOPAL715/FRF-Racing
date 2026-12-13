@@ -25,6 +25,7 @@
  *   getVerifiedResult(raceId)    -> record|null
  *   saveFeedback(entry)          -> stored beta-feedback entry {id, playerId, category, message, rating, createdAt}
  *   listFeedback(limit)          -> [entry] newest first (ops review)
+ *   deletePlayer(playerId)       -> removes player + races + history + feedback (clubs handled by route layer)
  *   saveClub(club) / getClub(id) / getClubByTag(tag) / listClubs(limit) / deleteClub(id)
  *                                -> racing clubs {id, name, tag, leaderId, members:[playerId], createdAt}
  *   close()
@@ -217,6 +218,13 @@ class JsonStore {
       .slice(0, lim);
   }
   async deleteClub(id) { delete this.data.clubs[id]; this.save(); }
+  async deletePlayer(playerId) {
+    delete this.data.players[playerId];
+    delete this.data.history[playerId];
+    this.data.races = this.data.races.filter(r => r.playerId !== playerId);
+    this.data.feedback = (this.data.feedback || []).filter(f => f.playerId !== playerId);
+    this.save();
+  }
   async close() { /* nothing to release */ }
 }
 
@@ -522,6 +530,12 @@ class PgStore {
   async deleteClub(id) {
     await this.ready;
     await this.pool.query('DELETE FROM clubs WHERE id = $1', [id]);
+  }
+  async deletePlayer(playerId) {
+    await this.ready;
+    await this.pool.query('DELETE FROM races WHERE player_id = $1', [playerId]);
+    await this.pool.query('DELETE FROM feedback WHERE player_id = $1', [playerId]);
+    await this.pool.query('DELETE FROM players WHERE player_id = $1', [playerId]);
   }
   async close() { await this.pool.end().catch(() => {}); }
 }

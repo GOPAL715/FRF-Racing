@@ -261,6 +261,22 @@ async function main() {
       const gone = await call('GET', '/api/v1/clubs/' + club.json.club.id, undefined, mate.json.token);
       assert(gone.status === 404, 'deleted club 404s');
     }
+
+    // --- Account deletion: self-service, club cleanup, token dies ---
+    {
+      const gxClub = await call('POST', '/api/v1/clubs', { name: 'Doomed Club', tag: 'DOOM' }, gx.json.token);
+      assert(gxClub.status === 201, 'deletion-test club created');
+      const delWrong = await call('DELETE', '/api/v1/players/' + gx.json.playerId, undefined, tok);
+      assert(delWrong.status === 403, 'delete another player rejected (403)');
+      const delNoTok = await call('DELETE', '/api/v1/players/' + gx.json.playerId);
+      assert(delNoTok.status === 401, 'delete without token rejected (401)');
+      const del = await call('DELETE', '/api/v1/players/' + gx.json.playerId, undefined, gx.json.token);
+      assert(del.status === 200 && del.json.ok, 'account deleted (200)');
+      const profAfterDel = await call('GET', '/api/v1/players/' + gx.json.playerId + '/profile', undefined, gx.json.token);
+      assert(profAfterDel.status === 401, 'deleted player token no longer authenticates (401)');
+      const clubAfterDel = await call('GET', '/api/v1/clubs/' + gxClub.json.club.id, undefined, tok);
+      assert(clubAfterDel.status === 404, 'deleted sole-leader club removed');
+    }
     const patchWrong = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' }, gB.json.token);
     assert(patchWrong.status === 403, 'profile PATCH with another player token rejected (403)');
     const patchNoTok = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' });

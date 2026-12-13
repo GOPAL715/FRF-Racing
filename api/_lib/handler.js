@@ -451,6 +451,18 @@ const handlePublicProfile = wrap(async (req, res) => {
   });
 });
 
+const handleDeletePlayer = wrap(async (req, res) => {
+  if (req.method !== 'DELETE') return sendJson(res, 405, { error: 'DELETE only' });
+  const me = await requirePlayer(req, res, req.query.playerId);
+  if (!me) return;
+  const s = await store();
+  for (const club of await s.listClubs(200)) {
+    if ((club.members || []).includes(me.playerId)) await leaveClubCommon(s, club, me.playerId);
+  }
+  await s.deletePlayer(me.playerId);
+  return sendJson(res, 200, { ok: true });
+});
+
 const handleGetProfile = wrap(async (req, res) => {
   const me = await requirePlayer(req, res, req.query.playerId);
   if (!me) return;
@@ -521,6 +533,14 @@ async function partyView(s, p) {
   }
   return { partyId: p.partyId, code: p.code, leaderId: p.leaderId, members, tickets: p.tickets || {}, createdAt: p.createdAt };
 }
+async function leaveClubCommon(s, club, playerId) {
+  club.members = (club.members || []).filter(id => id !== playerId);
+  if (!club.members.length) { await s.deleteClub(club.id); return null; }
+  if (club.leaderId === playerId) club.leaderId = club.members[0];
+  await s.saveClub(club);
+  return club;
+}
+
 async function clubView(s, club) {
   const members = [];
   for (const pid of club.members || []) {
@@ -591,14 +611,8 @@ const handleLeaveClub = wrap(async (req, res) => {
   const s = await store();
   const club = await s.getClub(req.query.clubId);
   if (!club) return sendJson(res, 404, { error: 'club not found' });
-  club.members = club.members.filter(id => id !== me.playerId);
-  if (!club.members.length) {
-    await s.deleteClub(club.id);
-    return sendJson(res, 200, { ok: true, club: null });
-  }
-  if (club.leaderId === me.playerId) club.leaderId = club.members[0];
-  await s.saveClub(club);
-  return sendJson(res, 200, { club: await clubView(s, club) });
+  const remaining = await leaveClubCommon(s, club, me.playerId);
+  return sendJson(res, 200, { ok: true, club: remaining ? await clubView(s, remaining) : null });
 });
 
 const handleClubLeaderboard = wrap(async (req, res) => {
@@ -694,5 +708,5 @@ module.exports = {
   handleHealth, handleVersion, handleStatus, handlePostFeedback, handleMetrics, handleGuest, handleRegister, handleLogin, handleRefresh, handleCreateTicket, handleTicketById,
   handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory, handleLeaderboard, handleSearchPlayers, handlePublicProfile,
   handleCreateParty, handleJoinParty, handleGetParty, handlePartyQueue, handlePartyLeave,
-  handleCreateClub, handleListClubs, handleGetClub, handleJoinClub, handleLeaveClub, handleClubLeaderboard,
+  handleCreateClub, handleListClubs, handleGetClub, handleJoinClub, handleLeaveClub, handleClubLeaderboard, handleDeletePlayer,
 };
