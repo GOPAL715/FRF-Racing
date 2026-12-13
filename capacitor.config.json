@@ -1,0 +1,16 @@
+{
+  "appId": "app.frfrace.game",
+  "appName": "FRF Race",
+  "webDir": "www",
+  "backgroundColor": "#0b1020",
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "always"
+  }
+}
