@@ -255,6 +255,7 @@
     <div class="overlay-panel">
       <h2>PAUSED</h2>
       <button id="resumeBtn" class="primary-btn">RESUME</button>
+      <button id="photoBtn" class="ghost-btn">📸 PHOTO MODE</button>
       <button id="restartBtn" class="ghost-btn">RESTART RACE</button>
       <button id="quitBtn" class="ghost-btn">QUIT TO MENU</button>
     </div>
@@ -275,6 +276,11 @@
     </div>
   </div>
 </div>
+<div id="photoBar" class="hidden">
+  <button id="photoSaveBtn" class="primary-btn">📸 SAVE PNG</button>
+  <button id="photoExitBtn" class="ghost-btn">EXIT PHOTO MODE</button>
+</div>
+
 <!-- Landscape-only gate (CSS shows it in portrait; JS button tries fullscreen+lock) -->
 <div id="rotateOverlay">
   <div class="rotate-inner">

@@ -572,8 +572,9 @@
     {
       "id": "photo-mode",
       "title": "Photo mode: pause-menu entry, hides HUD, orbit camera, PNG export",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "post-launch-scale",
