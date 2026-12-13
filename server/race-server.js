@@ -411,6 +411,14 @@ class RaceRoom {
       }
     }
     target = Math.max(17, Math.min(34, target));
+    // Bot spacing: ease off instead of overlapping the car ahead on this lane.
+    if (this.mode !== 'pursuit') {
+      for (const o of this.racers.values()) {
+        if (o === r || Math.abs((o.lane || 0) - (r.lane || 0)) > 2) continue;
+        const ahead = this.track.wrapDelta(o.s - r.s, this.track.trackLen);
+        if (ahead > 0 && ahead < 9) { target = Math.min(target, (o.speedF || o.skill || target) * 0.98); break; }
+      }
+    }
     const prev = r.s;
     r.s += target * DT; r.progress = r.s; r.speedF = target;
     const lane = Math.max(-5, Math.min(5, r.lane + Math.sin(r.s * 0.015 + r.phase) * 1.7));

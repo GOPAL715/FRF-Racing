@@ -1791,6 +1791,14 @@ function updateAI(dt) {
       else if (player && Math.hypot(player.mesh.position.x - r.mesh.position.x, player.mesh.position.z - r.mesh.position.z) < 30) target += 2; // flee burst
     }
     target = clamp(target, 17, 34);
+    // Bot spacing (mirrors server stepBot): ease off behind the car ahead.
+    if (state.mode !== 'pursuit') {
+      for (const o of racers) {
+        if (o === r || Math.abs((o.def.lane || 0) - (r.def.lane || 0)) > 2) continue;
+        const ahead = wrapDelta(o.s - r.s, trackLen);
+        if (ahead > 0 && ahead < 9) { target = Math.min(target, (o.speedF || o.def.skill || target) * 0.98); break; }
+      }
+    }
     r.s += target * dt;
     r.totalProgress = r.s;
     r.speedF = target;

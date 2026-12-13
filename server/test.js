@@ -573,6 +573,24 @@ async function main() {
         assert(room.results.placements.every(p => p.timeMs >= 1000), 'pursuit timeMs values positive');
       }
 
+      // --- Bot spacing: a fast bot eases off behind a slower one on its lane ---
+      {
+        const room = new RaceRoom(createTrack(), 'race_spacing', { mode: 'circuit', laps: 3 });
+        room.fillBots(3);
+        const bots = [...room.racers.values()].filter(r => r.isBot);
+        const lead = bots[0], tail = bots[1];
+        lead.skill = 20; tail.skill = 34;
+        lead.lane = tail.lane = 0;
+        lead.s = lead.progress = 100;
+        tail.s = tail.progress = 94; // 6 m behind, same lane
+        room.phase = 'racing';
+        let now = Date.now();
+        for (let i = 0; i < 60; i++) { now += 33; room.step(now); }
+        const gap = room.track.wrapDelta(lead.s - tail.s, room.track.trackLen);
+        assert(gap > 3 && gap < 9, `bot spacing holds follower behind leader (gap=${gap.toFixed(1)}m)`);
+        assert(tail.speedF < 34, 'spacing slowed the follower below its skill target');
+      }
+
       const fakeSocket = { ended: false, destroyed: false, on: () => {}, write: () => {}, end: function () { this.ended = true; } };
       const conn = new WSConn(fakeSocket);
       let serverClosed = false; conn.onclose = () => { serverClosed = true; };
