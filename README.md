@@ -172,7 +172,10 @@ positive times) — the server never trusts a client's claimed finish order.
 ## Automation loop
 
 Development cycles run through `automation/automation.mjs` (roadmap in
-`automation/roadmap.json`): every cycle starts by **syncing first**
+`automation/roadmap.json`). **Branch-first rule (2026-12-13): every piece of
+work starts on a fresh `feat/<name>` branch cut from up-to-date `main`** —
+commits land there, are verified, pushed, and only then merged to `main`;
+no new work is committed directly to `main`. Every cycle starts by **syncing first**
 (`fetch` + `pull --ff-only`, then `push` of queued commits), and **stops
 and asks** whenever sync fails or the next item needs your input — nothing
 is force-pushed, rebased or discarded automatically.
