@@ -4,7 +4,7 @@
 // Run: npm run test:browser   (Windows + Edge; override with FRF_EDGE,
 // FRF_SMOKE_PORT, FRF_CDP_PORT env vars). Committed from the long-lived
 // TEMP harness script; feature asserts inside skip when absent (per-branch).
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -20,6 +20,11 @@ const EDGE_CANDIDATES = [
   'msedge',
 ].filter(Boolean);
 const edgeExe = EDGE_CANDIDATES.find(p => p === 'msedge' || existsSync(p)) || EDGE_CANDIDATES[0];
+const edgeProbe = spawnSync(edgeExe, ['--version'], { timeout: 10000 });
+if (edgeProbe.error || edgeProbe.status !== 0) {
+  console.log('SKIP: no runnable Edge/Chromium binary found (set FRF_EDGE to override) — browser smoke not run');
+  process.exit(0);
+}
 const server = spawn(process.execPath, ['server/server.js'], {
   cwd: repo, env: { ...process.env, PORT: String(PORT) }, stdio: 'ignore',
 });
