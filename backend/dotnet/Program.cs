@@ -113,7 +113,7 @@ app.MapPatch("/api/v1/players/{id}/profile", (string id, PatchProfileRequest req
 app.MapGet("/api/v1/leaderboard", (string? trackId, int? limit, int? offset) =>
 {
     var track = trackId ?? "coast";
-    if (!new[] { "coast", "canyon", "forest", "harbor" }.Contains(track))
+    if (!new[] { "coast", "canyon", "forest", "harbor", "ice" }.Contains(track))
         return Results.BadRequest(new { error = "unknown trackId" });
     int lim = Math.Clamp(limit ?? 10, 1, 50);
     int off = Math.Clamp(offset ?? 0, 0, 100000);

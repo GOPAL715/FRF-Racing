@@ -158,7 +158,7 @@ class RaceRoom {
     this.raceId = raceId;
     this.mode = opts.mode || 'circuit';
     this.weather = WEATHER_GRIP[opts.weather] !== undefined ? opts.weather : 'clear';
-    this.gripFactor = WEATHER_GRIP[this.weather];
+    this.gripFactor = WEATHER_GRIP[this.weather] * (track.grip || 1);
     this.private = !!opts.code; // private-code rooms wait for friends instead of bot-filling quickly
     this.laps = Math.max(1, Math.min(5, parseInt(opts.laps, 10) || 3));
     this.phase = 'waiting';           // waiting | countdown | racing | finished

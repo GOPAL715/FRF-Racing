@@ -58,7 +58,7 @@ const ACHIEVEMENTS = [
   { id: 'hundred-races', name: 'Seasoned Racer', desc: 'Finish 100 races', test: p => p.races >= 100 },
   { id: 'level-5', name: 'Rising Star', desc: 'Reach level 5', test: p => (p.level || 1) >= 5 },
   { id: 'level-10', name: 'Veteran', desc: 'Reach level 10', test: p => (p.level || 1) >= 10 },
-  { id: 'all-tracks', name: 'Grand Tourer', desc: 'Record a result on all 4 tracks', test: (p, r, ctx) => ctx.tracks.size >= 4 },
+  { id: 'all-tracks', name: 'Grand Tourer', desc: 'Record a result on every track', test: (p, r, ctx) => ctx.tracks.size >= 5 },
   { id: 'all-modes', name: 'Versatile', desc: 'Record results in 4+ different modes', test: (p, r, ctx) => ctx.modes.size >= 4 },
   { id: 'podium-5', name: 'Podium Regular', desc: 'Finish on the podium 5 times', test: (p, r, ctx) => ctx.podiums >= 5 },
   { id: 'stunt-1000', name: 'Stunt Machine', desc: 'Score 1,000+ stunt points in one race', test: (p, r) => (r.stuntScore || 0) >= 1000 },

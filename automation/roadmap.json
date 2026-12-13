@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-12",
+  "updatedAt": "2026-12-13",
   "answers": {
     "unity-scene": "Deferred by user: keep Unity scripts docs/parity-only until an editor is installed; revisit later.",
     "legal-contacts": "Deferred by user: domain TBD; proceed with other roadmap items meanwhile."
@@ -540,10 +540,11 @@
     {
       "id": "ice-track",
       "title": "Fifth track: Ice GP (snow circuit, built-in low grip in client + server sim)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "career-mode",

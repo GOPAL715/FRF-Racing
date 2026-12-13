@@ -130,8 +130,8 @@ async function main() {
     assert((await achOf()).includes('first-win'), 'first-win achievement unlocked');
     assert((await achPost('ach_stunt', { mode: 'stunt', stuntScore: 1500 })).status === 201, 'ach stunt result recorded');
     assert((await achOf()).includes('stunt-1000'), 'stunt-1000 achievement unlocked');
-    for (const t of ['canyon', 'forest', 'harbor']) assert((await achPost('ach_' + t, { trackId: t })).status === 201, 'ach ' + t + ' result recorded');
-    assert((await achOf()).includes('all-tracks'), 'all-tracks achievement unlocked (4 tracks)');
+    for (const t of ['canyon', 'forest', 'harbor', 'ice']) assert((await achPost('ach_' + t, { trackId: t })).status === 201, 'ach ' + t + ' result recorded');
+    assert((await achOf()).includes('all-tracks'), 'all-tracks achievement unlocked (5 tracks)');
     assert((await achPost('ach_sprint', { mode: 'sprint', laps: 1 })).status === 201, 'ach sprint result recorded');
     assert((await achPost('ach_survival', { mode: 'survival' })).status === 201, 'ach survival result recorded');
     const achAll = await achOf();
@@ -302,7 +302,7 @@ async function main() {
     assert(mB.server && mB.server.protocol === 'websocket' && mB.server.tickRate >= 30, 'matched ticket carries race-server details (30 Hz)');
 
     // --- Track definitions: all three layouts build sane sampled circuits ---
-    for (const [tid, sx, sz] of [['coast', 0, 125], ['canyon', 0, 120], ['forest', 0, 125], ['harbor', 0, 125]]) {
+    for (const [tid, sx, sz] of [['coast', 0, 125], ['canyon', 0, 120], ['forest', 0, 125], ['harbor', 0, 125], ['ice', 0, 120]]) {
       const tr = createTrack(tid);
       assert(tr.trackLen > 500 && tr.samples.length === 600 && Math.abs(tr.samples[0].x - sx) < 1 && Math.abs(tr.samples[0].z - sz) < 1, 'track ' + tid + ' sampled correctly (' + Math.round(tr.trackLen) + ' m)');
     }
@@ -415,6 +415,10 @@ async function main() {
       assert(gripRoom.weather === 'rain' && gripRoom.gripFactor === 0.7, 'rain room grip factor 0.7');
       const clearRoom = new RaceRoom(createTrack(), 'race_grip2', { mode: 'circuit', laps: 1 });
       assert(clearRoom.weather === 'clear' && clearRoom.gripFactor === 1, 'default room weather clear, grip 1');
+      const iceRoom = new RaceRoom(createTrack('ice'), 'race_ice', { mode: 'circuit', laps: 1 });
+      assert(Math.abs(iceRoom.gripFactor - 0.62) < 1e-9, 'ice track grip factor 0.62 (clear)');
+      const iceRain = new RaceRoom(createTrack('ice'), 'race_ice2', { mode: 'circuit', laps: 1, weather: 'rain' });
+      assert(Math.abs(iceRain.gripFactor - 0.434) < 1e-9, 'ice+rain grip factors multiply (0.434)');
 
       // --- Drift King: 90 s heat ends the race, placements by score ---
       {
