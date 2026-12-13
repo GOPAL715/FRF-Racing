@@ -538,6 +538,40 @@
       "doneAt": "2026-12-12"
     },
     {
+      "id": "ice-track",
+      "title": "Fifth track: Ice GP (snow circuit, built-in low grip in client + server sim)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "career-mode",
+      "title": "Career mode: 8-round season ladder vs rival bots, points table persisted on-device",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "pwa-offline",
+      "title": "Installable PWA + offline: service worker (network-first shell, API excluded), install prompt button",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "synth-music",
+      "title": "Synth music loop (WebAudio procedural: menu bed + race layers by speed, mute-aware)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "photo-mode",
+      "title": "Photo mode: pause-menu entry, hides HUD, orbit camera, PNG export",
+      "status": "todo",
+      "verify": []
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",
