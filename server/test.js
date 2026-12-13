@@ -644,6 +644,14 @@ async function main() {
     assert(soloState && soloState.racers.length === 6 && soloState.racers.filter(r => r.isBot).length === 5, 'solo field = 1 human + 5 bots');
     solo.ws.close();
 
+    // --- Regression: ice/city WS joins build rooms on their own geometry (not coast fallback) ---
+    for (const tid of ['ice', 'city']) {
+      const jr = await wsJoin({ type: 'join', raceId: 'race_' + tid + '_ws', playerId: pid, token: tok, name: 'Geo', color: '#ff2e4d', mode: 'sprint', laps: 1, trackId: tid });
+      const geoRoom = server.raceServer.rooms.get('race_' + tid + '_ws');
+      assert(geoRoom && geoRoom.track.id === tid, `WS join on ${tid} builds a ${tid} room (track=${geoRoom && geoRoom.track.id})`);
+      jr.ws.close();
+    }
+
     // --- Simulated latency: inputs delayed 250 ms still drive (no false staleness) ---
     const laggy = await wsJoin({ type: 'join', raceId: 'race_lag_ws', playerId: pid, token: tok, name: 'Laggy', color: '#22d3ee', mode: 'sprint', laps: 1 });
     const lagTimer = setInterval(() => {

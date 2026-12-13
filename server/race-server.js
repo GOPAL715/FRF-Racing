@@ -25,7 +25,8 @@
  */
 'use strict';
 const crypto = require('crypto');
-const { createTrack, validateTrackPoints } = require('./track');
+const { createTrack, validateTrackPoints, TRACK_DEFS } = require('./track');
+const BUILTIN_TRACK_IDS = new Set(TRACK_DEFS.map(t => t.id)); // coast/canyon/forest/harbor/ice/city — single source of truth
 
 const TICK_HZ = 30;
 const DT = 1 / TICK_HZ;
@@ -715,7 +716,7 @@ function attachRaceServer(httpServer, opts = {}) {
   const trackCache = new Map();
   const getTrack = (id, customPoints) => {
     if (id === 'custom' && validateTrackPoints(customPoints) === null) return createTrack('custom', customPoints); // not cached (unbounded variety)
-    const key = ['coast', 'canyon', 'forest', 'harbor'].includes(id) ? id : 'coast';
+    const key = BUILTIN_TRACK_IDS.has(id) ? id : 'coast';
     if (!trackCache.has(key)) trackCache.set(key, createTrack(key));
     return trackCache.get(key);
   };
@@ -892,7 +893,7 @@ function attachRaceServer(httpServer, opts = {}) {
         if (!room) {
           const trackId = (msg.trackId === 'custom' && validateTrackPoints(msg.trackPoints) === null)
             ? 'custom'
-            : (['coast', 'canyon', 'forest', 'harbor'].includes(msg.trackId) ? msg.trackId : 'coast');
+            : (BUILTIN_TRACK_IDS.has(msg.trackId) ? msg.trackId : 'coast');
           room = new RaceRoom(getTrack(trackId, msg.trackPoints), raceId, { ...msg, trackId, onResults: recordResults });
           room._snapshotEvery = snapshotEvery;
           rooms.set(raceId, room);
