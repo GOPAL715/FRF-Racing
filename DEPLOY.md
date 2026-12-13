@@ -28,7 +28,10 @@ Then open `https://YOUR-DOMAIN` and play a race.
 ## Option C — Vercel (no domain needed, *.vercel.app URL)
 
 The static game + serverless API (`api/`) deploy to Vercel with zero config
-beyond importing the project (see `vercel.json`):
+beyond importing the project (see `vercel.json`). Note: all API routes live
+in ONE function (`api/index.js`, dispatched by `vercel.json` rewrites) —
+per-route files exceed the Hobby plan's 12-function deployment cap, and
+`[...path]` catch-alls only matched a single segment with this builder.
 
 1. Push this folder to a GitHub repo, then in the Vercel dashboard choose
    **Add New → Project → Import** your repo (Framework Preset: *Other*).
