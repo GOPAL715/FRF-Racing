@@ -556,10 +556,11 @@
     {
       "id": "pwa-offline",
       "title": "Installable PWA + offline: service worker (network-first shell, API excluded), install prompt button",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "synth-music",
