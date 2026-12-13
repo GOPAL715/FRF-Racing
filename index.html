@@ -116,6 +116,8 @@
           <option value="city">🌆 City GP</option>
           <option value="custom" id="customTrackOpt" hidden>🛠 My track</option>
         </select>
+        <canvas id="trackPreview" width="360" height="220" aria-label="Selected track layout preview"></canvas>
+        <div id="trackPreviewName" class="fld-note"></div>
       </div>
 
       <div class="fld">WEATHER
@@ -276,6 +278,13 @@
       <label class="fld">SFX VOLUME <input id="volSfxRange" type="range" min="0" max="150" value="100"></label>
       <button id="muteToggle" class="ghost-btn">🔊 SOUND ON</button>
       <button id="fpsToggle" class="ghost-btn">FPS COUNTER: OFF</button>
+      <label class="fld">HUD SIZE
+        <select id="hudScaleSelect">
+          <option value="0.85">Compact</option>
+          <option value="1" selected>Normal</option>
+          <option value="1.2">Large</option>
+        </select>
+      </label>
       <button id="deleteAccountBtn" class="ghost-btn" style="color:#ff8f8f">🗑 DELETE ACCOUNT</button>
       <button id="settingsClose" class="primary-btn">DONE</button>
     </div>

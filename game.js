@@ -25,7 +25,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox', 'deleteAccountBtn', 'driverDash', 'driverWheel'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox', 'deleteAccountBtn', 'driverDash', 'driverWheel', 'trackPreview', 'trackPreviewName', 'hudScaleSelect'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1266,7 +1266,7 @@ function beep(freq = 440, dur = 0.12, vol = 0.16, type = 'square') {
   } catch (e) {}
 }
 /* Persisted settings (localStorage): quality cap, default camera, mute. */
-const settings = { quality: 'auto', cam: 0, zoom: 1, volEngine: 1, volMusic: 1, volSfx: 1, muted: false, showFps: false };
+const settings = { quality: 'auto', cam: 0, zoom: 1, volEngine: 1, volMusic: 1, volSfx: 1, muted: false, showFps: false, hudScale: 1 };
 function loadSettings() {
   try { Object.assign(settings, JSON.parse(localStorage.getItem('frf_settings') || '{}')); } catch (e) {}
   if (['auto', 'high', 'balanced', 'low'].includes(settings.quality)) applyQualitySetting();
@@ -1280,6 +1280,11 @@ function loadSettings() {
   }
   settings.showFps = !!settings.showFps;
   applyFpsVisibility();
+  if (![0.85, 1, 1.2].includes(settings.hudScale)) settings.hudScale = 1;
+  applyHudScale();
+}
+function applyHudScale() {
+  if (el.hud) el.hud.style.zoom = String(settings.hudScale);
 }
 function applyFpsVisibility() {
   if (el.fpsCard) el.fpsCard.classList.toggle('hidden', !settings.showFps);
@@ -1356,6 +1361,7 @@ function syncSettingsUI() {
   if (el.camSelect) el.camSelect.value = String(settings.cam);
   if (el.muteToggle) el.muteToggle.textContent = state.muted ? '🔇 MUTED' : '🔊 SOUND ON';
   if (el.fpsToggle) el.fpsToggle.textContent = settings.showFps ? 'FPS COUNTER: ON' : 'FPS COUNTER: OFF';
+  if (el.hudScaleSelect) el.hudScaleSelect.value = String(settings.hudScale);
   if (el.zoomRange) el.zoomRange.value = String(Math.round(camZoom * 100));
   if (el.zoomVal) el.zoomVal.textContent = Math.round(camZoom * 100) + '%';
   renderKeyBinds();
@@ -2293,6 +2299,31 @@ function renderMinimapBase() {
   g.beginPath();
   g.fillStyle = '#ffd23f'; g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 2;
   g.arc(toX(samples[0].x), toY(samples[0].z), 5, 0, Math.PI * 2); g.fill(); g.stroke();
+  drawTrackPreview();
+}
+
+/* Front-page track preview: same fitted outline on the menu canvas. */
+function drawTrackPreview() {
+  const cv = el.trackPreview;
+  if (!cv || !minimapView || !samples) return;
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const v = minimapView;
+  const toX = x => (x - v.minX) / (v.maxX - v.minX) * W;
+  const toY = z => (z - v.minZ) / (v.maxZ - v.minZ) * H;
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 7; g.lineJoin = 'round'; g.beginPath();
+  for (let i = 0; i <= SAMPLES; i += 6) {
+    const s = samples[i % SAMPLES];
+    if (i === 0) g.moveTo(toX(s.x), toY(s.z)); else g.lineTo(toX(s.x), toY(s.z));
+  }
+  g.closePath(); g.stroke();
+  g.beginPath();
+  g.fillStyle = '#ffd23f'; g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 2;
+  g.arc(toX(samples[0].x), toY(samples[0].z), 5, 0, Math.PI * 2); g.fill(); g.stroke();
+  if (el.trackPreviewName) {
+    const def = getTrackDef(state.trackId);
+    el.trackPreviewName.textContent = (def ? def.name : state.trackId) + ' · ' + Math.round(trackLen) + ' m · ' + getLaps() + (getLaps() === 1 ? ' lap' : ' laps');
+  }
 }
 
 function drawMinimap() {
@@ -2642,6 +2673,24 @@ async function authWithPassword(mode) {
     refreshProfile().catch(() => {});
     showBanner(mode === 'register' ? '✔ Account created' : '✔ Signed in', 1600);
   } catch (e) {
+    // A timed-out first register attempt may have created the account anyway
+    // (apiFetch retries auth paths once) — 409 on retry means: just sign in.
+    if (mode === 'register' && e && e.message === 'HTTP 409') {
+      try {
+        const auth = await apiFetch('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+        localStorage.setItem('frf_playerId', auth.playerId);
+        if (auth.token) localStorage.setItem('frf_token', auth.token);
+        el.loginPass.value = '';
+        if (auth.profile && auth.profile.displayName) {
+          state.playerName = auth.profile.displayName;
+          $('nameInput').value = state.playerName;
+        }
+        currentDefs = defaultDefs(); renderLobby(currentDefs);
+        refreshProfile().catch(() => {});
+        showBanner('✔ Signed in', 1600);
+        return;
+      } catch (e2) { /* fall through to the generic banner */ }
+    }
     showBanner(mode === 'register' ? '⚠ Register failed (email taken or weak password)' : '⚠ Sign-in failed (check email/password)', 2000);
   }
 }
@@ -3854,6 +3903,10 @@ function wireMenu() {
   if (el.fpsToggle) el.fpsToggle.addEventListener('click', () => {
     settings.showFps = !settings.showFps;
     saveSettings(); applyFpsVisibility(); syncSettingsUI();
+  });
+  if (el.hudScaleSelect) el.hudScaleSelect.addEventListener('change', ev => {
+    settings.hudScale = parseFloat(ev.target.value) || 1;
+    saveSettings(); applyHudScale();
   });
   el.dailyLine.addEventListener('click', ev => { if (ev.target.id === 'dailyPlay') playDaily(); });
   el.watchBox.addEventListener('click', ev => {
