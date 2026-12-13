@@ -2,3 +2,6 @@ node_modules/
 server/data.json
 .env
 .vercel/
+
+.vercel
+.env*
