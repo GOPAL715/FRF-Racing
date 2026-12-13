@@ -2690,15 +2690,15 @@ async function showStats() {
     const cur = (level - 1) * (level - 1) * 100, next = level * level * 100;
     const pct = level >= 50 ? 100 : Math.max(0, Math.min(100, Math.round((xp - cur) / Math.max(1, next - cur) * 100)));
     const winPct = prof.races ? Math.round((prof.wins || 0) / prof.races * 100) : 0;
-    let bests = '';
-    for (const t of TRACK_DEFS) {
+    const bestRows = await Promise.all(TRACK_DEFS.map(async t => {
       let mine = null;
       try {
         const lb = await apiFetch('/api/v1/leaderboard?trackId=' + t.id + '&limit=50');
         mine = (lb.entries || []).find(e => e.playerId === playerId) || null;
       } catch (e) { /* offline track row shows — */ }
-      bests += '<tr><td>' + escapeHtml(t.name) + '</td><td>' + (mine ? fmtTime(mine.timeMs / 1000) : '—') + '</td></tr>';
-    }
+      return '<tr><td>' + escapeHtml(t.name) + '</td><td>' + (mine ? fmtTime(mine.timeMs / 1000) : '—') + '</td></tr>';
+    }));
+    const bests = bestRows.join('');
     const have = new Set(prof.achievements || []);
     const grid = ACH_DEFS.map(a => '<div class="ach-item ' + (have.has(a.id) ? 'ach-on' : 'ach-off') + '">' + (have.has(a.id) ? '🏆' : '🔒') + ' <b>' + escapeHtml(a.name) + '</b><br><small>' + escapeHtml(a.desc) + '</small></div>').join('');
     box.innerHTML = '<b>📊 ' + escapeHtml(prof.displayName || 'Racer') + '</b> · Level ' + level + '<br>'
