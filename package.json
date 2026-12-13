@@ -9,6 +9,7 @@
     "test:store": "node server/test-store.js",
     "test:load": "node server/test-load.js",
     "test:scale": "node server/test-scale.js",
+    "electron": "npx --yes electron electron/main.cjs",
     "automation": "node automation/automation.mjs"
   },
   "main": "game.js",

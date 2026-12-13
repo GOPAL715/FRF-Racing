@@ -36,6 +36,17 @@ const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m4 = new THREE.Matri
 /* Adaptive quality: if the frame rate sags, step the pixel ratio down
    (the single biggest mobile GPU cost) — never back up, to avoid oscillation. */
 const quality = { level: 0, fpsEma: 60, lastAdjust: 0, manual: false };
+/* WebGPU feature probe (Phase 28): detection only — rendering stays on the
+   WebGL path today. Result surfaces as __frfDebug().perf.webgpu:
+   'unknown' (pending) | 'adapter' | 'no-adapter' | 'unsupported' | 'error'. */
+let webgpuProbe = 'unknown';
+try {
+  if (navigator.gpu && navigator.gpu.requestAdapter) {
+    navigator.gpu.requestAdapter().then(a => { webgpuProbe = a ? 'adapter' : 'no-adapter'; }).catch(() => { webgpuProbe = 'error'; });
+  } else {
+    webgpuProbe = 'unsupported';
+  }
+} catch (e) { webgpuProbe = 'error'; }
 const PIXEL_RATIOS = [Math.min(devicePixelRatio || 1, 1.5), 1.25, 1];
 function applyQuality() { if (renderer) renderer.setPixelRatio(PIXEL_RATIOS[quality.level]); }
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -3468,7 +3479,7 @@ try {
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
-      perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },
+      perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null, webgpu: webgpuProbe },
     };
   };
   // PWA: register the offline-capable service worker + install prompt.

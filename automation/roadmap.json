@@ -669,8 +669,9 @@
     {
       "id": "cross-platform",
       "title": "Phase 28: Cross-platform expansion (Capacitor config, Electron skeleton, WebGPU probe, docs)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "post-launch-scale",
