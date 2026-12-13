@@ -49,10 +49,6 @@ function route(req) {
 }
 
 module.exports = (req, res) => {
-  if (String(req.url || '').includes('debug-echo')) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ url: req.url, query: req.query || null, matched: req.headers['x-matched-path'] || null, inv: req.headers['x-vercel-invocation-url'] || null }));
-  }
   const fn = route(req);
   if (!fn) {
     res.writeHead(404, { 'Content-Type': 'application/json' });
