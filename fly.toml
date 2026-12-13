@@ -1,0 +1,43 @@
+# FRF Race — Fly.io deployment template (Phase 28 post-launch-scale prep).
+#
+# Provisioning still needs a Fly account + secrets, e.g.:
+#   fly apps create frf-race
+#   fly regions add fra maa            # primary_region below is the home region
+#   fly secrets set DATABASE_URL=... REDIS_URL=... AUTH_SECRET=...
+#   fly secrets set REGION_HOSTS='{"us":"wss://frf-race.fly.dev/race","eu":"wss://frf-race.fly.dev/race","asia":"wss://frf-race.fly.dev/race"}'
+#   fly deploy
+# Per-region pins: run one machine per region with RACE_REGION set via
+# `fly machine run`/`fly scale count` + `--region`, or set REGION_HOSTS to
+# each region's WS endpoint. See DEPLOY.md "Regional + autoscaling".
+app = "frf-race"
+primary_region = "iad"
+
+kill_signal = "SIGTERM"   # server drains live rooms gracefully on SIGTERM
+kill_timeout = "30s"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "3000"
+  RACE_REGION = "us"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = false       # realtime race server must stay up
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/v1/health"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+  cpus = 1

@@ -172,3 +172,29 @@ Set per instance: `RACE_REGION=eu|us|asia` and optionally
   Built-in pressure relief: when tick batches exceed ~20 ms EWMA the server
   sheds snapshot broadcasts to 15 Hz (`frf_snapshot_every=2`, sim stays
   30 Hz, clients interpolate) and recovers automatically when load drops.
+
+### Provisioning real regional hosts (template — account still required)
+
+`fly.toml` at the repo root is a ready-to-deploy Fly.io template (Dockerfile
+build, `/api/v1/health` checks, SIGTERM drain, machines that never
+scale-to-zero). To go live:
+
+```powershell
+fly apps create frf-race
+fly regions add fra maa                 # home region is `primary_region` in fly.toml
+fly secrets set DATABASE_URL=... REDIS_URL=... AUTH_SECRET=...
+fly secrets set REGION_HOSTS='{"us":"wss://frf-race.fly.dev/race","eu":"wss://frf-race.fly.dev/race","asia":"wss://frf-race.fly.dev/race"}'
+fly deploy
+```
+
+- One machine per region with its own `RACE_REGION` (`fly scale count` per
+  region, or `fly machine run --region <code> -e RACE_REGION=<name>`), all
+  sharing the same PostgreSQL/Redis (managed Postgres/Upstash URLs work as
+  the secrets above) and the same `AUTH_SECRET`.
+- Verify: `curl https://frf-race.fly.dev/api/v1/metrics` per region —
+  `roomsByInstance`/`region` must attribute rooms to the right instances;
+  then race from two regions and confirm the ticket pins each client to its
+  home region's host.
+- VPS alternative: the existing Docker route (Option A + `Caddyfile` +
+  `docker-compose.prod.yml`) per region with DNS A records per region and
+  the same `REGION_HOSTS` JSON pointing at `wss://race-<region>.…/race`.
