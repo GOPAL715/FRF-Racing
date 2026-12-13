@@ -44,6 +44,25 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 .tbtn.gas { background:rgba(30,110,40,.6); }
 .tbtn:active, .tbtn.held { background:rgba(255,140,26,.75); }
 @media (pointer:coarse) { #touchControls { display:flex; } #controlsHint { display:none; } #speedCard { bottom:170px; } }
+#game-container, #game-container canvas { touch-action:none; }
+body { overscroll-behavior:none; }
+#touchWheel { display:none; width:112px; height:112px; border-radius:50%; border:3px solid rgba(255,255,255,.55); background:rgba(20,30,60,.55); align-items:center; justify-content:center; touch-action:none; user-select:none; -webkit-user-select:none; pointer-events:auto; }
+#touchWheelKnob { font-size:52px; line-height:1; pointer-events:none; will-change:transform; }
+@media (pointer:coarse) { #touchWheel { display:flex; } .touch-cluster.left .tbtn { display:none; } }
+/* Small landscape phones: shrink HUD so it never crowds the road */
+@media (max-height: 500px) {
+  .hud-card { padding:6px 9px; border-radius:9px; }
+  #posBig { font-size:28px; } #posBig .pos-suffix { font-size:13px; }
+  .hud-rows { font-size:11px; line-height:1.4; }
+  #standingsBox { top:84px; font-size:11px; min-width:120px; }
+  #minimap { width:96px; height:96px; }
+  #speedTxt { font-size:32px; }
+  #banner { font-size:22px; }
+  #countdown { font-size:84px; }
+  .tbtn { width:56px; height:56px; }
+  #touchWheel { width:92px; height:92px; }
+  #touchWheelKnob { font-size:42px; }
+}
 
 /* ---------- Menu ---------- */
 #menu { position:absolute; inset:0; z-index:10; display:flex; align-items:center; overflow-y:auto; padding:18px; background:linear-gradient(90deg, rgba(5,8,20,.88) 0%, rgba(5,8,20,.55) 45%, rgba(5,8,20,0) 75%); }

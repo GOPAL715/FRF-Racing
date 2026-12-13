@@ -579,8 +579,9 @@
     {
       "id": "mobile-controls",
       "title": "Phase 16: Mobile controls, responsive gameplay & PWA polish (analog touch wheel, small-landscape HUD)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "audio-engine",
