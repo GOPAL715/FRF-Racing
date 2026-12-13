@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-12",
+  "updatedAt": "2026-12-13",
   "answers": {
     "unity-scene": "Deferred by user: keep Unity scripts docs/parity-only until an editor is installed; revisit later.",
     "legal-contacts": "Deferred by user: domain TBD; proceed with other roadmap items meanwhile."
@@ -548,8 +548,9 @@
     {
       "id": "career-mode",
       "title": "Career mode: 8-round season ladder vs rival bots, points table persisted on-device",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "pwa-offline",
