@@ -2312,13 +2312,14 @@ function projectedResults() {
         const score = r.hunter ? 150000 + (r.tags || 0) * 100 : r.tagged ? 45000 + r.progress * 0.01 : 200000 + r.progress;
         return {
           r: { def: { name: r.name, color: r.color }, isPlayer: r.id === serverId, stuntScore: 0 },
+          score: Math.round(score),
           time: Math.max(1, (290000 - score) / 1000),
         };
       });
       rows.sort((a, b) => a.time - b.time);
       return rows;
     }
-    const rows = racers.map(r => ({ r, time: Math.max(1, (290000 - pursuitScoreLocal(r)) / 1000) }));
+    const rows = racers.map(r => ({ r, score: Math.round(pursuitScoreLocal(r)), time: Math.max(1, (290000 - pursuitScoreLocal(r)) / 1000) }));
     rows.sort((a, b) => a.time - b.time);
     return rows;
   }
@@ -2405,7 +2406,7 @@ function showResults() {
     const gap = i === 0 ? '—' : '+' + (row.time - rows[0].time).toFixed(1) + 's';
     tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + escapeHtml(row.r.def.name) + '</td>' +
       '<td><span class="car-dot" style="background:#' + row.r.def.color.toString(16).padStart(6, '0') + '"></span>' + gap + '</td>' +
-      '<td>' + fmtTime(row.time) + '</td><td>' + ((state.mode === 'stunt' || state.mode === 'drift') ? Math.round(row.r.stuntScore || row.r.driftScore || (row.r.isPlayer ? player.stuntScore : 0)) : '—') + '</td>';
+      '<td>' + fmtTime(row.time) + '</td><td>' + ((state.mode === 'stunt' || state.mode === 'drift') ? Math.round(row.r.stuntScore || row.r.driftScore || (row.r.isPlayer ? player.stuntScore : 0)) : state.mode === 'pursuit' ? Math.round(row.score || 0) : '—') + '</td>';
     tb.appendChild(tr);
   });
   el.results.classList.remove('hidden');
@@ -3155,7 +3156,7 @@ function dailyChallenge() {
   let h = 0;
   for (const ch of seedStr) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const track = TRACK_DEFS[h % TRACK_DEFS.length];
-  const modes = ['circuit', 'sprint', 'stunt', 'survival', 'timetrial'];
+  const modes = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'drift', 'pursuit', 'timetrial'];
   const mode = modes[Math.floor(h / 7) % modes.length];
   const laps = mode === 'sprint' ? 1 : [1, 2, 3, 5][Math.floor(h / 13) % 4];
   return { seedStr, trackId: track.id, trackName: track.name, mode, laps };

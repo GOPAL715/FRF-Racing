@@ -441,7 +441,7 @@ try {
   const hasDaily = await evalJs("!!document.getElementById('dailyLine')");
   if (!hasDaily) console.log('daily challenge not present on this branch (skipped)');
   if (hasDaily) {
-  const dailyInfo = await evalJs("(() => { const t = document.getElementById('dailyLine').textContent; const m = t.match(/· (circuit|sprint|stunt|survival|timetrial) ·/); return JSON.stringify({ text: t, mode: m ? m[1] : null }); })()");
+  const dailyInfo = await evalJs("(() => { const t = document.getElementById('dailyLine').textContent; const m = t.match(/· (circuit|sprint|stunt|survival|elimination|drift|pursuit|timetrial) ·/); return JSON.stringify({ text: t, mode: m ? m[1] : null }); })()");
   console.log('daily line:', dailyInfo);
   let dailyMode = null;
   try { dailyMode = JSON.parse(dailyInfo).mode; } catch {}
