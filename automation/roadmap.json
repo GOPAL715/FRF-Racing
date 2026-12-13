@@ -607,10 +607,11 @@
     {
       "id": "perf-latency",
       "title": "Phase 20: Performance & latency (FPS counter, heap metrics, CDN preconnect, HUD write audit)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "testing-qa",

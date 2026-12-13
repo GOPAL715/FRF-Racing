@@ -236,6 +236,8 @@ function createServer(opts = {}) {
       const tk = r.trackId || 'unknown'; roomsByTrack[tk] = (roomsByTrack[tk] || 0) + 1;
     }
     const racesByTrack = await store.racesByTrack().catch(() => ({}));
+    const mem = process.memoryUsage();
+    const mb = b => Math.round(b / 1048576 * 10) / 10;
     return {
       service: 'frf-race-api', tickRate: TICK_RATE, instanceId, region: instanceRegion,
       uptimeSec: Math.round(process.uptime()),
@@ -249,6 +251,8 @@ function createServer(opts = {}) {
       utilization: Math.round((humansOnline / Math.max(1, maxHumansPerInstance)) * 100) / 100,
       tickMsEma: server.raceServer ? Math.round(server.raceServer.tickMsEma * 10) / 10 : 0,
       snapshotEvery: server.raceServer ? server.raceServer.snapshotEvery : 1,
+      heapUsedMb: mb(mem.heapUsed), heapTotalMb: mb(mem.heapTotal), rssMb: mb(mem.rss),
+      heapUsedBytes: mem.heapUsed, heapTotalBytes: mem.heapTotal, rssBytes: mem.rss,
     };
   }
   const promLabel = v => String(v).replace(/[^A-Za-z0-9_-]/g, '_');
@@ -265,6 +269,9 @@ function createServer(opts = {}) {
       ...gauge('frf_utilization', 'humansOnline / maxHumansPerInstance on this instance', m.utilization),
       ...gauge('frf_tick_ms', 'EWMA duration of one authoritative tick batch (ms)', m.tickMsEma),
       ...gauge('frf_snapshot_every', 'Snapshot broadcast divisor (1=30Hz, 2=15Hz when shedding)', m.snapshotEvery),
+      ...gauge('frf_heap_used_bytes', 'JS heap used (bytes)', m.heapUsedBytes),
+      ...gauge('frf_heap_total_bytes', 'JS heap total (bytes)', m.heapTotalBytes),
+      ...gauge('frf_rss_bytes', 'Process RSS (bytes)', m.rssBytes),
       ...gauge('frf_uptime_seconds', 'Process uptime', m.uptimeSec),
       '# HELP frf_rooms_by_instance Registered rooms by hosting instance',
       '# TYPE frf_rooms_by_instance gauge',

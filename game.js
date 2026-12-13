@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'fpsCard', 'fpsTxt', 'fpsToggle'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1164,7 +1164,7 @@ function beep(freq = 440, dur = 0.12, vol = 0.16, type = 'square') {
   } catch (e) {}
 }
 /* Persisted settings (localStorage): quality cap, default camera, mute. */
-const settings = { quality: 'auto', cam: 0, zoom: 1, muted: false };
+const settings = { quality: 'auto', cam: 0, zoom: 1, muted: false, showFps: false };
 function loadSettings() {
   try { Object.assign(settings, JSON.parse(localStorage.getItem('frf_settings') || '{}')); } catch (e) {}
   if (['auto', 'high', 'balanced', 'low'].includes(settings.quality)) applyQualitySetting();
@@ -1172,6 +1172,11 @@ function loadSettings() {
   camMode = clamp(parseInt(settings.cam, 10) || 0, 0, CAM_NAMES.length - 1);
   camZoom = clamp(parseFloat(settings.zoom) || 1, 0.55, 1.9);
   settings.zoom = camZoom;
+  settings.showFps = !!settings.showFps;
+  applyFpsVisibility();
+}
+function applyFpsVisibility() {
+  if (el.fpsCard) el.fpsCard.classList.toggle('hidden', !settings.showFps);
 }
 function saveSettings() {
   try { localStorage.setItem('frf_settings', JSON.stringify(settings)); } catch (e) {}
@@ -1214,6 +1219,7 @@ function syncSettingsUI() {
   if (el.qualitySelect) el.qualitySelect.value = settings.quality;
   if (el.camSelect) el.camSelect.value = String(settings.cam);
   if (el.muteToggle) el.muteToggle.textContent = state.muted ? '🔇 MUTED' : '🔊 SOUND ON';
+  if (el.fpsToggle) el.fpsToggle.textContent = settings.showFps ? 'FPS COUNTER: ON' : 'FPS COUNTER: OFF';
   if (el.zoomRange) el.zoomRange.value = String(Math.round(camZoom * 100));
   if (el.zoomVal) el.zoomVal.textContent = Math.round(camZoom * 100) + '%';
   renderKeyBinds();
@@ -1925,7 +1931,8 @@ function showBanner(txt, ms = 1200) {
 
 /* HUD writes only when a value actually changes (text writes every frame
    force style/layout work). `hudCache` holds the last-written strings/flags. */
-const hudCache = { place: -1, lap: '', time: '', cp: '', lapTime: '', elim: '', standings: '', speed: -1, stunt: -1, boost: null, shield: null, grip: null, wrong: null, vignette: null, gateK: -1 };
+const hudCache = { place: -1, lap: '', time: '', cp: '', lapTime: '', elim: '', standings: '', standingsVisible: null, speed: -1, stunt: -1, boost: null, shield: null, grip: null, wrong: null, vignette: null, gateK: -1, fps: '' };
+let fpsLastWrite = 0;
 function updateHUD() {
   if (!player || state.raceState === 'menu') return;
   const place = player.place || 1;
@@ -2004,7 +2011,18 @@ function updateHUD() {
     }
   }
   if (standingsTxt !== hudCache.standings) { hudCache.standings = standingsTxt; el.standingsBox.innerHTML = standingsTxt; }
-  el.standingsBox.classList.toggle('hidden', !standingsTxt);
+  const showStandings = !!standingsTxt;
+  if (showStandings !== hudCache.standingsVisible) { hudCache.standingsVisible = showStandings; el.standingsBox.classList.toggle('hidden', !showStandings); }
+  // FPS counter (settings opt-in): write at most 4x/sec and only on change —
+  // the rounded EMA barely moves frame-to-frame, so this costs ~nothing.
+  if (settings.showFps && el.fpsTxt) {
+    const nowMs = performance.now();
+    if (nowMs - fpsLastWrite >= 250) {
+      fpsLastWrite = nowMs;
+      const fpsTxt = Math.round(quality.fpsEma) + ' FPS';
+      if (fpsTxt !== hudCache.fps) { hudCache.fps = fpsTxt; el.fpsTxt.textContent = fpsTxt; }
+    }
+  }
 }
 
 /* The track outline never changes within a race — render it once per track
@@ -3300,6 +3318,10 @@ function wireMenu() {
     if (root.requestFullscreen) root.requestFullscreen().then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
   });
   $('muteToggle').addEventListener('click', () => { toggleMute(); syncSettingsUI(); });
+  if (el.fpsToggle) el.fpsToggle.addEventListener('click', () => {
+    settings.showFps = !settings.showFps;
+    saveSettings(); applyFpsVisibility(); syncSettingsUI();
+  });
   el.dailyLine.addEventListener('click', ev => { if (ev.target.id === 'dailyPlay') playDaily(); });
   el.watchBox.addEventListener('click', ev => {
     const row = ev.target.closest('.watch-row');
@@ -3468,7 +3490,7 @@ try {
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
-      perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null },
+      perf: { qualityLevel: quality.level, fpsEma: Math.round(quality.fpsEma), pixelRatio: renderer ? renderer.getPixelRatio() : null, showFps: !!settings.showFps, heapMb: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null },
     };
   };
   // PWA: register the offline-capable service worker + install prompt.

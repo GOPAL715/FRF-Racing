@@ -22,6 +22,7 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 #standingsBox .st-me { color:#ffd23f; font-weight:700; }
 #standingsBox .st-out { opacity:.55; text-decoration:line-through; }
 #minimapWrap { top:14px; right:14px; padding:8px; text-align:center; }
+#fpsCard { top:200px; right:14px; padding:6px 12px; font-size:13px; letter-spacing:.08em; color:#7dff9a; text-align:center; min-width:92px; }
 #minimap { width:150px; height:150px; }
 #modeTxt { font-size:11px; letter-spacing:.25em; color:#9fb4ef; margin-top:2px; }
 #speedCard { right:16px; bottom:70px; text-align:right; min-width:130px; }

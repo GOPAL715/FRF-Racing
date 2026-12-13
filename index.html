@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="screen-orientation" content="landscape">
 <meta name="theme-color" content="#0b1020">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
@@ -44,6 +45,7 @@
       <canvas id="minimap" width="180" height="180"></canvas>
       <div id="modeTxt">CIRCUIT</div>
     </div>
+    <div id="fpsCard" class="hud-card hidden"><b id="fpsTxt">— FPS</b></div>
 
     <div id="speedCard" class="hud-card">
       <div id="effects">
@@ -223,6 +225,7 @@
       <div id="keyBindList"></div>
       <button id="keyBindReset" class="ghost-btn">RESET KEYS</button>
       <button id="muteToggle" class="ghost-btn">🔊 SOUND ON</button>
+      <button id="fpsToggle" class="ghost-btn">FPS COUNTER: OFF</button>
       <button id="settingsClose" class="primary-btn">DONE</button>
     </div>
   </div>
