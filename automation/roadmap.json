@@ -687,6 +687,12 @@
       "doneAt": "2026-12-13"
     },
     {
+      "id": "v3-upgrade-batch",
+      "title": "V3.0 upgrade batch (audit, lint gate, account deletion, bot spacing, ranks/unlocks, metrics, backups, frontend extraction)",
+      "status": "done",
+      "notes": "Executed from docs/AUDIT-V3.md gap list: ESLint no-undef CI gate, self-service account deletion (all stores), bot spacing mirrors, Muscle Lv3 unlock, XP rank tiers, frf_ws_disconnects metric, backup script, client/trackdefs.js extraction; version bumped to 3.0.0. Full suites + browser smoke green; redeployed."
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",

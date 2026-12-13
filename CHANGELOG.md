@@ -2,18 +2,34 @@
 
 All notable changes to FRF Race. Dates use the development timeline (Dec 2026).
 
-## Unreleased
+## 3.0.0 — 2026-12-13
+
+Engineering-hardening and progression release built from the V3 audit
+(`docs/AUDIT-V3.md` maps all 28 roadmap recommendations to shipped code).
+
+### Added
+- Self-service account deletion: `DELETE /api/v1/players/{id}` (self-auth,
+  club cleanup with leadership passing, token invalidation) on all backends
+  + Settings danger-zone button with two-click confirm
+- XP rank tiers (Bronze → Legend) on leaderboards, club boards, and stats
+- Muscle car body is now a Level 3 garage unlock (equipped cars grandfathered)
+- `frf_ws_disconnects` Prometheus gauge + heap/RSS Grafana panels
+- `scripts/backup.ps1` timestamped backups (pg_dump or JSON copy) + restore runbook
+- ESLint `no-undef` gate (`npm run lint`, in CI)
+- Manual `browser-smoke` GitHub workflow (Windows runner, cached Edge profile)
+- Last race setup (mode/track/weather/laps) persists across sessions
+
+### Changed
+- Daily challenge pool now includes Elimination, Drift King, and Pursuit
+- Bots ease off behind the car ahead instead of overlapping (server + client)
+- Pursuit survival score shown in the results table
+- Stats panel fetches per-track bests in parallel
+- Track/car data extracted to `client/trackdefs.js` (parity-verified vs server)
 
 ### Fixed
 - Online Ice/City GP races simulated on Coast geometry server-side
   (race-server track lists now derive from `TRACK_DEFS`); WS regression test
 - Vercel anti-cheat sanity bounds now include City GP track length
-
-### Added
-- Last race setup (mode/track/weather/laps) persists across sessions
-- Daily challenge pool now includes Elimination, Drift King, and Pursuit
-- Pursuit survival score shown in the results table
-- Stats panel fetches per-track bests in parallel
 
 ## 2.0.0 — 2026-12-13
 

@@ -138,7 +138,7 @@ app.MapGet("/api/v1/leaderboard", (string? trackId, int? limit, int? offset) =>
 // GET /api/v1/version
 app.MapGet("/api/v1/version", () => Results.Ok(new
 {
-    version = "2.0.0", // keep in sync with package.json
+    version = "3.0.0", // keep in sync with package.json
     commit = Environment.GetEnvironmentVariable("GIT_SHA"),
     runtime = "dotnet",
     tickRate = TickRate

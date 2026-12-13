@@ -1,7 +1,7 @@
 name: Deploy
 
-# Production deploy: push a version tag (e.g. `git tag v1.1.0 && git push
-# origin v1.1.0`) or run manually from the Actions tab. The suite runs
+# Production deploy: push a version tag (e.g. `git tag v3.0.0 && git push
+# origin v3.0.0`) or run manually from the Actions tab. The suite runs
 # first; the Vercel deploy step only executes when the VERCEL_TOKEN secret
 # is configured, so this workflow is inert (test-only) until you add:
 #   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID  (Settings → Secrets)

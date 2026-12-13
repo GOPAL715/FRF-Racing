@@ -1,7 +1,7 @@
 /* FRF Race service worker: network-first app shell with cache fallback, so
    the game boots offline (offline practice vs bots; API is never cached).
    Bump CACHE_VERSION whenever the shell (index/game/style) changes. */
-const CACHE_VERSION = 'frf-shell-v2';
+const CACHE_VERSION = 'frf-shell-v3';
 const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 const SHELL = ['./', './index.html', './game.js', './client/trackdefs.js', './style.css', './manifest.webmanifest', './icon.svg', THREE_CDN];
 

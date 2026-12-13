@@ -1,6 +1,6 @@
 # FRF Race
 
-**Version 2.0.0** — see [CHANGELOG.md](CHANGELOG.md). Play it at
+**Version 3.0.0** — see [CHANGELOG.md](CHANGELOG.md). Play it at
 https://frf-race.vercel.app.
 
 A 3D arcade racer: **one identical car model for everyone — you pick the color.**

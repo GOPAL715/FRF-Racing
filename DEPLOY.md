@@ -1,6 +1,6 @@
 # FRF Race — web launch runbook
 
-Current release: **2.0.0** (see CHANGELOG.md). Tag releases as `v2.0.0` —
+Current release: **3.0.0** (see CHANGELOG.md). Tag releases as `v3.0.0` —
 the deploy workflow triggers on `v*` tags.
 
 The web build is the launch product: static game + Node API + authoritative
