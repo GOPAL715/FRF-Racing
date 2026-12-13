@@ -383,6 +383,8 @@ async function main() {
       assert(promRes.status === 200 && (promRes.headers.get('content-type') || '').includes('text/plain') && promText.includes('frf_players{instance="') && promText.includes('# TYPE frf_rooms_by_instance gauge') && promText.includes('frf_tick_ms{'), 'prometheus metrics exposed (text exposition)');
       assert(promText.includes('# HELP frf_rooms_by_track') && promText.includes('# HELP frf_races_by_track'), 'prometheus exposes by-track series');
       assert(metrics.json.racesByTrack && typeof metrics.json.racesByTrack === 'object' && metrics.json.roomsByTrack && typeof metrics.json.roomsByTrack === 'object', 'metrics JSON includes by-track counts');
+      assert(typeof metrics.json.heapUsedMb === 'number' && metrics.json.heapUsedMb > 0 && typeof metrics.json.rssMb === 'number' && metrics.json.rssMb >= metrics.json.heapUsedMb, 'metrics JSON includes heap/RSS (MB)');
+      assert(promText.includes('frf_heap_used_bytes{') && promText.includes('frf_rss_bytes{'), 'prometheus exposes heap/RSS byte gauges');
       const ready = await call('GET', '/api/v1/ready');
       assert(ready.status === 200 && ready.json.ok === true && ready.json.checks.store === true && ready.json.checks.matchmaking === true, 'readiness probe ok (store + matchmaking)');
       const origLog = console.log; const capturedLogs = [];
