@@ -35,12 +35,15 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 .fx-boost { background:#ffd23f; } .fx-shield { background:#57c8ff; } .fx-handle { background:#7dff9a; }
 #banner { position:absolute; top:22%; left:50%; transform:translateX(-50%); font-size:30px; font-weight:900; font-style:italic; letter-spacing:.04em; color:#ffd23f; text-shadow:0 3px 0 rgba(0,0,0,.55); text-align:center; white-space:nowrap; }
 #countdown { position:absolute; top:38%; left:50%; transform:translate(-50%,-50%); font-size:130px; font-weight:900; font-style:italic; color:#fff; text-shadow:0 6px 0 rgba(0,0,0,.5), 0 0 44px #ff8c1a; }
+/* Driver-view overlay: steering wheel that tilts with steering input. */
+#driverDash { position:absolute; bottom:0; left:50%; transform:translateX(-50%); pointer-events:none; text-align:center; }
+#driverWheel { font-size:118px; line-height:.75; margin-bottom:-30px; filter:drop-shadow(0 -4px 10px rgba(0,0,0,.6)); transition:transform .18s ease-out; }
 #wrongWay { position:absolute; top:30%; left:50%; transform:translateX(-50%); font-size:26px; font-weight:900; color:#ff5252; text-shadow:0 2px 0 #000; animation:blink .5s steps(2) infinite; }
 @keyframes blink { 50% { opacity:.25; } }
 #controlsHint { position:absolute; left:14px; bottom:12px; font-size:12px; color:rgba(220,230,255,.75); background:rgba(8,12,28,.45); padding:5px 10px; border-radius:8px; }
 
 /* ---------- Touch controls ---------- */
-#touchControls { display:none; position:absolute; left:0; right:0; bottom:18px; padding:0 14px; justify-content:space-between; pointer-events:none; }
+#touchControls { display:none; position:absolute; left:0; right:0; bottom:calc(18px + env(safe-area-inset-bottom)); padding:0 calc(14px + env(safe-area-inset-left)) 0 calc(14px + env(safe-area-inset-right)); justify-content:space-between; pointer-events:none; }
 .touch-cluster { display:flex; gap:10px; align-items:flex-end; }
 .tbtn { pointer-events:auto; width:64px; height:64px; border-radius:50%; border:2px solid rgba(255,255,255,.5); background:rgba(20,30,60,.55); color:#fff; font-size:24px; font-weight:800; touch-action:none; user-select:none; -webkit-user-select:none; }
 .tbtn.small { width:56px; height:56px; font-size:12px; }
@@ -67,7 +70,7 @@ body { overscroll-behavior:none; }
 }
 
 /* ---------- Menu ---------- */
-#menu { position:absolute; inset:0; z-index:10; display:flex; align-items:center; justify-content:center; overflow-y:auto; padding:18px; background:radial-gradient(ellipse at 50% 42%, rgba(5,8,20,.58) 0%, rgba(5,8,20,.86) 78%, rgba(5,8,20,.94) 100%); }
+#menu { position:absolute; inset:0; z-index:10; display:flex; align-items:center; justify-content:center; overflow-y:auto; padding:calc(18px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); background:radial-gradient(ellipse at 50% 42%, rgba(5,8,20,.58) 0%, rgba(5,8,20,.86) 78%, rgba(5,8,20,.94) 100%); }
 .menu-panel { width:600px; max-width:96vw; max-height:100%; overflow-y:auto; padding:6px 4px 10px; text-align:center; }
 .menu-panel .fld { text-align:left; }
 #dailyLine { text-align:center; }
@@ -119,21 +122,50 @@ body { overscroll-behavior:none; }
 .garage-accent { width:34px; height:34px; border-radius:8px; border:1px solid #2b3a66; cursor:pointer; font-size:13px; color:#111; margin-right:4px; }
 .garage-accent:disabled { opacity:.45; cursor:default; }
 .garage-decal:disabled { opacity:.45; cursor:default; }
-#rotateOverlay { display:none; position:fixed; inset:0; z-index:999; background:#0b1020; color:#c4d2f7; align-items:center; justify-content:center; text-align:center; padding:24px; }
+/* Portrait hint bar: slim, non-blocking strip at the top (game stays playable). */
+#rotateOverlay { display:none; position:fixed; top:0; left:0; right:0; z-index:60; pointer-events:none; justify-content:center; padding:calc(6px + env(safe-area-inset-top)) 12px 14px; background:linear-gradient(180deg, rgba(5,8,20,.85), rgba(5,8,20,0)); }
+.rotate-inner { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px; color:#c4d2f7; font-size:13px; pointer-events:none; }
+.rotate-inner h2 { font-size:14px; margin:0; color:#fff; }
+.rotate-inner p { margin:0; }
+.rotate-icon { font-size:22px; display:inline-block; }
+#rotateFsBtn { width:auto; margin:0; padding:6px 12px; font-size:12px; pointer-events:auto; flex:none; }
 body.photo-mode #hud .hud-card, body.photo-mode #chatFeed, body.photo-mode #chatBtn, body.photo-mode #chatBar,
-body.photo-mode #touchControls, body.photo-mode #arrowLayer, body.photo-mode #countdown { display:none !important; }
+body.photo-mode #touchControls, body.photo-mode #arrowLayer, body.photo-mode #countdown, body.photo-mode #driverDash { display:none !important; }
 #photoBar { position:fixed; left:50%; transform:translateX(-50%); bottom:18px; z-index:50; display:flex; gap:10px; }
 #photoBar.hidden { display:none; }
 #photoBar .ghost-btn { width:auto; margin-top:0; padding:10px 18px; }
 #photoBar .primary-btn { padding:10px 18px; }
-.rotate-inner h2 { margin:10px 0 6px; color:#fff; }
-.rotate-icon { font-size:54px; display:inline-block; }
+.rotate-inner h2 { font-size:14px; }
 @media (prefers-reduced-motion: no-preference) {
   .rotate-icon { animation: rotateHint 1.6s ease-in-out infinite; }
   @keyframes rotateHint { 0%,100% { transform: rotate(-70deg); } 50% { transform: rotate(0deg); } }
 }
+@media (max-width: 480px) { .rotate-inner p { display:none; } }
 @media (orientation: portrait) and (max-width: 1024px) {
   #rotateOverlay { display:flex; }
+  /* Portrait phones: compact HUD so nothing covers the road or the minimap. */
+  #posBig { font-size:24px; }
+  #posCard { gap:8px; padding:7px 10px; }
+  .hud-rows { font-size:10px; line-height:1.35; }
+  .hud-rows > div:nth-child(3) { display:none; } /* checkpoint row yields width in portrait */
+  #standingsBox { display:none !important; }
+  #minimapWrap #minimap { width:92px; height:92px; }
+  #fpsCard { top:150px; }
+  #specTelemetry { top:118px; min-width:0; font-size:12px; }
+  #speedCard { bottom:150px; right:12px; min-width:104px; padding:8px 10px; }
+  #speedTxt { font-size:38px; }
+  #chatFeed { bottom:170px; max-width:210px; }
+  #chatBtn { bottom:150px; }
+  #touchControls { bottom:calc(10px + env(safe-area-inset-bottom)); }
+  #controlsHint { display:none; }
+}
+/* Large desktop/TV displays: slightly larger HUD so it stays readable. */
+@media (min-width: 1600px) {
+  #posBig { font-size:56px; }
+  #minimap { width:210px; height:210px; }
+  #fpsCard { top:276px; }
+  #speedTxt { font-size:60px; }
+  .hud-rows { font-size:15px; }
 }
 #chatFeed { position:fixed; left:12px; bottom:110px; max-width:300px; pointer-events:none; z-index:7; }
 .chat-line { background:rgba(10,16,38,.78); border:1px solid #2b3a66; border-radius:9px; padding:3px 9px; margin-top:4px; font-size:13px; color:#c4d2f7; transition:opacity 1.2s; }

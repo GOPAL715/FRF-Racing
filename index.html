@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta name="screen-orientation" content="landscape">
+<meta name="screen-orientation" content="any">
 <meta name="theme-color" content="#0b1020">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <meta name="mobile-web-app-capable" content="yes">
@@ -60,6 +60,7 @@
 
     <div id="banner" class="hidden"></div>
     <div id="countdown" class="hidden">3</div>
+    <div id="driverDash" class="hidden"><div id="driverWheel">🛞</div></div>
     <div id="boostFx" aria-hidden="true"></div>
     <div id="wrongWay" class="hidden">⚠ WRONG WAY ⚠</div>
     <div id="controlsHint">WASD / Arrows drive · SPACE drift · R reset (+2s) · C camera · wheel/−/+ zoom · P pause · M mute · 1-8 quick chat</div>
@@ -261,6 +262,7 @@
           <option value="2">Low</option>
           <option value="3">Hood</option>
           <option value="4">Top</option>
+          <option value="5">Driver (in-car)</option>
         </select>
       </label>
       <label class="fld">CAMERA ZOOM <span id="zoomVal">100%</span>
@@ -333,12 +335,12 @@
   <button id="photoExitBtn" class="ghost-btn">EXIT PHOTO MODE</button>
 </div>
 
-<!-- Landscape-only gate (CSS shows it in portrait; JS button tries fullscreen+lock) -->
+<!-- Portrait hint bar (non-blocking; CSS shows it in portrait, game stays playable) -->
 <div id="rotateOverlay">
   <div class="rotate-inner">
     <div class="rotate-icon">📱</div>
-    <h2>Rotate your device</h2>
-    <p>FRF Race is landscape only — turn your phone sideways to race.</p>
+    <h2>Best in landscape</h2>
+    <p>Playable in portrait too — rotate for the wide view.</p>
     <button id="rotateFsBtn" class="ghost-btn">⛶ FULLSCREEN</button>
   </div>
 </div>

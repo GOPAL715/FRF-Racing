@@ -25,7 +25,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox', 'deleteAccountBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox', 'deleteAccountBtn', 'driverDash', 'driverWheel'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -98,7 +98,7 @@ let carGroups = [], racers = [], player = null;
 let pickups = [], obstacles = [], rampS = [], checkpointGates = [];
 let trackGroup = null, clouds = [], groundBuilt = false;
 let camMode = 0;
-const CAM_NAMES = ['CHASE CAM', 'FAR CAM', 'LOW CAM', 'HOOD CAM', 'TOP CAM'];
+const CAM_NAMES = ['CHASE CAM', 'FAR CAM', 'LOW CAM', 'HOOD CAM', 'TOP CAM', 'DRIVER CAM'];
 let camZoom = 1; // 0.55 (close) .. 1.9 (far), wheel / - / + keys / settings slider
 let deferredInstall = null; // PWA beforeinstallprompt event (set at boot)
 let lastZoomBannerAt = 0;
@@ -1965,6 +1965,8 @@ function updateCamera(dt) {
     camera.lookAt(c.x, 1.5, c.z);
     return;
   }
+  // Driver view hides the local car (in-car POV); spectator hides it too.
+  player.mesh.visible = !(state._spectator || camMode === 5);
   // Spectating: follow the chosen racer (Tab cycles) or the current leader.
   // Director cam (D): auto-cut every ~6 s to the closest battle on track.
   if (state._spectator && state._director && lastSnapshot && lastSnapshot.racers.length > 1) {
@@ -2009,6 +2011,11 @@ function updateCamera(dt) {
     _v1.set(p.x - fx * 4, p.y + 26 * camZoom, p.z - fz * 4);
     _v2.set(p.x + fx * 5, p.y, p.z + fz * 5);
     lerpRate = 6;
+  } else if (camMode === 5) {
+    // Driver cam: rigid in-car POV at eye height (own car hidden above).
+    _v1.set(p.x + fx * 0.4, p.y + 1.32, p.z + fz * 0.4);
+    _v2.set(p.x + fx * 12, p.y + 1.02, p.z + fz * 12);
+    lerpRate = 60;
   } else {
     const baseDists = [[9.5, 3.6], [15, 6.5], [5.6, 2.0]][camMode];
     const portraitScale = camera.aspect < 1 ? Math.min(2, 0.95 / camera.aspect) : 1;
@@ -2028,7 +2035,7 @@ function updateCamera(dt) {
   camera.lookAt(_v2);
   // Speed FOV kick while boosting
   const boostingNow = state.raceTime < player.fx.boostEnd && Math.abs(player.speedF) > 18;
-  const targetFov = (camera.aspect < 1 ? 74 : 62) + (boostingNow ? 7 : 0);
+  const targetFov = (camMode === 5 ? 78 : (camera.aspect < 1 ? 74 : 62)) + (boostingNow ? 7 : 0);
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
     camera.updateProjectionMatrix();
@@ -2141,7 +2148,7 @@ function showBanner(txt, ms = 1200) {
 
 /* HUD writes only when a value actually changes (text writes every frame
    force style/layout work). `hudCache` holds the last-written strings/flags. */
-const hudCache = { place: -1, lap: '', time: '', cp: '', lapTime: '', elim: '', standings: '', standingsVisible: null, speed: -1, stunt: -1, boost: null, shield: null, grip: null, wrong: null, vignette: null, gateK: -1, fps: '', spec: '', specName: '', specVisible: null };
+const hudCache = { place: -1, lap: '', time: '', cp: '', lapTime: '', elim: '', standings: '', standingsVisible: null, speed: -1, stunt: -1, boost: null, shield: null, grip: null, wrong: null, vignette: null, gateK: -1, fps: '', spec: '', specName: '', specVisible: null, dashVisible: null, dashTilt: 0 };
 let fpsLastWrite = 0;
 function updateHUD() {
   if (!player || state.raceState === 'menu') return;
@@ -2247,6 +2254,13 @@ function updateHUD() {
     if (specTxt !== hudCache.spec) { hudCache.spec = specTxt; el.specStats.textContent = specTxt; }
     const nm = (sr.id === serverId ? 'You' : sr.name) + (state._director ? ' 🎬' : '');
     if (nm !== hudCache.specName) { hudCache.specName = nm; el.specName.textContent = nm; }
+  }
+  // Driver-view dashboard overlay (wheel emoji tilts with steering input).
+  const showDash = camMode === 5 && !state._spectator && state.raceState !== 'menu';
+  if (showDash !== hudCache.dashVisible) { hudCache.dashVisible = showDash; if (el.driverDash) el.driverDash.classList.toggle('hidden', !showDash); }
+  if (showDash && el.driverWheel) {
+    const tilt = (kb.left ? -28 : 0) + (kb.right ? 28 : 0);
+    if (tilt !== hudCache.dashTilt) { hudCache.dashTilt = tilt; el.driverWheel.style.transform = 'rotate(' + tilt + 'deg)'; }
   }
 }
 

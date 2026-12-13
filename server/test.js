@@ -1009,7 +1009,7 @@ async function main() {
     assert(!jsPlain.headers.get('content-encoding'), 'no gzip when client sends identity encoding');
     const manifestRes = await fetch(base + '/manifest.webmanifest');
     const manifest = await manifestRes.json().catch(() => ({}));
-    assert(manifestRes.status === 200 && manifest.name === 'FRF Race' && manifest.display === 'standalone' && manifest.orientation === 'landscape', 'webmanifest served and valid (landscape)');
+    assert(manifestRes.status === 200 && manifest.name === 'FRF Race' && manifest.display === 'standalone' && manifest.orientation === 'any', 'webmanifest served and valid (any orientation)');
     const swRes = await fetch(base + '/sw.js');
     const swText = await swRes.text();
     assert(swRes.status === 200 && (swRes.headers.get('content-type') || '').includes('javascript') && swText.includes('frf-shell'), 'service worker served');
