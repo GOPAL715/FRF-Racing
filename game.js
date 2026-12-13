@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -92,6 +92,19 @@ let carGroups = [], racers = [], player = null;
 let pickups = [], obstacles = [], rampS = [], checkpointGates = [];
 let trackGroup = null, clouds = [], groundBuilt = false;
 let camMode = 0;
+const CAM_NAMES = ['CHASE CAM', 'FAR CAM', 'LOW CAM', 'HOOD CAM', 'TOP CAM'];
+let camZoom = 1; // 0.55 (close) .. 1.9 (far), wheel / - / + keys / settings slider
+let lastZoomBannerAt = 0;
+function setCamZoom(z, quiet) {
+  const nz = clamp(z, 0.55, 1.9);
+  if (nz === camZoom) return;
+  camZoom = nz;
+  settings.zoom = camZoom; saveSettings();
+  if (el.zoomRange) el.zoomRange.value = String(Math.round(camZoom * 100));
+  if (el.zoomVal) el.zoomVal.textContent = Math.round(camZoom * 100) + '%';
+  const now = performance.now();
+  if (!quiet && now - lastZoomBannerAt > 600) { lastZoomBannerAt = now; showBanner('🔍 ZOOM ' + Math.round(camZoom * 100) + '%', 600); }
+}
 const clock = new THREE.Clock();
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -950,7 +963,7 @@ function pollGamepad() {
     pad.brake = lt > 0.2 || !!(gp.buttons[1] && gp.buttons[1].pressed);
     pad.drift = !!(gp.buttons[5] && gp.buttons[5].pressed);
     const edge = i => !!(gp.buttons[i] && gp.buttons[i].pressed) && !padPrevButtons[i];
-    if (edge(3) && (state.raceState === 'racing' || state.raceState === 'countdown')) { camMode = (camMode + 1) % 3; showBanner(['CHASE CAM', 'FAR CAM', 'LOW CAM'][camMode], 900); }
+    if (edge(3) && (state.raceState === 'racing' || state.raceState === 'countdown')) { camMode = (camMode + 1) % CAM_NAMES.length; showBanner(CAM_NAMES[camMode], 900); }
     if (edge(2) && state.raceState === 'racing') resetToCheckpoint();
     if (edge(9)) { if (state.raceState === 'racing') pauseGame(); else if (state.raceState === 'paused') resumeGame(); }
     if (edge(8)) toggleMute();
@@ -1012,7 +1025,10 @@ addEventListener('keydown', ev => {
   }
   if (KEYMAP[ev.code]) { kb[KEYMAP[ev.code]] = true; inputDirty = true; ev.preventDefault(); }
   if (ev.code === 'KeyR' && state.raceState === 'racing') resetToCheckpoint();
-  if (ev.code === 'KeyC' && (state.raceState === 'racing' || state.raceState === 'countdown')) { camMode = (camMode + 1) % 3; showBanner(['CHASE CAM', 'FAR CAM', 'LOW CAM'][camMode], 900); }
+  if (ev.code === 'KeyC' && (state.raceState === 'racing' || state.raceState === 'countdown')) { camMode = (camMode + 1) % CAM_NAMES.length; showBanner(CAM_NAMES[camMode], 900); }
+  if ((ev.code === 'Minus' || ev.code === 'Equal') && (state.raceState === 'racing' || state.raceState === 'countdown')) {
+    setCamZoom(camZoom * (ev.code === 'Minus' ? 1.12 : 0.89)); // - zooms out, + zooms in
+  }
   if (/^Digit[1-8]$/.test(ev.code)) sendChat(parseInt(ev.code.slice(5), 10) - 1);
   if (ev.code === 'KeyM') toggleMute();
   if ((ev.code === 'KeyP' || ev.code === 'Escape')) {
@@ -1021,6 +1037,10 @@ addEventListener('keydown', ev => {
   }
 });
 addEventListener('keyup', ev => { if (KEYMAP[ev.code]) { kb[KEYMAP[ev.code]] = false; inputDirty = true; } });
+addEventListener('wheel', ev => {
+  if (state.raceState !== 'racing' && state.raceState !== 'countdown') return;
+  setCamZoom(camZoom * (ev.deltaY > 0 ? 1.12 : 0.89)); // scroll down = zoom out, up = zoom in
+}, { passive: true });
 document.querySelectorAll('.tbtn').forEach(btn => {
   const k = btn.dataset.key;
   const on = ev => { ev.preventDefault(); kb[k] = true; btn.classList.add('held'); };
@@ -1081,12 +1101,14 @@ function beep(freq = 440, dur = 0.12, vol = 0.16, type = 'square') {
   } catch (e) {}
 }
 /* Persisted settings (localStorage): quality cap, default camera, mute. */
-const settings = { quality: 'auto', cam: 0, muted: false };
+const settings = { quality: 'auto', cam: 0, zoom: 1, muted: false };
 function loadSettings() {
   try { Object.assign(settings, JSON.parse(localStorage.getItem('frf_settings') || '{}')); } catch (e) {}
   if (['auto', 'high', 'balanced', 'low'].includes(settings.quality)) applyQualitySetting();
   state.muted = !!settings.muted;
-  camMode = clamp(parseInt(settings.cam, 10) || 0, 0, 2);
+  camMode = clamp(parseInt(settings.cam, 10) || 0, 0, CAM_NAMES.length - 1);
+  camZoom = clamp(parseFloat(settings.zoom) || 1, 0.55, 1.9);
+  settings.zoom = camZoom;
 }
 function saveSettings() {
   try { localStorage.setItem('frf_settings', JSON.stringify(settings)); } catch (e) {}
@@ -1129,6 +1151,8 @@ function syncSettingsUI() {
   if (el.qualitySelect) el.qualitySelect.value = settings.quality;
   if (el.camSelect) el.camSelect.value = String(settings.cam);
   if (el.muteToggle) el.muteToggle.textContent = state.muted ? '🔇 MUTED' : '🔊 SOUND ON';
+  if (el.zoomRange) el.zoomRange.value = String(Math.round(camZoom * 100));
+  if (el.zoomVal) el.zoomVal.textContent = Math.round(camZoom * 100) + '%';
   renderKeyBinds();
 }
 
@@ -1694,13 +1718,26 @@ function updateCamera(dt) {
       return;
     }
   }
-  const baseDists = [[9.5, 3.6], [15, 6.5], [5.6, 2.0]][camMode];
-  const portraitScale = camera.aspect < 1 ? Math.min(2, 0.95 / camera.aspect) : 1;
-  const dists = [baseDists[0] * portraitScale, baseDists[1] * (0.7 + 0.3 * portraitScale)];
   const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
-  _v1.set(p.x - fx * dists[0], p.y + dists[1], p.z - fz * dists[0]);
-  const k = 1 - Math.exp(-5.5 * dt);
-  camera.position.lerp(_v1, k);
+  let lerpRate = 5.5;
+  if (camMode === 3) {
+    // Hood cam: on the bonnet, tight follow so steering reads instantly.
+    _v1.set(p.x + fx * 2.3, p.y + 1.25, p.z + fz * 2.3);
+    _v2.set(p.x + fx * 14, p.y + 1.1, p.z + fz * 14);
+    lerpRate = 18;
+  } else if (camMode === 4) {
+    // Top cam: high overhead (zoom scales height).
+    _v1.set(p.x - fx * 4, p.y + 26 * camZoom, p.z - fz * 4);
+    _v2.set(p.x + fx * 5, p.y, p.z + fz * 5);
+    lerpRate = 6;
+  } else {
+    const baseDists = [[9.5, 3.6], [15, 6.5], [5.6, 2.0]][camMode];
+    const portraitScale = camera.aspect < 1 ? Math.min(2, 0.95 / camera.aspect) : 1;
+    const dists = [baseDists[0] * portraitScale * camZoom, baseDists[1] * (0.7 + 0.3 * portraitScale) * Math.sqrt(camZoom)];
+    _v1.set(p.x - fx * dists[0], p.y + dists[1], p.z - fz * dists[0]);
+    _v2.set(p.x + fx * 7, p.y + 1.4, p.z + fz * 7);
+  }
+  camera.position.lerp(_v1, 1 - Math.exp(-lerpRate * dt));
   // Impact shake (barrier/obstacle hits): decaying random offset
   if (state.shake > 0.01) {
     const s = state.shake * 0.3;
@@ -1709,7 +1746,6 @@ function updateCamera(dt) {
     camera.position.z += (Math.random() - 0.5) * s;
     state.shake *= Math.exp(-6 * dt);
   } else state.shake = 0;
-  _v2.set(p.x + fx * 7, p.y + 1.4, p.z + fz * 7);
   camera.lookAt(_v2);
   // Speed FOV kick while boosting
   const boostingNow = state.raceTime < player.fx.boostEnd && Math.abs(player.speedF) > 18;
@@ -3028,9 +3064,14 @@ function wireMenu() {
   });
   $('qualitySelect').addEventListener('change', ev => { settings.quality = ev.target.value; applyQualitySetting(); saveSettings(); });
   $('camSelect').addEventListener('change', ev => {
-    settings.cam = parseInt(ev.target.value, 10) || 0;
+    settings.cam = clamp(parseInt(ev.target.value, 10) || 0, 0, CAM_NAMES.length - 1);
     camMode = settings.cam; saveSettings();
-    showBanner(['CHASE CAM', 'FAR CAM', 'LOW CAM'][camMode], 900);
+    showBanner(CAM_NAMES[camMode], 900);
+  });
+  el.zoomRange.addEventListener('input', ev => setCamZoom(parseInt(ev.target.value, 10) / 100, true));
+  $('rotateFsBtn').addEventListener('click', () => {
+    const root = document.documentElement;
+    if (root.requestFullscreen) root.requestFullscreen().then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
   });
   $('muteToggle').addEventListener('click', () => { toggleMute(); syncSettingsUI(); });
   el.dailyLine.addEventListener('click', ev => { if (ev.target.id === 'dailyPlay') playDaily(); });
@@ -3183,7 +3224,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
+      state: state.raceState, trackLen, camMode, camZoom, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,

@@ -90,6 +90,16 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 .garage-accent { width:34px; height:34px; border-radius:8px; border:1px solid #2b3a66; cursor:pointer; font-size:13px; color:#111; margin-right:4px; }
 .garage-accent:disabled { opacity:.45; cursor:default; }
 .garage-decal:disabled { opacity:.45; cursor:default; }
+#rotateOverlay { display:none; position:fixed; inset:0; z-index:999; background:#0b1020; color:#c4d2f7; align-items:center; justify-content:center; text-align:center; padding:24px; }
+.rotate-inner h2 { margin:10px 0 6px; color:#fff; }
+.rotate-icon { font-size:54px; display:inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  .rotate-icon { animation: rotateHint 1.6s ease-in-out infinite; }
+  @keyframes rotateHint { 0%,100% { transform: rotate(-70deg); } 50% { transform: rotate(0deg); } }
+}
+@media (orientation: portrait) and (max-width: 1024px) {
+  #rotateOverlay { display:flex; }
+}
 #chatFeed { position:fixed; left:12px; bottom:110px; max-width:300px; pointer-events:none; z-index:7; }
 .chat-line { background:rgba(10,16,38,.78); border:1px solid #2b3a66; border-radius:9px; padding:3px 9px; margin-top:4px; font-size:13px; color:#c4d2f7; transition:opacity 1.2s; }
 .chat-mine { color:#ffd23f; border-color:#8a6d1f; }

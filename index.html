@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="screen-orientation" content="landscape">
 <meta name="theme-color" content="#0b1020">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -58,7 +59,7 @@
     <div id="countdown" class="hidden">3</div>
     <div id="boostFx" aria-hidden="true"></div>
     <div id="wrongWay" class="hidden">⚠ WRONG WAY ⚠</div>
-    <div id="controlsHint">WASD / Arrows drive · SPACE drift · R reset (+2s) · C camera · P pause · M mute · 1-8 quick chat</div>
+    <div id="controlsHint">WASD / Arrows drive · SPACE drift · R reset (+2s) · C camera · wheel/−/+ zoom · P pause · M mute · 1-8 quick chat</div>
 
     <div id="touchControls">
       <div class="touch-cluster left">
@@ -207,7 +208,12 @@
           <option value="0">Chase</option>
           <option value="1">Far</option>
           <option value="2">Low</option>
+          <option value="3">Hood</option>
+          <option value="4">Top</option>
         </select>
+      </label>
+      <label class="fld">CAMERA ZOOM <span id="zoomVal">100%</span>
+        <input id="zoomRange" type="range" min="55" max="190" value="100">
       </label>
       <div class="fld">DRIVING KEYS <small>(click a key, then press one — Esc cancels)</small></div>
       <div id="keyBindList"></div>
@@ -263,6 +269,15 @@
       <button id="driveOnBtn" class="ghost-btn">KEEP DRIVING</button>
       <button id="menuBtn" class="ghost-btn">MAIN MENU</button>
     </div>
+  </div>
+</div>
+<!-- Landscape-only gate (CSS shows it in portrait; JS button tries fullscreen+lock) -->
+<div id="rotateOverlay">
+  <div class="rotate-inner">
+    <div class="rotate-icon">📱</div>
+    <h2>Rotate your device</h2>
+    <p>FRF Race is landscape only — turn your phone sideways to race.</p>
+    <button id="rotateFsBtn" class="ghost-btn">⛶ FULLSCREEN</button>
   </div>
 </div>
 <script type="module" src="game.js"></script>
