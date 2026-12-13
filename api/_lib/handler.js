@@ -414,6 +414,9 @@ const handlePostResults = wrap(async (req, res) => {
   if (placements.some(x => x.timeMs < minMs)) return sendJson(res, 400, { error: 'placement timeMs implausibly fast for this track/laps' });
   if (Number.isFinite(body.durationMs) && body.durationMs > 0 && body.durationMs < minMs) return sendJson(res, 400, { error: 'durationMs implausibly fast for this track/laps' });
   if (Number.isFinite(body.durationMs) && body.durationMs > 1800000) return sendJson(res, 400, { error: 'durationMs out of range' });
+  // Anti-cheat stunt bound (mirrors server/server.js).
+  const stuntSecs = Math.max((Number(body.durationMs) || 0) / 1000, (body.mode === 'drift' || body.mode === 'pursuit') ? 90 : 0);
+  if ((Number(body.stuntScore) || 0) > stuntSecs * 400 + 1000) return sendJson(res, 400, { error: 'stuntScore implausible for race duration' });
   const record = {
     raceId, playerId: body.playerId || me.playerId,
     playerPosition: body.playerPosition ?? null,
