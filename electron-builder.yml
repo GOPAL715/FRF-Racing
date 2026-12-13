@@ -1,0 +1,29 @@
+# Electron packaging config (skeleton — not yet used to cut releases).
+# Build (after `npm i -D electron-builder`):
+#   npx electron-builder --win        # NSIS installer
+#   npx electron-builder --mac --arm64
+#   npx electron-builder --linux AppImage
+appId: app.frfrace.game
+productName: FRF Race
+files:
+  - index.html
+  - game.js
+  - client/**
+  - style.css
+  - sw.js
+  - manifest.webmanifest
+  - icon.svg
+  - privacy.html
+  - terms.html
+  - electron/main.cjs
+directories:
+  output: dist-electron
+win:
+  target:
+    - nsis
+mac:
+  target:
+    - dmg
+linux:
+  target:
+    - AppImage

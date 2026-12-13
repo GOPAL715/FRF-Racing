@@ -30,9 +30,7 @@ npm install -D @capacitor/core @capacitor/cli
 npx cap init "FRF Race" app.frfrace.game --web-dir=www   # already configured; safe to skip if prompted
 npx cap add android   # and/or: npx cap add ios (macOS + Xcode required)
 # stage the web assets Capacitor will bundle:
-New-Item -ItemType Directory -Force www
-Copy-Item index.html, game.js, sw.js, style.css, manifest.webmanifest, icon.svg, privacy.html, terms.html www\
-Copy-Item -Recurse client www\client
+powershell -File scripts\stage-www.ps1
 npx cap sync
 npx cap open android  # build/run from Android Studio
 ```
@@ -58,9 +56,11 @@ npm run electron                                  # windowed
 $env:FRF_ELECTRON_FULLSCREEN='1'; npm run electron  # fullscreen
 ```
 
-Packaging (assistant/distribution builds) is intentionally not wired up;
-add `electron-builder` when a desktop release is scheduled. External
-links (privacy/terms) open in the system browser.
+Packaging config lives in `electron-builder.yml` (NSIS/DMG/AppImage
+targets, file list mirrors the web build). Cut a release with
+`npm i -D electron-builder` then `npx electron-builder --win` (etc.) —
+no builds are produced by CI yet. External links (privacy/terms) open
+in the system browser.
 
 ## WebGPU probe
 

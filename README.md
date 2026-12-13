@@ -84,6 +84,9 @@ transform/opacity-only and respect `prefers-reduced-motion`.
 
 ## Multiplayer architecture (implemented in the web build)
 
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the component map,
+race flow, and store/deployment matrix.
+
 ```
 Client ──HTTP──▶ API (auth · matchmaking · lobbies · results · profiles) ──▶ PostgreSQL / Redis (prod)
    │                    │

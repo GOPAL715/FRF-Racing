@@ -85,6 +85,10 @@ async function main() {
       playerId: pid, placements: placements.map(p => ({ ...p, timeMs: 1000 })), playerPosition: 1, durationMs: 90000, mode: 'circuit', laps: 3, trackId: 'coast',
     }, tok);
     assert(fastPlace.status === 400, 'implausibly fast placement timeMs rejected (400)');
+    const stuntAbsurd = await call('POST', '/api/v1/races/' + matched.raceId + '_stunt/results', {
+      playerId: pid, placements, playerPosition: 1, durationMs: 90000, mode: 'stunt', laps: 3, trackId: 'coast', stuntScore: 10000000,
+    }, tok);
+    assert(stuntAbsurd.status === 400, 'implausible stuntScore rejected (400)');
     const lb = await call('GET', '/api/v1/leaderboard?trackId=coast');
     assert(lb.status === 200 && lb.json.entries.length >= 1 && lb.json.entries[0].playerId === pid && lb.json.entries[0].timeMs === 90000, 'leaderboard returns best coast time for the player');
     assert(typeof lb.json.entries[0].rank === 'string' && lb.json.entries[0].rank.includes('Bronze'), 'leaderboard entries carry XP rank tier');

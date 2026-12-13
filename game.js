@@ -1416,7 +1416,7 @@ function startRace() {
   // and sync the clock to the authoritative sim time instead.
   const midRaceJoin = !!state._midRaceJoin; state._midRaceJoin = false;
   state.raceState = midRaceJoin ? 'racing' : 'countdown';
-  state.countdownT = 3.6; state.lastCountShown = -1;
+  state.countdownT = state.mode === 'timetrial' ? 1.2 : 3.6; state.lastCountShown = -1; // TT: quick start (solo, no grid to settle)
   state.raceTime = (midRaceJoin && lastSnapshot) ? (lastSnapshot.simTime || 0) : 0;
   penaltySeconds = 0;
   hudCache.place = -1; hudCache.gateK = -1; // force fresh HUD writes this race

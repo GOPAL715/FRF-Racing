@@ -671,6 +671,12 @@ function createServer(opts = {}) {
             if (Number.isFinite(body.durationMs) && body.durationMs > 1800000)
               return sendJson(res, 400, { error: 'durationMs out of range' });
           }
+          // Anti-cheat: stuntScore is client-claimed even on verified races —
+          // bound it by what the race duration could plausibly produce.
+          const effDurationMs = (verified && serverPlayer) ? serverPlayer.timeMs : (Number(body.durationMs) || 0);
+          const stuntSecs = Math.max(effDurationMs / 1000, (body.mode === 'drift' || body.mode === 'pursuit') ? 90 : 0);
+          if ((Number(body.stuntScore) || 0) > stuntSecs * 400 + 1000)
+            return sendJson(res, 400, { error: 'stuntScore implausible for race duration' });
           const record = {
             raceId, playerId: body.playerId || me.playerId,
             playerPosition: verified ? (serverPlayer ? serverPlayer.position : (body.playerPosition ?? null)) : (body.playerPosition ?? null),
