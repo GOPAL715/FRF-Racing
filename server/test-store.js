@@ -72,6 +72,13 @@ async function main() {
     assert(viaB.status === 200 && viaB.json.displayName === 'PgTester' && !viaB.json.token,
       'profile readable via instance B (shared PostgreSQL, token not leaked)');
 
+    // Racing clubs persist in PostgreSQL and are visible cross-instance.
+    const clubPg = { id: 'club_' + Math.random().toString(16).slice(2, 14), name: 'Pg Club', tag: 'PGC', leaderId: pid, members: [pid], createdAt: new Date().toISOString() };
+    await storeA.saveClub(clubPg);
+    const clubViaB = await storeB.getClubByTag('pgc');
+    assert(clubViaB && clubViaB.id === clubPg.id && clubViaB.members.includes(pid),
+      'club saved via A is found by tag via B (PostgreSQL clubs table)');
+
     const ticket = await call(baseA, 'POST', '/api/v1/matchmaking/tickets', { playerId: pid, mode: 'circuit', trackId: 'coast' }, tok);
     assert(ticket.status === 201 && ticket.json.ticketId, 'ticket created via A (Redis queue)');
 
@@ -304,6 +311,7 @@ async function main() {
       const pool = new Pool({ connectionString: DATABASE_URL });
       if (pid) {
         await pool.query('DELETE FROM races WHERE player_id = $1', [pid]);
+        await pool.query('DELETE FROM clubs WHERE leader_id = $1', [pid]);
         await pool.query('DELETE FROM players WHERE player_id = $1', [pid]);
       }
       if (pidD) {

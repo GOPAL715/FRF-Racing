@@ -221,6 +221,32 @@ async function main() {
     assert(patchGarage.status === 200 && patchGarage.json.decal === 'stripe' && patchGarage.json.accent === '#22d3ee', 'profile PATCH applies garage decal/accent');
     const patchBadGarage = await call('PATCH', '/api/v1/players/' + pid + '/profile', { decal: 'bogus', accent: 'red' }, tok);
     assert(patchBadGarage.status === 200 && patchBadGarage.json.decal === 'stripe' && patchBadGarage.json.accent === '#22d3ee', 'profile PATCH ignores invalid decal/accent values');
+
+    // --- Racing clubs: create/join/board/leave with leadership passing ---
+    {
+      const mate = ga; // reuse the Achiever guest (suite is near the per-IP guest cap here)
+      assert(mate.json.token, 'club mate guest available');
+      const clubBadTag = await call('POST', '/api/v1/clubs', { name: 'Bad', tag: 'toolong1' }, tok);
+      assert(clubBadTag.status === 400, 'invalid club tag rejected (400)');
+      const clubNoTok = await call('POST', '/api/v1/clubs', { name: 'Nope', tag: 'NOPE' });
+      assert(clubNoTok.status === 401, 'club create requires token (401)');
+      const club = await call('POST', '/api/v1/clubs', { name: 'Night Owls', tag: 'owl' }, tok);
+      assert(club.status === 201 && club.json.club.tag === 'OWL' && club.json.club.leaderId === pid && club.json.club.members.length === 1, 'club created (tag uppercased, creator leads)');
+      const clubDup = await call('POST', '/api/v1/clubs', { name: 'Copy', tag: 'OWL' }, mate.json.token);
+      assert(clubDup.status === 409, 'duplicate club tag rejected (409)');
+      const joined = await call('POST', '/api/v1/clubs/' + club.json.club.id + '/join', {}, mate.json.token);
+      assert(joined.status === 200 && joined.json.club.members.length === 2 && joined.json.club.members.some(m => m.displayName === 'Achiever'), 'second player joins club by id (enriched members)');
+      const byTag = await call('GET', '/api/v1/clubs?tag=owl', undefined, mate.json.token);
+      assert(byTag.status === 200 && byTag.json.club.id === club.json.club.id, 'club findable by tag');
+      const board = await call('GET', '/api/v1/clubs/' + club.json.club.id + '/leaderboard?trackId=coast', undefined, mate.json.token);
+      assert(board.status === 200 && board.json.entries.some(e => e.playerId === pid), 'club leaderboard includes member best time');
+      const leftLead = await call('POST', '/api/v1/clubs/' + club.json.club.id + '/leave', {}, tok);
+      assert(leftLead.status === 200 && leftLead.json.club.leaderId === mate.json.playerId && leftLead.json.club.members.length === 1, 'leader leave passes leadership to next member');
+      const leftLast = await call('POST', '/api/v1/clubs/' + club.json.club.id + '/leave', {}, mate.json.token);
+      assert(leftLast.status === 200 && leftLast.json.club === null, 'last member leaving deletes the club');
+      const gone = await call('GET', '/api/v1/clubs/' + club.json.club.id, undefined, mate.json.token);
+      assert(gone.status === 404, 'deleted club 404s');
+    }
     const patchWrong = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' }, gB.json.token);
     assert(patchWrong.status === 403, 'profile PATCH with another player token rejected (403)');
     const patchNoTok = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' });

@@ -22,6 +22,8 @@
  *                                   room, keyed by raceId (shared across instances
  *                                   so any instance can verify a results POST)
  *   getVerifiedResult(raceId)    -> record|null
+ *   saveClub(club) / getClub(id) / getClubByTag(tag) / listClubs(limit) / deleteClub(id)
+ *                                -> racing clubs {id, name, tag, leaderId, members:[playerId], createdAt}
  *   close()
  *
  * The HTTP layer (server.js) only ever talks to this interface, so swapping
@@ -80,13 +82,14 @@ class JsonStore {
   /** @param file path to data.json, or null for pure in-memory (tests) */
   constructor(file = DATA_FILE) {
     this.file = file;
-    this.data = { players: {}, races: [], history: {}, verified: {} };
+    this.data = { players: {}, races: [], history: {}, verified: {}, clubs: {} };
     if (file) {
       try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* start empty */ }
       this.data.players = this.data.players || {};
       this.data.races = this.data.races || [];
       this.data.history = this.data.history || {};
       this.data.verified = this.data.verified || {};
+      this.data.clubs = this.data.clubs || {};
     }
   }
   save() {
@@ -173,6 +176,23 @@ class JsonStore {
     for (const r of this.data.races) { const k = r.trackId || 'unknown'; out[k] = (out[k] || 0) + 1; }
     return out;
   }
+  async saveClub(club) {
+    this.data.clubs[club.id] = { ...club, members: [...(club.members || [])] };
+    this.save();
+    return this.data.clubs[club.id];
+  }
+  async getClub(id) { return this.data.clubs[id] || null; }
+  async getClubByTag(tag) {
+    const needle = String(tag || '').toUpperCase();
+    return Object.values(this.data.clubs).find(c => c.tag === needle) || null;
+  }
+  async listClubs(limit = 50) {
+    const lim = Math.max(1, Math.min(200, parseInt(limit, 10) || 50));
+    return Object.values(this.data.clubs)
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+      .slice(0, lim);
+  }
+  async deleteClub(id) { delete this.data.clubs[id]; this.save(); }
   async close() { /* nothing to release */ }
 }
 
@@ -223,8 +243,23 @@ CREATE TABLE IF NOT EXISTS verified_results (
   record JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS clubs (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  tag TEXT NOT NULL UNIQUE,
+  leader_id TEXT NOT NULL,
+  members JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
+function rowToClub(r) {
+  return {
+    id: r.id, name: r.name, tag: r.tag, leaderId: r.leader_id,
+    members: Array.isArray(r.members) ? r.members : [],
+    createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+  };
+}
 function rowToPlayer(r) {
   return {
     playerId: r.player_id, displayName: r.display_name, color: r.color, token: r.token,
@@ -397,6 +432,34 @@ class PgStore {
     const out = {};
     for (const r of rows) out[r.track_id] = r.n;
     return out;
+  }
+  async saveClub(club) {
+    await this.ready;
+    await this.pool.query(
+      `INSERT INTO clubs (id, name, tag, leader_id, members, created_at) VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, leader_id = EXCLUDED.leader_id, members = EXCLUDED.members`,
+      [club.id, club.name, club.tag, club.leaderId, JSON.stringify(club.members || []), club.createdAt || new Date().toISOString()]);
+    return club;
+  }
+  async getClub(id) {
+    await this.ready;
+    const { rows } = await this.pool.query('SELECT * FROM clubs WHERE id = $1', [id]);
+    return rows.length ? rowToClub(rows[0]) : null;
+  }
+  async getClubByTag(tag) {
+    await this.ready;
+    const { rows } = await this.pool.query('SELECT * FROM clubs WHERE upper(tag) = upper($1)', [String(tag || '')]);
+    return rows.length ? rowToClub(rows[0]) : null;
+  }
+  async listClubs(limit = 50) {
+    await this.ready;
+    const lim = Math.max(1, Math.min(200, parseInt(limit, 10) || 50));
+    const { rows } = await this.pool.query('SELECT * FROM clubs ORDER BY created_at ASC, id ASC LIMIT $1', [lim]);
+    return rows.map(rowToClub);
+  }
+  async deleteClub(id) {
+    await this.ready;
+    await this.pool.query('DELETE FROM clubs WHERE id = $1', [id]);
   }
   async close() { await this.pool.end().catch(() => {}); }
 }

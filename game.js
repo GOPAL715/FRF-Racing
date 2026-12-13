@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -2486,6 +2486,90 @@ async function fetchMyParty() {
   try { return await apiFetch('/api/v1/parties/' + partyId); }
   catch (e) { localStorage.removeItem('frf_party'); return null; }
 }
+/* Racing clubs: persistent crews with a 2-4 letter tag and a shared board. */
+function myClubId() { try { return localStorage.getItem('frf_club_id'); } catch (e) { return null; } }
+function setMyClubId(id) { try { id ? localStorage.setItem('frf_club_id', id) : localStorage.removeItem('frf_club_id'); } catch (e) {} }
+function clubStatus(msg) { if (el.clubStatus) el.clubStatus.textContent = msg; }
+async function showClubs() {
+  el.clubsBox.classList.toggle('hidden');
+  if (el.clubsBox.classList.contains('hidden')) return;
+  await renderClubs();
+}
+async function renderClubs() {
+  const info = el.clubInfo;
+  if (!info) return;
+  const myId = localStorage.getItem('frf_playerId');
+  if (!myId || !localStorage.getItem('frf_token')) { info.textContent = 'Sign in (race once) to use clubs.'; return; }
+  try {
+    const saved = myClubId();
+    if (saved) {
+      try {
+        const { club } = await apiFetch('/api/v1/clubs/' + saved);
+        info.innerHTML = '<b>[' + escapeHtml(club.tag) + '] ' + escapeHtml(club.name) + '</b> · ' +
+          club.members.map(m => (m.isLeader ? '👑 ' : '') + escapeHtml(m.displayName)).join(', ') +
+          ' <button class="link-btn" data-club-leave="' + club.id + '">Leave</button>';
+        return;
+      } catch (e) { setMyClubId(null); } // stale/deleted club — fall through to browse
+    }
+    const { clubs = [] } = await apiFetch('/api/v1/clubs');
+    info.innerHTML = clubs.length
+      ? clubs.map(c => '<div class="watch-row" data-club-join="' + c.id + '">[' + escapeHtml(c.tag) + '] ' + escapeHtml(c.name) + ' · ' + c.memberCount + ' members</div>').join('')
+      : '<small>No clubs yet — create the first one!</small>';
+  } catch (e) {
+    info.textContent = 'Clubs unavailable (API offline).';
+  }
+}
+async function createClubUI() {
+  const myId = localStorage.getItem('frf_playerId');
+  if (!myId || !localStorage.getItem('frf_token')) { clubStatus('Race once to sign in first.'); return; }
+  try {
+    const { club } = await apiFetch('/api/v1/clubs', {
+      method: 'POST',
+      body: JSON.stringify({ name: el.clubNameInput.value.trim(), tag: el.clubTagInput.value.trim() }),
+    });
+    setMyClubId(club.id);
+    clubStatus('✔ Club [' + club.tag + '] created!');
+    await renderClubs();
+  } catch (e) { clubStatus('⚠ Could not create (tag taken or invalid?).'); }
+}
+async function joinClubByTagUI() {
+  const tag = el.clubJoinTagInput.value.trim().toUpperCase();
+  if (!tag) { clubStatus('Enter a club tag first.'); return; }
+  try {
+    const { club: found } = await apiFetch('/api/v1/clubs?tag=' + encodeURIComponent(tag));
+    await joinClubById(found.id);
+  } catch (e) { clubStatus('⚠ No club with tag ' + tag + '.'); }
+}
+async function joinClubById(clubId) {
+  try {
+    const { club } = await apiFetch('/api/v1/clubs/' + clubId + '/join', { method: 'POST', body: '{}' });
+    setMyClubId(club.id);
+    clubStatus('✔ Joined [' + club.tag + '] ' + club.name + '!');
+    await renderClubs();
+  } catch (e) { clubStatus('⚠ Could not join club.'); }
+}
+async function leaveClubUI(clubId) {
+  try {
+    await apiFetch('/api/v1/clubs/' + clubId + '/leave', { method: 'POST', body: '{}' });
+    setMyClubId(null);
+    clubStatus('Left the club.');
+    el.clubBoard.innerHTML = '';
+    await renderClubs();
+  } catch (e) { clubStatus('⚠ Could not leave club.'); }
+}
+async function showClubBoard() {
+  const board = el.clubBoard;
+  const saved = myClubId();
+  if (!saved) { clubStatus('Join or create a club first.'); return; }
+  try {
+    const { entries = [], tag } = await apiFetch('/api/v1/clubs/' + saved + '/leaderboard?trackId=' + encodeURIComponent(state.trackId));
+    board.innerHTML = '<b>🏆 [' + escapeHtml(tag) + '] board — ' + escapeHtml((TRACK_DEFS.find(t => t.id === state.trackId) || {}).name || state.trackId) + '</b><br>' +
+      (entries.length
+        ? '<table>' + entries.map((e, i) => '<tr><td>' + (i + 1) + '.</td><td>' + escapeHtml(e.displayName) + '</td><td>' + fmtTime(e.timeMs / 1000) + '</td></tr>').join('') + '</table>'
+        : '<small>No timed races by club members on this track yet.</small>');
+  } catch (e) { board.textContent = 'Club board unavailable.'; }
+}
+
 async function showParty() {
   const box = el.partyBox;
   box.classList.toggle('hidden');
@@ -3180,6 +3264,16 @@ function wireMenu() {
   });
   el.chatBtn.addEventListener('click', () => el.chatBar.classList.toggle('hidden'));
   $('partyBtn').addEventListener('click', showParty);
+  if (el.clubsBtn) el.clubsBtn.addEventListener('click', showClubs);
+  if (el.clubCreateBtn) el.clubCreateBtn.addEventListener('click', createClubUI);
+  if (el.clubJoinBtn) el.clubJoinBtn.addEventListener('click', joinClubByTagUI);
+  if (el.clubBoardBtn) el.clubBoardBtn.addEventListener('click', showClubBoard);
+  if (el.clubsBox) el.clubsBox.addEventListener('click', ev => {
+    const j = ev.target.closest('[data-club-join]');
+    if (j) joinClubById(j.dataset.clubJoin);
+    const l = ev.target.closest('[data-club-leave]');
+    if (l) leaveClubUI(l.dataset.clubLeave);
+  });
   $('careerBtn').addEventListener('click', showCareer);
   el.careerBox.addEventListener('click', ev => {
     const b = ev.target.closest('[data-career]');

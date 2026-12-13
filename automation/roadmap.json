@@ -655,10 +655,11 @@
     {
       "id": "racing-clubs",
       "title": "Phase 26: Racing clubs & community (create/join/leave, tags, club leaderboard, client panel)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "esports-spectator",

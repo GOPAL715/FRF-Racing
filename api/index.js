@@ -23,6 +23,7 @@ function route(req) {
     if (rest[0] === 'metrics') return h.handleMetrics;
     if (rest[0] === 'leaderboard') return h.handleLeaderboard;
     if (rest[0] === 'parties') return h.handleCreateParty;
+    if (rest[0] === 'clubs') return req.method === 'POST' ? h.handleCreateClub : h.handleListClubs;
     return null;
   }
   if (rest.length === 2 && rest[0] === 'auth') {
@@ -45,6 +46,10 @@ function route(req) {
   if (rest.length === 2 && rest[0] === 'parties') { q.partyId = rest[1]; return h.handleGetParty; }
   if (rest.length === 3 && rest[0] === 'parties' && rest[2] === 'queue') { q.partyId = rest[1]; return h.handlePartyQueue; }
   if (rest.length === 3 && rest[0] === 'parties' && rest[2] === 'leave') { q.partyId = rest[1]; return h.handlePartyLeave; }
+  if (rest.length === 2 && rest[0] === 'clubs') { q.clubId = rest[1]; return h.handleGetClub; }
+  if (rest.length === 3 && rest[0] === 'clubs' && rest[2] === 'join') { q.clubId = rest[1]; return h.handleJoinClub; }
+  if (rest.length === 3 && rest[0] === 'clubs' && rest[2] === 'leave') { q.clubId = rest[1]; return h.handleLeaveClub; }
+  if (rest.length === 3 && rest[0] === 'clubs' && rest[2] === 'leaderboard') { q.clubId = rest[1]; return h.handleClubLeaderboard; }
   return null;
 }
 

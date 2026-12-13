@@ -30,7 +30,7 @@ async function redisCmd(...args) {
 // ---- in-memory fallback (demo) ----
 const mem = {
   players: new Map(), tickets: new Map(), lobbies: new Map(),
-  queue: [], history: new Map(), races: [],
+  queue: [], history: new Map(), races: [], clubs: new Map(),
 };
 
 const j = v => (v == null ? null : (typeof v === 'string' ? JSON.parse(v) : v));
@@ -60,6 +60,18 @@ const memStore = {
     p.token = token;
     return true;
   },
+  async saveClub(club) { mem.clubs.set(club.id, { ...club, members: [...(club.members || [])] }); return mem.clubs.get(club.id); },
+  async getClub(id) { return mem.clubs.get(id) || null; },
+  async getClubByTag(tag) {
+    const needle = String(tag || '').toUpperCase();
+    for (const c of mem.clubs.values()) if (c.tag === needle) return c;
+    return null;
+  },
+  async listClubs(limit = 50) {
+    const lim = Math.max(1, Math.min(200, parseInt(limit, 10) || 50));
+    return [...mem.clubs.values()].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).slice(0, lim);
+  },
+  async deleteClub(id) { mem.clubs.delete(id); },
   async updateProfile(playerId, fields) {
     const p = mem.players.get(playerId);
     if (!p) return null;
@@ -127,6 +139,33 @@ const redisStore = {
     if (!email) return null;
     const pid = await redisCmd('GET', 'frf:email:' + String(email).toLowerCase());
     return pid ? j(await redisCmd('GET', 'frf:player:' + pid)) : null;
+  },
+  async saveClub(club) {
+    await redisCmd('HSET', 'frf:clubs:index', club.id, '1');
+    await redisCmd('SET', 'frf:club:' + club.id, JSON.stringify(club));
+    await redisCmd('SET', 'frf:clubtag:' + String(club.tag).toUpperCase(), club.id);
+    return club;
+  },
+  async getClub(id) { return j(await redisCmd('GET', 'frf:club:' + id)); },
+  async getClubByTag(tag) {
+    const id = await redisCmd('GET', 'frf:clubtag:' + String(tag || '').toUpperCase());
+    return id ? redisStore.getClub(id) : null;
+  },
+  async listClubs(limit = 50) {
+    const lim = Math.max(1, Math.min(200, parseInt(limit, 10) || 50));
+    const ids = await redisCmd('HKEYS', 'frf:clubs:index');
+    const out = [];
+    for (const id of ids) {
+      const c = j(await redisCmd('GET', 'frf:club:' + id));
+      if (c) out.push(c);
+    }
+    return out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).slice(0, lim);
+  },
+  async deleteClub(id) {
+    const c = await redisStore.getClub(id);
+    await redisCmd('HDEL', 'frf:clubs:index', id);
+    await redisCmd('DEL', 'frf:club:' + id);
+    if (c) await redisCmd('DEL', 'frf:clubtag:' + String(c.tag).toUpperCase());
   },
   async rotateToken(playerId, token) {
     const p = await redisStore.getPlayer(playerId);
