@@ -26,6 +26,9 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 #minimapWrap { top:14px; right:14px; padding:8px; text-align:center; }
 #fpsCard { top:246px; right:14px; padding:6px 12px; font-size:13px; letter-spacing:.08em; color:#7dff9a; text-align:center; min-width:92px; }
 #minimap { width:186px; height:186px; }
+#trackPreview { width:min(340px, 92%); height:auto; display:block; margin:10px auto 0; background:rgba(10,16,38,.55); border:1px solid #2b3a66; border-radius:12px; }
+#trackPreviewName { text-align:center; margin-top:5px; }
+:focus-visible { outline:2px solid #ffd23f; outline-offset:2px; }
 #modeTxt { font-size:11px; letter-spacing:.25em; color:#9fb4ef; margin-top:2px; }
 #speedCard { right:16px; bottom:70px; text-align:right; min-width:130px; }
 #speedTxt { font-size:52px; font-weight:900; font-style:italic; line-height:1; }
