@@ -639,10 +639,11 @@
     {
       "id": "launch-v2",
       "title": "Phase 24: Public launch — FRF Race V2.0 (version bump, changelog, README/DEPLOY launch sweep)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "post-launch-content",

@@ -25,7 +25,7 @@ async function main() {
     const health = await call('GET', '/api/v1/health');
     assert(health.status === 200 && health.json.ok, 'health');
     const ver = await call('GET', '/api/v1/version');
-    assert(ver.status === 200 && ver.json.version === '1.1.0' && ver.json.runtime === 'node', 'version endpoint reports package version');
+    assert(ver.status === 200 && ver.json.version === '2.0.0' && ver.json.runtime === 'node', 'version endpoint reports package version');
 
     const guest = await call('POST', '/api/v1/auth/guest', { displayName: 'Tester', color: '#ff2e4d' });
     assert(guest.status === 201 && guest.json.playerId && guest.json.token, 'guest auth issues token');

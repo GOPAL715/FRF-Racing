@@ -2,6 +2,44 @@
 
 All notable changes to FRF Race. Dates use the development timeline (Dec 2026).
 
+## 2.0.0 — 2026-12-13
+
+Public launch release: the 1.1.0 game plus the hardening/content batch
+(Phases 16–24, one branch per phase, merged together).
+
+### Added
+- Analog touch steering wheel + small-landscape responsive HUD for mobile
+- Layered engine audio (sub/intake/wind/gear-blip layers), generated reverb,
+  and per-bus volume sliders (engine/music/SFX) in Settings
+- Player search API: `GET /api/v1/players/search?q=` (name-prefix, all stores)
+- Public status probe: `GET /api/v1/status` (no auth) on Node + Vercel
+- Beta feedback: `POST /api/v1/feedback` + menu panel (bug/feature/balance
+  categories, optional 1–5 rating; JSON file, PostgreSQL table, Redis list)
+- FPS counter toggle in Settings (throttled HUD writes); server heap/RSS
+  gauges (`frf_heap_*_bytes`, `frf_rss_bytes`)
+- `LOG_LEVEL` gating for structured access logs (5xx stays at error)
+- Test tooling: `npm run test:all` (full suite), `test:soak` (room churn +
+  heap-bound stability), `test:browser` (committed Edge headless smoke,
+  `test/browser-smoke.mjs`)
+- GitHub issue templates (bug report / feature request)
+- Tag-triggered deploy workflow (`.github/workflows/deploy.yml`): runs the
+  suite on `v*` tags and deploys to Vercel when secrets are configured
+
+### Security / anti-cheat
+- Result sanity bounds: unverified claims that beat physics (track length at
+  a capped pace) are rejected on Node + Vercel
+- Teleport detection in the authoritative sim: impossible per-tick progress
+  jumps are clamped and recorded as strikes
+- Per-email login/register throttling (credential-stuffing brake)
+- Sanitized `GET /api/v1/players/{id}/public` profile (no email/token)
+
+### Performance
+- CDN `preconnect` for the three.js CDN; standings-box visibility writes
+  guarded in the HUD loop; docker-compose API healthcheck; Dockerfile now
+  ships `sw.js`
+- `apiFetch` timeout 2.5 s → 6 s with a one-time retry on auth paths (cold
+  service-worker first-load latency); countdown timer is wall-clock
+
 ## 1.1.0 — 2026-12-12
 
 Second feature release, built as a phase batch (one branch per phase,

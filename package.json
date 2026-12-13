@@ -1,6 +1,6 @@
 {
   "name": "frf-race",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "FRF Race — 3D arcade racer prototype (web reference implementation + API server + Unity scripts)",
   "scripts": {
