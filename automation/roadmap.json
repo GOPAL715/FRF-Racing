@@ -631,10 +631,11 @@
     {
       "id": "beta-feedback",
       "title": "Phase 23: Beta testing & feedback (feedback endpoint + UI, balance pass from load drills)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "launch-v2",

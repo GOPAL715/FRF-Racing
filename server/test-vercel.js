@@ -25,6 +25,13 @@ async function main() {
   const pid = g.body.playerId, tok = g.body.token;
   if (jwtMode) assert(tok.split('.').length === 3, 'JWT token issued (3-part signed token)');
 
+  const fb = await call(h.handlePostFeedback, { method: 'POST', headers: auth(tok), body: { category: 'feature', message: 'More tracks please', rating: 5 } });
+  assert(fb.code === 201 && fb.body.feedback.playerId === pid, 'feedback accepted (201)');
+  const fbNo = await call(h.handlePostFeedback, { method: 'POST', headers: {}, body: { message: 'hi' } });
+  assert(fbNo.code === 401, 'feedback requires token (401)');
+  const fbBad = await call(h.handlePostFeedback, { method: 'POST', headers: auth(tok), body: { message: '' } });
+  assert(fbBad.code === 400, 'empty feedback rejected (400)');
+
   const prof = await call(h.handleGetProfile, { method: 'GET', headers: auth(tok), query: { playerId: pid } });
   assert(prof.code === 200, 'profile with token 200');
   const profNo = await call(h.handleGetProfile, { method: 'GET', headers: {}, query: { playerId: pid } });

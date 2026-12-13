@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -2396,6 +2396,25 @@ const ACH_DEFS = [
   { id: 'podium-5', name: 'Podium Regular', desc: 'Finish on the podium 5 times' },
   { id: 'stunt-1000', name: 'Stunt Machine', desc: 'Score 1,000+ stunt points in one race' },
 ];
+async function submitFeedback() {
+  const message = el.feedbackMessage.value.trim();
+  if (!message) { el.feedbackStatus.textContent = 'Write a message first.'; return; }
+  el.feedbackSubmit.disabled = true;
+  try {
+    const rating = el.feedbackRating.value ? parseInt(el.feedbackRating.value, 10) : null;
+    await apiFetch('/api/v1/feedback', {
+      method: 'POST',
+      body: JSON.stringify({ category: el.feedbackCategory.value, rating, message }),
+    });
+    el.feedbackMessage.value = '';
+    el.feedbackStatus.textContent = '✔ Thanks — feedback sent!';
+  } catch (e) {
+    el.feedbackStatus.textContent = '⚠ Could not send (API offline, or sign in first?)';
+  } finally {
+    el.feedbackSubmit.disabled = false;
+  }
+}
+
 async function showStats() {
   const box = el.statsBox;
   box.classList.toggle('hidden');
@@ -3166,6 +3185,8 @@ function wireMenu() {
     }).catch(() => {});
   });
   $('statsBtn').addEventListener('click', showStats);
+  if (el.feedbackBtn) el.feedbackBtn.addEventListener('click', () => el.feedbackBox.classList.toggle('hidden'));
+  if (el.feedbackSubmit) el.feedbackSubmit.addEventListener('click', submitFeedback);
   $('garageBtn').addEventListener('click', showGarage);
   el.garageBox.addEventListener('click', ev => {
     const d = ev.target.closest('[data-decal]');

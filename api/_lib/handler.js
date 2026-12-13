@@ -174,6 +174,29 @@ const handleVersion = wrap(async (req, res) =>
 const handleHealth = wrap(async (req, res) =>
   sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: 30, runtime: 'vercel-serverless' }));
 
+const handlePostFeedback = wrap(async (req, res) => {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
+  const me = await requirePlayer(req, res);
+  if (!me) return;
+  const body = await readBody(req);
+  const message = String(body.message || '').trim();
+  const category = body.category || 'other';
+  if (!message || message.length > 1000) return sendJson(res, 400, { error: 'message required (1..1000 chars)' });
+  if (!['bug', 'feature', 'balance', 'other'].includes(category)) return sendJson(res, 400, { error: 'invalid category' });
+  let rating = null;
+  if (body.rating !== undefined && body.rating !== null && body.rating !== '') {
+    rating = parseInt(body.rating, 10);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) return sendJson(res, 400, { error: 'rating must be 1..5' });
+  }
+  const entry = {
+    id: 'fb_' + hex(6), playerId: me.playerId,
+    category, message, rating, createdAt: new Date().toISOString(),
+  };
+  const s = await store();
+  await s.saveFeedback(entry);
+  return sendJson(res, 201, { ok: true, feedback: entry });
+});
+
 const handleMetrics = wrap(async (req, res) => {
   const s = await store();
   const m = {
@@ -525,7 +548,7 @@ const handlePartyQueue = wrap(async (req, res) => {
 });
 
 module.exports = {
-  handleHealth, handleVersion, handleMetrics, handleGuest, handleRegister, handleLogin, handleRefresh, handleCreateTicket, handleTicketById,
+  handleHealth, handleVersion, handlePostFeedback, handleMetrics, handleGuest, handleRegister, handleLogin, handleRefresh, handleCreateTicket, handleTicketById,
   handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory, handleLeaderboard,
   handleCreateParty, handleJoinParty, handleGetParty, handlePartyQueue, handlePartyLeave,
 };

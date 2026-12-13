@@ -19,6 +19,7 @@ function route(req) {
 
   if (rest.length === 1) {
     if (rest[0] === 'health') return h.handleHealth;
+    if (rest[0] === 'feedback') return h.handlePostFeedback;
     if (rest[0] === 'version') return h.handleVersion;
     if (rest[0] === 'metrics') return h.handleMetrics;
     if (rest[0] === 'leaderboard') return h.handleLeaderboard;
