@@ -34,6 +34,14 @@ async function main() {
   assert(fbNo.code === 401, 'feedback requires token (401)');
   const fbBad = await call(h.handlePostFeedback, { method: 'POST', headers: auth(tok), body: { message: '' } });
   assert(fbBad.code === 400, 'empty feedback rejected (400)');
+  const club = await call(h.handleCreateClub, { method: 'POST', headers: auth(tok), body: { name: 'Cloud Club', tag: 'cld' } });
+  assert(club.code === 201 && club.body.club.tag === 'CLD' && club.body.club.leaderId === pid, 'club created (tag uppercased)');
+  const clubDup = await call(h.handleCreateClub, { method: 'POST', headers: auth(tok), body: { name: 'Copy', tag: 'CLD' } });
+  assert(clubDup.code === 409, 'duplicate club tag rejected (409)');
+  const clubGot = await call(h.handleGetClub, { method: 'GET', headers: auth(tok), query: { clubId: club.body.club.id } });
+  assert(clubGot.code === 200 && clubGot.body.club.members.length === 1, 'club fetched by id');
+  const clubBoard = await call(h.handleClubLeaderboard, { method: 'GET', headers: auth(tok), query: { clubId: club.body.club.id, trackId: 'coast' } });
+  assert(clubBoard.code === 200 && Array.isArray(clubBoard.body.entries), 'club leaderboard responds');
 
   const prof = await call(h.handleGetProfile, { method: 'GET', headers: auth(tok), query: { playerId: pid } });
   assert(prof.code === 200, 'profile with token 200');

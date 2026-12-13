@@ -172,6 +172,14 @@ function createServer(opts = {}) {
     }
     return { partyId: party.partyId, code: party.code, leaderId: party.leaderId, members, tickets: party.tickets || {}, createdAt: party.createdAt };
   }
+  async function clubView(club) {
+    const members = [];
+    for (const pid of club.members || []) {
+      const pl = await store.getPlayer(pid).catch(() => null);
+      members.push({ playerId: pid, displayName: pl ? pl.displayName : 'Racer', color: pl ? pl.color : '#ff8c1a', isLeader: pid === club.leaderId });
+    }
+    return { id: club.id, name: club.name, tag: club.tag, leaderId: club.leaderId, members, memberCount: members.length, createdAt: club.createdAt };
+  }
   async function removeFromParty(playerId, exceptPartyId) {
     const party = await backend.getPartyByPlayer(playerId).catch(() => null);
     if (!party || party.partyId === exceptPartyId || !party.members.includes(playerId)) return;
@@ -681,6 +689,87 @@ function createServer(opts = {}) {
             level: player.level || 1, races: player.races || 0, wins: player.wins || 0,
             achievements: (player.achievements || []).length,
           });
+        }
+
+        // --- Racing clubs ---
+        // POST /api/v1/clubs {name, tag} (auth; tag 2-4 letters, unique)
+        if (p === '/api/v1/clubs' && req.method === 'POST') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const body = await readBody(req).catch(() => ({}));
+          const name = String(body.name || '').trim().slice(0, 24);
+          const tag = String(body.tag || '').trim().toUpperCase();
+          if (!name) return sendJson(res, 400, { error: 'club name required' });
+          if (!/^[A-Z]{2,4}$/.test(tag)) return sendJson(res, 400, { error: 'tag must be 2-4 letters' });
+          if (await store.getClubByTag(tag)) return sendJson(res, 409, { error: 'tag already taken — pick another' });
+          const club = {
+            id: 'club_' + crypto.randomBytes(6).toString('hex'), name, tag,
+            leaderId: me.playerId, members: [me.playerId], createdAt: new Date().toISOString(),
+          };
+          await store.saveClub(club);
+          return sendJson(res, 201, { club: await clubView(club) });
+        }
+        // GET /api/v1/clubs (?tag=XXX for one club, else browse list)
+        if (p === '/api/v1/clubs' && req.method === 'GET') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const tagQ = url.searchParams.get('tag');
+          if (tagQ) {
+            const club = await store.getClubByTag(tagQ);
+            if (!club) return sendJson(res, 404, { error: 'club not found' });
+            return sendJson(res, 200, { club: await clubView(club) });
+          }
+          const clubs = [];
+          for (const c of await store.listClubs(clampInt(url.searchParams.get('limit'), 50, 1, 200))) {
+            clubs.push({ id: c.id, name: c.name, tag: c.tag, leaderId: c.leaderId, memberCount: (c.members || []).length, createdAt: c.createdAt });
+          }
+          return sendJson(res, 200, { clubs });
+        }
+        const clubMatch = p.match(/^\/api\/v1\/clubs\/([\w-]+)(?:\/(join|leave|leaderboard))?$/);
+        if (clubMatch && req.method === 'GET' && !clubMatch[2]) {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const club = await store.getClub(clubMatch[1]);
+          if (!club) return sendJson(res, 404, { error: 'club not found' });
+          return sendJson(res, 200, { club: await clubView(club) });
+        }
+        if (clubMatch && clubMatch[2] === 'join' && req.method === 'POST') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const club = await store.getClub(clubMatch[1]);
+          if (!club) return sendJson(res, 404, { error: 'club not found' });
+          if (!club.members.includes(me.playerId)) {
+            if (club.members.length >= 50) return sendJson(res, 400, { error: 'club is full (50 members)' });
+            club.members.push(me.playerId);
+            await store.saveClub(club);
+          }
+          return sendJson(res, 200, { club: await clubView(club) });
+        }
+        if (clubMatch && clubMatch[2] === 'leave' && req.method === 'POST') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const club = await store.getClub(clubMatch[1]);
+          if (!club) return sendJson(res, 404, { error: 'club not found' });
+          club.members = club.members.filter(id => id !== me.playerId);
+          if (!club.members.length) {
+            await store.deleteClub(club.id);
+            return sendJson(res, 200, { ok: true, club: null });
+          }
+          if (club.leaderId === me.playerId) club.leaderId = club.members[0]; // leadership passes on
+          await store.saveClub(club);
+          return sendJson(res, 200, { club: await clubView(club) });
+        }
+        if (clubMatch && clubMatch[2] === 'leaderboard' && req.method === 'GET') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const club = await store.getClub(clubMatch[1]);
+          if (!club) return sendJson(res, 404, { error: 'club not found' });
+          const trackId = url.searchParams.get('trackId') || 'coast';
+          if (!TRACK_IDS.includes(trackId)) return sendJson(res, 400, { error: 'unknown trackId — expected one of ' + TRACK_IDS.join(', ') });
+          const all = await store.getLeaderboard(trackId, 1000, 0);
+          const memberSet = new Set(club.members);
+          const entries = all.filter(e => memberSet.has(e.playerId)).slice(0, 50);
+          return sendJson(res, 200, { trackId, tag: club.tag, entries });
         }
 
         const profileMatch = p.match(/^\/api\/v1\/players\/([\w-]+)\/profile$/);

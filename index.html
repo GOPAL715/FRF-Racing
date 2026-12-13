@@ -160,6 +160,22 @@
       <div id="statsBox" class="hidden"></div>
       <div id="garageBox" class="hidden"></div>
       <div id="partyBox" class="hidden"></div>
+      <div id="clubsBox" class="hidden">
+        <b>🏁 Racing clubs</b> <small>(2–4 letter tag · up to 50 members)</small>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <input id="clubNameInput" type="text" placeholder="Club name" maxlength="24" style="flex:1;min-width:120px">
+          <input id="clubTagInput" type="text" placeholder="TAG" maxlength="4" style="width:70px;text-transform:uppercase">
+          <button id="clubCreateBtn" class="ghost-btn">CREATE</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <input id="clubJoinTagInput" type="text" placeholder="Join by TAG" maxlength="4" style="width:110px;text-transform:uppercase">
+          <button id="clubJoinBtn" class="ghost-btn">JOIN</button>
+          <button id="clubBoardBtn" class="ghost-btn">🏆 CLUB BOARD (this track)</button>
+        </div>
+        <div id="clubStatus" class="fld-note" style="margin-top:8px"></div>
+        <div id="clubInfo" style="margin-top:6px"></div>
+        <div id="clubBoard" style="margin-top:6px"></div>
+      </div>
       <div id="careerBox" class="hidden"></div>
       <div id="watchBox" class="hidden"></div>
 
@@ -174,6 +190,7 @@
         <button id="statsBtn" class="link-btn">📊 My stats</button>
         <button id="garageBtn" class="link-btn">🚗 Garage</button>
         <button id="partyBtn" class="link-btn">👥 Party</button>
+        <button id="clubsBtn" class="link-btn">🏁 Clubs</button>
         <button id="careerBtn" class="link-btn">🏆 Career</button>
         <button id="feedbackBtn" class="link-btn">💬 Feedback</button>
         <button id="installBtn" class="link-btn hidden">📲 Install app</button>
