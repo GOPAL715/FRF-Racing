@@ -10,11 +10,15 @@ scene-tested. Follow the checklist below once Unity is available.
 
 1. Create a new **3D (URP)** project named `FRF Race Unity`; copy this
    `Scripts/` folder into `Assets/Scripts/`.
-2. **Track:** build one closed-loop circuit. Lay out a spline (e.g. with the
-   Unity **Spline** package), generate the road ribbon like `ribbonGeometry`
-   in `game.js`, or model it by hand. Width ≈ 14 m, with run-off shoulders and
-   barrier walls at ≈ ±15.5 m. Add a start gantry + start/finish trigger, 7
-   checkpoint gates, 2 ramps, booster pads, and (Survival mode) cone obstacles.
+2. **Track:** build one closed-loop circuit. Fastest path: copy `Editor/`
+   alongside `Scripts/`, then run **FRF Race > Build Coast Circuit Scene** —
+   it generates the Coast ribbon (20 m road + apron, same Catmull-Rom points
+   as `game.js`), gantry, 7 checkpoint gates, pickup pads, RaceManager and a
+   chase camera into the active scene under a deletable "FRF Generated" root.
+   Then hand-place barriers/ramps/cones and wire the StartFinish trigger to
+   `RaceManager.NotifyLapLine`. Or lay out a spline (e.g. with the Unity
+   **Spline** package) / model it by hand, matching the web widths
+   (road ±10 m, run-off to ±19 m, barriers at the wall).
 3. **Car prefab:** one model reused for every racer. Add `CarController`
    (Rigidbody, gravity on, continuous collision), 4 wheel meshes parented to
    pivots, a paint material instance per car (only the color changes), and a
