@@ -1077,8 +1077,66 @@ function ensureAudio() {
     skidGain = audioCtx.createGain(); skidGain.gain.value = 0;
     skidSrc.connect(skidFilter).connect(skidGain).connect(lp); // rides engineGain (mute-aware)
     skidSrc.start();
+    ensureMusic();
   } catch (e) { /* audio optional */ }
 }
+
+/* Procedural music: lookahead scheduler, chord bed (Am–F–C–G) + race arp/hats
+   layered by speed. Zero assets, mute-aware via the schedule-tick gain. */
+let musicGain = null, musicTimer = null, musNextT = 0, musBeat = 0;
+const MUS_STEP = 60 / 112 / 2; // 8th note at 112 bpm
+const MUS_CHORDS = [110, 87.31, 130.81, 98.0]; // A2 F2 C3 G2
+function ensureMusic() {
+  if (!audioCtx || musicGain) return;
+  musicGain = audioCtx.createGain(); musicGain.gain.value = 0;
+  musicGain.connect(audioCtx.destination);
+  musNextT = audioCtx.currentTime + 0.1; musBeat = 0;
+  musicTimer = setInterval(scheduleMusic, 90);
+}
+function musNote(freq, t, dur, type, vol) {
+  try {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(musicGain);
+    o.start(t); o.stop(t + dur + 0.03);
+  } catch (e) {}
+}
+function scheduleMusic() {
+  if (!audioCtx || !musicGain) return;
+  const racing = state.raceState === 'racing' || state.raceState === 'countdown';
+  const intensity = state.muted ? 0 : (racing ? 0.75 + Math.min(0.25, Math.abs(player ? player.speedF : 0) / 200) : 0.45);
+  musicGain.gain.setTargetAtTime(0.14 * intensity, audioCtx.currentTime, 0.2);
+  if (musNextT < audioCtx.currentTime) musNextT = audioCtx.currentTime + 0.05; // tab-away resync
+  while (musNextT < audioCtx.currentTime + 0.28) {
+    playMusStep(musBeat, musNextT, intensity);
+    musBeat = (musBeat + 1) % 64;
+    musNextT += MUS_STEP;
+  }
+}
+function playMusStep(beat, t, intensity) {
+  const chord = MUS_CHORDS[Math.floor(beat / 16) % 4];
+  const inBar = beat % 16;
+  if (inBar % 4 === 0) musNote(chord, t, MUS_STEP * 3.5, 'triangle', 0.5); // bass quarters
+  if (inBar === 0) { musNote(chord * 2, t, MUS_STEP * 15, 'sine', 0.16); musNote(chord * 2.5, t, MUS_STEP * 15, 'sine', 0.1); } // pad
+  if (intensity > 0.55) {
+    const offsets = [1, 1.5, 2, 2.5, 2, 1.5];
+    musNote(chord * 2 * offsets[inBar % 6], t, MUS_STEP * 1.8, 'square', 0.1 * intensity); // arp
+  }
+  if (intensity > 0.65 && inBar % 2 === 1 && noiseBuf) {
+    try {
+      const src = audioCtx.createBufferSource(); src.buffer = noiseBuf;
+      const hp = audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 6000;
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.05 * intensity, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      src.connect(hp).connect(g).connect(musicGain);
+      src.start(t); src.stop(t + 0.08);
+    } catch (e) {}
+  }
+}
+addEventListener('pointerdown', () => ensureAudio()); // first gesture unlocks menu music too
 /** Short filtered-noise burst (thuds, landings) straight to destination. */
 function noiseBurst(freq = 400, dur = 0.15, vol = 0.4, type = 'lowpass') {
   if (!audioCtx || !noiseBuf || state.muted) return;
@@ -3338,7 +3396,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen, camMode, camZoom, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
+      state: state.raceState, trackLen, camMode, camZoom, musicOn: !!musicTimer, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,

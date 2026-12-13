@@ -565,8 +565,9 @@
     {
       "id": "synth-music",
       "title": "Synth music loop (WebAudio procedural: menu bed + race layers by speed, mute-aware)",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "photo-mode",
