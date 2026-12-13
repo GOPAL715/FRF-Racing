@@ -86,14 +86,15 @@
       "id": "unity-scene",
       "title": "Build the Unity scene from unity/ scripts and scene-test parity",
       "status": "deferred",
-      "notes": "Scripts + setup guide exist in unity/. Needs a Unity editor to build/verify the scene. 2026-12-13 prep: unity/Editor/FRFSceneBuilder.cs generates the Coast scene programmatically (ribbons/gates/pads/RaceManager/camera) — still needs a Unity editor install to compile-verify and scene-test parity.",
+      "notes": "Scripts + setup guide exist in unity/. Needs a Unity editor to build/verify the scene. 2026-12-13 prep: unity/Editor/FRFSceneBuilder.cs generates the Coast scene programmatically (ribbons/gates/pads/RaceManager/camera) — still needs a Unity editor install to compile-verify and scene-test parity. User decision 2026-12-13: stay docs+scripts only (no Unity editor install); builder script remains available for a future editor pass.",
       "needsInput": "Unity is not installed on this machine. Should I (a) keep the Unity scripts docs-only, (b) have you install Unity 2022 LTS+ here, or (c) defer Unity entirely?"
     },
     {
       "id": "legal-contacts",
       "title": "Replace placeholder contacts in privacy.html/terms.html and launch web beta",
       "status": "deferred",
-      "needsInput": "What launch domain and contact emails should the legal pages use (e.g. privacy@YOUR-DOMAIN, support@YOUR-DOMAIN)?"
+      "needsInput": "What launch domain and contact emails should the legal pages use (e.g. privacy@YOUR-DOMAIN, support@YOUR-DOMAIN)?",
+      "notes": "User decision 2026-12-13: keep deferred (placeholders stay until domain/emails are provided)."
     },
     {
       "id": "ghost-replay",
@@ -689,7 +690,7 @@
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",
-      "notes": "Groundwork exists: RACE_REGION/REGION_HOSTS, roomsByInstance, utilization, drain. Scale drill passed 2026-12-12: two server processes sharing PG+Redis, 4 rooms owned by A with 4 clients proxied via B all progressing ~307m/10s at 30.4Hz ticks, roomsByInstance correct on both instances. Grafana dashboard added (grafana/frf-race-dashboard.json, all 9 queried frf_* series verified present in the live Prometheus exposition). Observability compose profile added and verified end-to-end (docker-compose.obs.yml + prometheus/ configs + alert rules; target up, series flowing, dashboard provisioned, rules loaded). Caddyfile now health-checks /api/v1/ready with round-robin (validated; scale via --scale api=N). Cross-instance scale drill committed as server/test-scale.js (npm run test:scale; 2 rooms owner+proxy, ~30.3Hz, registry attribution asserted). Scale-out deployment verified live: docker-compose.scale.yml (--scale api=2 behind Caddy, no host ports) booted 2 healthy instances with TLS health serving (Caddy re-resolves Docker DNS periodically; short-window skew is normal). Remaining is deployment-specific wiring (real regional hosts) once hosts exist. 2026-12-13 prep: fly.toml template (Fly.io, health checks, SIGTERM drain, no scale-to-zero) + DEPLOY.md provisioning runbook committed. Remaining: create the Fly/VPS account, set DATABASE_URL/REDIS_URL/AUTH_SECRET/REGION_HOSTS secrets, deploy per region, verify cross-region pinning live."
+      "notes": "Groundwork exists: RACE_REGION/REGION_HOSTS, roomsByInstance, utilization, drain. Scale drill passed 2026-12-12: two server processes sharing PG+Redis, 4 rooms owned by A with 4 clients proxied via B all progressing ~307m/10s at 30.4Hz ticks, roomsByInstance correct on both instances. Grafana dashboard added (grafana/frf-race-dashboard.json, all 9 queried frf_* series verified present in the live Prometheus exposition). Observability compose profile added and verified end-to-end (docker-compose.obs.yml + prometheus/ configs + alert rules; target up, series flowing, dashboard provisioned, rules loaded). Caddyfile now health-checks /api/v1/ready with round-robin (validated; scale via --scale api=N). Cross-instance scale drill committed as server/test-scale.js (npm run test:scale; 2 rooms owner+proxy, ~30.3Hz, registry attribution asserted). Scale-out deployment verified live: docker-compose.scale.yml (--scale api=2 behind Caddy, no host ports) booted 2 healthy instances with TLS health serving (Caddy re-resolves Docker DNS periodically; short-window skew is normal). Remaining is deployment-specific wiring (real regional hosts) once hosts exist. 2026-12-13 prep: fly.toml template (Fly.io, health checks, SIGTERM drain, no scale-to-zero) + DEPLOY.md provisioning runbook committed. Remaining: create the Fly/VPS account, set DATABASE_URL/REDIS_URL/AUTH_SECRET/REGION_HOSTS secrets, deploy per region, verify cross-region pinning live. User decision 2026-12-13: provision via Fly.io (fly.toml template). flyctl v0.5.33 installed on this PC; awaiting flyctl auth login + account/secrets, then app/regions/PG/Redis creation and per-region deploy verification."
     }
   ]
 }
