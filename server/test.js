@@ -26,6 +26,8 @@ async function main() {
     assert(health.status === 200 && health.json.ok, 'health');
     const ver = await call('GET', '/api/v1/version');
     assert(ver.status === 200 && ver.json.version === '1.1.0' && ver.json.runtime === 'node', 'version endpoint reports package version');
+    const status = await call('GET', '/api/v1/status');
+    assert(status.status === 200 && status.json.status === 'ok' && status.json.service === 'frf-race-api' && status.json.version === '1.1.0' && typeof status.json.uptimeSec === 'number' && typeof status.json.ts === 'string', 'public status endpoint responds (no auth)');
 
     const guest = await call('POST', '/api/v1/auth/guest', { displayName: 'Tester', color: '#ff2e4d' });
     assert(guest.status === 201 && guest.json.playerId && guest.json.token, 'guest auth issues token');
@@ -362,6 +364,22 @@ async function main() {
       console.log = (...a) => { capturedLogs.push(a.join(' ')); };
       try { await call('GET', '/api/v1/health'); await new Promise(r => setTimeout(r, 300)); } finally { console.log = origLog; }
       assert(capturedLogs.some(l => l.includes('"reqId"') && l.includes('/api/v1/health') && l.includes('"status":200')), 'api requests logged as JSON lines with reqId/status/ms');
+
+      // --- LOG_LEVEL=error suppresses info access logs on a fresh instance ---
+      {
+        const quiet = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), logLevel: 'error', apiRateLimitPerMin: 100000 });
+        await new Promise(r => quiet.listen(0, '127.0.0.1', r));
+        const quietBase = 'http://127.0.0.1:' + quiet.address().port;
+        const quietLogs = [];
+        const origLog2 = console.log; console.log = (...a) => { quietLogs.push(a.join(' ')); };
+        try {
+          await fetch(quietBase + '/api/v1/health');
+          await fetch(quietBase + '/api/v1/status');
+          await new Promise(r => setTimeout(r, 300));
+        } finally { console.log = origLog2; }
+        assert(!quietLogs.some(l => l.includes('"reqId"')), 'LOG_LEVEL=error suppresses info access logs');
+        quiet.close();
+      }
     }
 
     // --- Latency hardening: stale inputs expire; oversized WS frames refused ---

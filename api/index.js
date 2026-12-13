@@ -20,6 +20,7 @@ function route(req) {
   if (rest.length === 1) {
     if (rest[0] === 'health') return h.handleHealth;
     if (rest[0] === 'version') return h.handleVersion;
+    if (rest[0] === 'status') return h.handleStatus;
     if (rest[0] === 'metrics') return h.handleMetrics;
     if (rest[0] === 'leaderboard') return h.handleLeaderboard;
     if (rest[0] === 'parties') return h.handleCreateParty;

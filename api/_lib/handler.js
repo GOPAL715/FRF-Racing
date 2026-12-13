@@ -174,6 +174,13 @@ const handleVersion = wrap(async (req, res) =>
 const handleHealth = wrap(async (req, res) =>
   sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: 30, runtime: 'vercel-serverless' }));
 
+const handleStatus = wrap(async (req, res) =>
+  sendJson(res, 200, {
+    status: 'ok', service: 'frf-race-api', version: require('../../package.json').version,
+    uptimeSec: Math.round((Date.now() - startedAt) / 1000), tickRate: 30,
+    ts: new Date().toISOString(),
+  }));
+
 const handleMetrics = wrap(async (req, res) => {
   const s = await store();
   const m = {
@@ -525,7 +532,7 @@ const handlePartyQueue = wrap(async (req, res) => {
 });
 
 module.exports = {
-  handleHealth, handleVersion, handleMetrics, handleGuest, handleRegister, handleLogin, handleRefresh, handleCreateTicket, handleTicketById,
+  handleHealth, handleVersion, handleStatus, handleMetrics, handleGuest, handleRegister, handleLogin, handleRefresh, handleCreateTicket, handleTicketById,
   handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory, handleLeaderboard,
   handleCreateParty, handleJoinParty, handleGetParty, handlePartyQueue, handlePartyLeave,
 };

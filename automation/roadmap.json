@@ -623,10 +623,11 @@
     {
       "id": "cicd-monitoring",
       "title": "Phase 22: CI/CD, monitoring & production deployment (deploy workflow, public status endpoint, log levels)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "beta-feedback",

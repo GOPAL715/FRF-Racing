@@ -1,0 +1,49 @@
+name: Deploy
+
+# Production deploy: push a version tag (e.g. `git tag v1.1.0 && git push
+# origin v1.1.0`) or run manually from the Actions tab. The suite runs
+# first; the Vercel deploy step only executes when the VERCEL_TOKEN secret
+# is configured, so this workflow is inert (test-only) until you add:
+#   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID  (Settings → Secrets)
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Syntax checks
+        run: |
+          for f in server/*.js api/*.js api/_lib/*.js automation/*.mjs test/*.mjs; do node --check "$f" || exit 1; done
+          cp game.js /tmp/game.mjs && node --check /tmp/game.mjs
+      - name: API + race-server suite
+        run: node server/test.js
+      - name: Deploy to Vercel (production)
+        if: env.VERCEL_TOKEN != ''
+        run: |
+          npm i -g vercel
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --token="$VERCEL_TOKEN"
+          vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+      - name: Deploy skipped (no secrets configured)
+        if: env.VERCEL_TOKEN == ''
+        run: echo "VERCEL_TOKEN secret not set — tests passed, deploy skipped. Add VERCEL_TOKEN/VERCEL_ORG_ID/VERCEL_PROJECT_ID secrets to enable."

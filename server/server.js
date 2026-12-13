@@ -99,6 +99,12 @@ function createServer(opts = {}) {
   const authKid = opts.authKid || process.env.AUTH_KID || 'v1';
   const authSecretPrevious = opts.authSecretPrevious || process.env.AUTH_SECRET_PREVIOUS || '';
   const authKidPrevious = opts.authKidPrevious || process.env.AUTH_KID_PREVIOUS || 'v0';
+  // Log level gate (LOG_LEVEL env or opts.logLevel): error < warn < info < debug.
+  // Access logs emit at info; 5xx responses emit at error so failures stay
+  // visible even with LOG_LEVEL=error.
+  const LOG_RANKS = { error: 0, warn: 1, info: 2, debug: 3 };
+  const logRank = LOG_RANKS[String(opts.logLevel || process.env.LOG_LEVEL || 'info').toLowerCase()] ?? 2;
+  const logEnabled = level => (LOG_RANKS[level] ?? 2) <= logRank;
   const authSecretsMap = authSecret ? { [authKid]: authSecret, ...(authSecretPrevious ? { [authKidPrevious]: authSecretPrevious } : {}) } : null;
   const issueToken = pid => authSecret ? signToken(pid, authSecret, tokenTtlSec, authKid) : crypto.randomBytes(18).toString('hex');
   const rateHits = new Map();  // ip -> [ts]
@@ -328,7 +334,10 @@ function createServer(opts = {}) {
     const reqId = crypto.randomBytes(4).toString('hex');
     const reqStartAt = Date.now();
     if (p.startsWith('/api/')) {
-      res.on('finish', () => console.log(JSON.stringify({ ts: new Date().toISOString(), reqId, method: req.method, path: p, status: res.statusCode, ms: Date.now() - reqStartAt })));
+      res.on('finish', () => {
+        if (!logEnabled(res.statusCode >= 500 ? 'error' : 'info')) return;
+        console.log(JSON.stringify({ ts: new Date().toISOString(), reqId, method: req.method, path: p, status: res.statusCode, ms: Date.now() - reqStartAt }));
+      });
     }
 
     if (req.method === 'OPTIONS') {
@@ -677,6 +686,14 @@ function createServer(opts = {}) {
         if (p === '/api/v1/version') return sendJson(res, 200, { version: PKG_VERSION, commit: process.env.GIT_SHA || null, runtime: 'node', tickRate: TICK_RATE, instanceId, region: instanceRegion });
 
         if (p === '/api/v1/health') return sendJson(res, 200, { ok: true, service: 'frf-race-api', tickRate: TICK_RATE, instanceId, region: instanceRegion });
+
+        // GET /api/v1/status — public, unauthenticated uptime/version probe
+        // for status pages and monitors (no instance internals beyond uptime).
+        if (p === '/api/v1/status') return sendJson(res, 200, {
+          status: 'ok', service: 'frf-race-api', version: PKG_VERSION,
+          uptimeSec: Math.round(process.uptime()), tickRate: TICK_RATE,
+          ts: new Date().toISOString(),
+        });
 
         // GET /api/v1/ready — readiness probe for load balancers (store + queue)
         if (p === '/api/v1/ready') {
