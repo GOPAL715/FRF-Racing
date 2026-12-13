@@ -5,6 +5,7 @@
   "description": "FRF Race — 3D arcade racer prototype (web reference implementation + API server + Unity scripts)",
   "scripts": {
     "start": "node server/server.js",
+    "lint": "eslint .",
     "test": "node server/test.js",
     "test:store": "node server/test-store.js",
     "test:load": "node server/test-load.js",
@@ -21,5 +22,9 @@
   "dependencies": {
     "ioredis": "^6.1.1",
     "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0"
   }
 }
