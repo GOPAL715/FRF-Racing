@@ -222,7 +222,7 @@ const handleMetrics = wrap(async (req, res) => {
     players: await s.playerCount(),
     racesRecorded: await s.raceCount(),
     ticketsQueued: (await s.queueList()).length,
-    raceRooms: 0, humansOnline: 0, // realtime races run on the external race server, not here
+    raceRooms: 0, humansOnline: 0, wsDisconnects: 0, // realtime races run on the external race server, not here
   };
   if (req.query && req.query.format === 'prometheus') {
     const L = '{instance="vercel-serverless",region="auto"}';
@@ -234,6 +234,7 @@ const handleMetrics = wrap(async (req, res) => {
       ...gauge('frf_race_rooms', 'Race rooms hosted on this instance', m.raceRooms),
       ...gauge('frf_humans_online', 'Humans connected to rooms on this instance', m.humansOnline),
       ...gauge('frf_uptime_seconds', 'Process uptime', m.uptimeSec),
+      ...gauge('frf_ws_disconnects', 'WebSocket connection closes since boot', m.wsDisconnects),
     ];
     res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-cache' });
     return res.end(lines.join('\n') + '\n');

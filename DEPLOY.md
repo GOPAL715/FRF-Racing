@@ -83,7 +83,10 @@ curl https://YOUR-DOMAIN/api/v1/metrics                                  # live 
 
 **Update:** `git pull` then `docker compose ... up -d --build`.
 **Rollback:** `git checkout <previous-tag>` then rebuild as above.
-**Backups:** JSON mode: `server/data.json` (inside the `api` container —
+**Backups:** `scripts/backup.ps1` writes a timestamped copy (JSON file copy in
+JSON mode, `pg_dump` when `DATABASE_URL` is set) to `backups/` with restore
+instructions in its header. Manually: JSON mode is `server/data.json`
+(inside the `api` container —
 mount/copy it out on a schedule, or run Option B where it's a plain file).
 PostgreSQL mode (compose default): `pg_dump` the `frf_race` database (or back
 up the `pgdata` volume). Either way also back up `caddy_data` and the whole

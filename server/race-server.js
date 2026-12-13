@@ -851,6 +851,7 @@ function attachRaceServer(httpServer, opts = {}) {
   const joinLimitPerMinute = opts.joinLimitPerMinute || 30;
   const joinHits = new Map(); // ip -> [join timestamps in the last minute]
   let tickMsEma = 0; // EWMA of stepAllRooms duration — saturation signal for metrics
+  let disconnects = 0; // WS connection closes since boot (churn signal for metrics)
 
   httpServer.on('upgrade', (req, socket) => {
     let url;
@@ -964,6 +965,7 @@ function attachRaceServer(httpServer, opts = {}) {
       }
     };
     conn.onclose = () => {
+      disconnects++;
       if (room) room.removeSpectator(conn);
       if (proxyState.has(conn)) {
         const px = proxyState.get(conn);
@@ -1046,6 +1048,7 @@ function attachRaceServer(httpServer, opts = {}) {
   return {
     rooms, track,
     get tickMsEma() { return tickMsEma; },
+    get disconnects() { return disconnects; },
     get snapshotEvery() { return snapshotEvery; },
     setDraining(v) { draining = !!v; },
     get draining() { return draining; },
