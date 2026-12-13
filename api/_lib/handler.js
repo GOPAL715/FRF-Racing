@@ -218,11 +218,23 @@ const handleGuest = wrap(async (req, res) => {
   return sendJson(res, 201, { playerId, token, expiresInSec: TOKEN_TTL_SEC, profile });
 });
 
+const loginHits = new Map(); // email -> [ts] (mirrors server/server.js)
+function loginRateLimited(email) {
+  const key = String(email || '').toLowerCase();
+  if (!key) return false;
+  if (loginHits.size > 8192) loginHits.clear();
+  const now = Date.now();
+  const hits = (loginHits.get(key) || []).filter(t => now - t < 60000);
+  hits.push(now); loginHits.set(key, hits);
+  return hits.length > 8;
+}
+
 const handleRegister = wrap(async (req, res) => {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
   const body = await readBody(req);
   const email = String(body.email || '').trim().toLowerCase();
   const password = String(body.password || '');
+  if (loginRateLimited(email)) return sendJson(res, 429, { error: 'too many attempts for this email — wait a minute and retry' });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8)
     return sendJson(res, 400, { error: 'valid email and password of at least 8 characters required' });
   const s = await store();
@@ -244,6 +256,7 @@ const handleLogin = wrap(async (req, res) => {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
   const body = await readBody(req);
   const email = String(body.email || '').trim().toLowerCase();
+  if (loginRateLimited(email)) return sendJson(res, 429, { error: 'too many attempts for this email — wait a minute and retry' });
   const s = await store();
   const player = email ? await s.getPlayerByEmail(email) : null;
   if (!player || !player.passHash || !verifyPassword(String(body.password || ''), player.passHash))
@@ -354,6 +367,12 @@ const handlePostResults = wrap(async (req, res) => {
     positions.every((pos, i) => pos === i + 1) &&
     placements.every(x => Number.isFinite(x.timeMs) && x.timeMs > 0);
   if (!valid) return sendJson(res, 400, { error: 'placements must be a 1..n permutation (n<=64) with positive timeMs' });
+  // Anti-cheat sanity (mirrors server/server.js): unverified claims can't beat physics.
+  const TRACK_LEN = { coast: 746, canyon: 825, forest: 746, harbor: 840, ice: 822 };
+  const minMs = Math.max(1, parseInt(body.laps, 10) || 3) * (TRACK_LEN[body.trackId] || 150) / 55 * 1000 * 0.6;
+  if (placements.some(x => x.timeMs < minMs)) return sendJson(res, 400, { error: 'placement timeMs implausibly fast for this track/laps' });
+  if (Number.isFinite(body.durationMs) && body.durationMs > 0 && body.durationMs < minMs) return sendJson(res, 400, { error: 'durationMs implausibly fast for this track/laps' });
+  if (Number.isFinite(body.durationMs) && body.durationMs > 1800000) return sendJson(res, 400, { error: 'durationMs out of range' });
   const record = {
     raceId, playerId: body.playerId || me.playerId,
     playerPosition: body.playerPosition ?? null,
@@ -387,6 +406,19 @@ const handleSearchPlayers = wrap(async (req, res) => {
   const n = parseInt(req.query && req.query.limit, 10);
   const limit = Number.isFinite(n) ? Math.max(1, Math.min(50, n)) : 10;
   return sendJson(res, 200, { players: await s.searchPlayers(q, limit) });
+});
+
+const handlePublicProfile = wrap(async (req, res) => {
+  const me = await requirePlayer(req, res);
+  if (!me) return;
+  const s = await store();
+  const player = await s.getPlayer(req.query.playerId);
+  if (!player) return sendJson(res, 404, { error: 'player not found' });
+  return sendJson(res, 200, {
+    playerId: player.playerId, displayName: player.displayName, color: player.color,
+    level: player.level || 1, races: player.races || 0, wins: player.wins || 0,
+    achievements: (player.achievements || []).length,
+  });
 });
 
 const handleGetProfile = wrap(async (req, res) => {
@@ -536,6 +568,6 @@ const handlePartyQueue = wrap(async (req, res) => {
 
 module.exports = {
   handleHealth, handleVersion, handleMetrics, handleGuest, handleRegister, handleLogin, handleRefresh, handleCreateTicket, handleTicketById,
-  handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory, handleLeaderboard, handleSearchPlayers,
+  handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory, handleLeaderboard, handleSearchPlayers, handlePublicProfile,
   handleCreateParty, handleJoinParty, handleGetParty, handlePartyQueue, handlePartyLeave,
 };

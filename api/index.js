@@ -37,6 +37,7 @@ function route(req) {
   if (rest.length === 2 && rest[0] === 'lobbies') { q.lobbyId = rest[1]; return h.handleGetLobby; }
   if (rest.length === 3 && rest[0] === 'races' && rest[2] === 'results') { q.raceId = rest[1]; return h.handlePostResults; }
   if (rest.length === 2 && rest[0] === 'players' && rest[1] === 'search') return h.handleSearchPlayers;
+  if (rest.length === 3 && rest[0] === 'players' && rest[2] === 'public') { q.playerId = rest[1]; return h.handlePublicProfile; }
   if (rest.length === 3 && rest[0] === 'players' && rest[2] === 'profile') {
     q.playerId = rest[1];
     return req.method === 'PATCH' ? h.handlePatchProfile : h.handleGetProfile;

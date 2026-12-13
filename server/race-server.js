@@ -457,6 +457,17 @@ class RaceRoom {
 
     const c = t.samples[idx], n = t.normalOf(t.tangents[idx]);
     const latDist = (r.x - c.x) * n.x + (r.z - c.z) * n.z;
+    // Anti-cheat: impossible per-tick progress jumps (max legit ≈ 49 m/s × DT,
+    // even with sample quantization a >6 m tick can't happen) get clamped.
+    const dProg = r.progress - prevProgress;
+    if (Math.abs(dProg) > 6) {
+      r._teleportStrikes = (r._teleportStrikes || 0) + 1;
+      r.progress = prevProgress + Math.sign(dProg) * 6;
+      const clamped = t.posFromS(r.progress, latDist);
+      r.x = clamped.pos.x; r.z = clamped.pos.z;
+      r.vx *= 0.25; r.vz *= 0.25;
+      this.events.push({ type: 'anticheat', id: r.id, strikes: r._teleportStrikes });
+    }
     if (!r.airborne) {
       if (Math.abs(latDist) > ROAD_HALF + 0.4 && Math.abs(latDist) < RUNOFF_MAX && !shielded) {
         const k = Math.exp(-1.1 * DT); r.vx *= k; r.vz *= k;
@@ -599,7 +610,7 @@ class RaceRoom {
         x: +r.x.toFixed(2), z: +r.z.toFixed(2), y: +r.y.toFixed(2),
         yaw: +r.yaw.toFixed(3), speedF: +r.speedF.toFixed(1),
         vx: +r.vx.toFixed(2), vz: +r.vz.toFixed(2),
-        progress: +r.progress.toFixed(1), place: r.place, driftScore: Math.round(r.driftScore || 0),
+        progress: +r.progress.toFixed(1), place: r.place, driftScore: Math.round(r.driftScore || 0), strikes: r._teleportStrikes || 0,
         finished: r.finished, eliminated: !!r.eliminated, finishTime: r.finished ? +r.finishTime.toFixed(3) : null,
         fx: {
           boost: Math.max(0, +(r.fx.boostEnd - this.simTime).toFixed(2)),
