@@ -25,7 +25,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'touchWheel', 'touchWheelKnob', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox', 'deleteAccountBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox', 'deleteAccountBtn'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1113,36 +1113,7 @@ addEventListener('wheel', ev => {
   if (state.raceState !== 'racing' && state.raceState !== 'countdown' && !state._photo) return;
   setCamZoom(camZoom * (ev.deltaY > 0 ? 1.12 : 0.89)); // scroll down = zoom out, up = zoom in
 }, { passive: true });
-/* Analog touch steering wheel: horizontal drag from center → steer axis. */
-let touchSteer = 0;
-{
-  const wheel = document.getElementById('touchWheel'), knob = document.getElementById('touchWheelKnob'); // el cache not ready at wiring time
-  let wheelPointer = null;
-  const wheelSet = v => {
-    touchSteer = clamp(v, -1, 1);
-    kb.left = touchSteer < -0.22; kb.right = touchSteer > 0.22;
-    inputDirty = true;
-    if (knob) knob.style.transform = 'rotate(' + (touchSteer * 55).toFixed(1) + 'deg)';
-  };
-  if (wheel) {
-    wheel.addEventListener('pointerdown', ev => {
-      wheelPointer = ev.pointerId;
-      try { wheel.setPointerCapture(ev.pointerId); } catch (e) {}
-      const r = wheel.getBoundingClientRect();
-      wheelSet((ev.clientX - (r.left + r.width / 2)) / (r.width / 2 || 1));
-      ev.preventDefault();
-    });
-    wheel.addEventListener('pointermove', ev => {
-      if (wheelPointer === null || ev.pointerId !== wheelPointer) return;
-      const r = wheel.getBoundingClientRect();
-      wheelSet((ev.clientX - (r.left + r.width / 2)) / (r.width / 2 || 1));
-    });
-    const wheelEnd = ev => { if (ev.pointerId === wheelPointer) { wheelPointer = null; wheelSet(0); } };
-    wheel.addEventListener('pointerup', wheelEnd);
-    wheel.addEventListener('pointercancel', wheelEnd);
-    wheel.addEventListener('contextmenu', ev => ev.preventDefault());
-  }
-}
+/* Touch steering: side buttons (.tbtn data-key=left/right) drive kb directly. */
 document.querySelectorAll('.tbtn').forEach(btn => {
   const k = btn.dataset.key;
   const on = ev => { ev.preventDefault(); kb[k] = true; btn.classList.add('held'); };
@@ -2282,19 +2253,32 @@ function updateHUD() {
 /* The track outline never changes within a race — render it once per track
    to an offscreen canvas; per-redraw work is just the racer dots. */
 let minimapBase = null;
+let minimapView = null; // auto-fitted world bounds for the current track
 function renderMinimapBase() {
   const cv = el.minimap; if (!cv) return;
   if (!minimapBase) { minimapBase = document.createElement('canvas'); minimapBase.width = cv.width; minimapBase.height = cv.height; }
   const g = minimapBase.getContext('2d'), W = cv.width, H = cv.height;
   g.clearRect(0, 0, W, H);
-  const toX = x => (x + 140) / 280 * W, toY = z => (z + 140) / 280 * H;
-  g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 5; g.beginPath();
+  // Fit the map to this track's actual bounds (with padding) instead of a
+  // fixed ±140 m window — layouts use the full canvas on every circuit.
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const s of samples) {
+    if (s.x < minX) minX = s.x; if (s.x > maxX) maxX = s.x;
+    if (s.z < minZ) minZ = s.z; if (s.z > maxZ) maxZ = s.z;
+  }
+  const pad = 18;
+  minimapView = { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
+  const toX = x => (x - minimapView.minX) / (minimapView.maxX - minimapView.minX) * W;
+  const toY = z => (z - minimapView.minZ) / (minimapView.maxZ - minimapView.minZ) * H;
+  g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 6; g.lineJoin = 'round'; g.beginPath();
   for (let i = 0; i <= SAMPLES; i += 6) {
     const s = samples[i % SAMPLES];
     if (i === 0) g.moveTo(toX(s.x), toY(s.z)); else g.lineTo(toX(s.x), toY(s.z));
   }
   g.closePath(); g.stroke();
-  g.fillStyle = '#ffd23f'; g.fillRect(toX(samples[0].x) - 3, toY(samples[0].z) - 3, 6, 6);
+  g.beginPath();
+  g.fillStyle = '#ffd23f'; g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 2;
+  g.arc(toX(samples[0].x), toY(samples[0].z), 5, 0, Math.PI * 2); g.fill(); g.stroke();
 }
 
 function drawMinimap() {
@@ -2302,13 +2286,22 @@ function drawMinimap() {
   const W = cv.width, H = cv.height;
   g.clearRect(0, 0, W, H);
   if (minimapBase) g.drawImage(minimapBase, 0, 0);
-  const toX = x => (x + 140) / 280 * W, toY = z => (z + 140) / 280 * H;
+  const v = minimapView || { minX: -140, maxX: 140, minZ: -140, maxZ: 140 };
+  const toX = x => (x - v.minX) / (v.maxX - v.minX) * W, toY = z => (z - v.minZ) / (v.maxZ - v.minZ) * H;
   for (const r of racers) {
     const p = r.mesh.position;
+    const cx = toX(p.x), cy = toY(p.z);
     g.beginPath();
     g.fillStyle = '#' + r.def.color.toString(16).padStart(6, '0');
-    g.arc(toX(p.x), toY(p.z), r.isPlayer ? 5 : 4, 0, Math.PI * 2); g.fill();
-    if (r.isPlayer) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); }
+    g.arc(cx, cy, r.isPlayer ? 6 : 4.5, 0, Math.PI * 2); g.fill();
+    if (r.isPlayer) {
+      g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke();
+      // Heading tick so your direction reads at a glance.
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(toX(p.x + Math.sin(r.yaw) * 11), toY(p.z + Math.cos(r.yaw) * 11));
+      g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke();
+    }
   }
 }
 
@@ -4014,7 +4007,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, countdownT: +state.countdownT.toFixed(2), hudFrame, trackLen, camMode, camZoom, touchSteer, engineOn: !!engineOsc, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, lastRace: loadLastRace(), director: !!state._director, cupHeat: state._cupHeat ?? null, cupPts: loadCup().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, pursuitTags: state._pursuitTags || 0, playerTagged: !!player.tagged, botsTagged: racers.filter(r => r.tagged).length, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
+      state: state.raceState, countdownT: +state.countdownT.toFixed(2), hudFrame, trackLen, camMode, camZoom, kbLeft: !!kb.left, kbGas: !!kb.gas, engineOn: !!engineOsc, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, lastRace: loadLastRace(), director: !!state._director, cupHeat: state._cupHeat ?? null, cupPts: loadCup().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, pursuitTags: state._pursuitTags || 0, playerTagged: !!player.tagged, botsTagged: racers.filter(r => r.tagged).length, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,

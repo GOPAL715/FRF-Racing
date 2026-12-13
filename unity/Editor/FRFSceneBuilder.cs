@@ -18,9 +18,10 @@ public static class FRFSceneBuilder
     // Coast Circuit control points [x,z] — keep in sync with TRACK_DEFS in game.js.
     static readonly Vector2[] CoastPoints =
     {
-        new Vector2(0f, 125f), new Vector2(58f, 98f), new Vector2(88f, 42f), new Vector2(55f, -4f),
-        new Vector2(88f, -62f), new Vector2(46f, -108f), new Vector2(2f, -88f), new Vector2(-46f, -112f),
-        new Vector2(-88f, -58f), new Vector2(-56f, -10f), new Vector2(-88f, 46f), new Vector2(-56f, 94f),
+        new Vector2(0f, 120f), new Vector2(55f, 95f), new Vector2(95f, 70f), new Vector2(110f, 15f),
+        new Vector2(85f, -35f), new Vector2(95f, -85f), new Vector2(45f, -115f), new Vector2(-10f, -95f),
+        new Vector2(-55f, -120f), new Vector2(-100f, -80f), new Vector2(-85f, -20f), new Vector2(-110f, 40f),
+        new Vector2(-70f, 95f), new Vector2(-30f, 115f),
     };
 
     const float RoadHalfWidth = 10f;    // game.js ROAD_HALF (20 m road)

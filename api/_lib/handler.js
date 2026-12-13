@@ -409,7 +409,7 @@ const handlePostResults = wrap(async (req, res) => {
     placements.every(x => Number.isFinite(x.timeMs) && x.timeMs > 0);
   if (!valid) return sendJson(res, 400, { error: 'placements must be a 1..n permutation (n<=64) with positive timeMs' });
   // Anti-cheat sanity (mirrors server/server.js): unverified claims can't beat physics.
-  const TRACK_LEN = { coast: 746, canyon: 825, forest: 746, harbor: 840, ice: 822, city: 929 };
+  const TRACK_LEN = { coast: 783, canyon: 870, forest: 919, harbor: 987, ice: 835, city: 953 };
   const minMs = Math.max(1, parseInt(body.laps, 10) || 3) * (TRACK_LEN[body.trackId] || 150) / 55 * 1000 * 0.6;
   if (placements.some(x => x.timeMs < minMs)) return sendJson(res, 400, { error: 'placement timeMs implausibly fast for this track/laps' });
   if (Number.isFinite(body.durationMs) && body.durationMs > 0 && body.durationMs < minMs) return sendJson(res, 400, { error: 'durationMs implausibly fast for this track/laps' });
