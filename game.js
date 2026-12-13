@@ -56,8 +56,8 @@ const TRACK_DEFS = [
   { id: 'forest', name: 'Forest Ring', palette: { sky: 0x7fb2d9, fog: [90, 320], ground: 0x3f7a34, sun: 0xe8f4d8, sunI: 2.0, hemiI: 0.8 }, points: [[0, 125], [60, 110], [95, 60], [75, 5], [100, -55], [55, -95], [15, -125], [-45, -110], [-85, -65], [-65, -10], [-95, 40], [-70, 95], [-25, 120]] },
   { id: 'harbor', name: 'Harbor GP', palette: { sky: 0x35406e, fog: [80, 300], ground: 0x4a6b4f, sun: 0xffb37a, sunI: 1.5, hemiI: 0.65 }, points: [[0, 125], [70, 105], [105, 55], [80, 10], [105, -45], [60, -85], [95, -115], [20, -95], [-35, -120], [-85, -80], [-60, -25], [-95, 35], [-70, 90], [-25, 115]] },
 ];
-const ROAD_HALF = 7;          // road half width (m)
-const RUNOFF_MAX = 15.5;      // barrier line
+const ROAD_HALF = 10;         // road half width (m) — 20 m wide road
+const RUNOFF_MAX = 19;        // barrier line (visual blocks sit here)
 const SAMPLES = 600;
 const DRIFT_HEAT_S = 90; // Drift King heat length (mirrors race-server.js)
 
@@ -196,22 +196,23 @@ function buildTrack() {
   }
   trackGroup.add(dashes);
 
-  // Edge barriers (alternating red / white)
-  const barGeo = new THREE.BoxGeometry(0.5, 0.75, 3.1);
+  // Edge barriers (alternating red / white) — placed at the physics wall
+  // (RUNOFF_MAX) so the visible blocks are exactly where cars bounce.
+  const barGeo = new THREE.BoxGeometry(0.6, 1.05, 3.4);
   const barMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const per = Math.floor(SAMPLES / 3);
+  const per = Math.floor(SAMPLES / 2);
   const bars = new THREE.InstancedMesh(barGeo, barMat, per * 2);
   const col = new THREE.Color();
   let bi = 0;
-  for (let i = 0; i < SAMPLES; i += 3) {
+  for (let i = 0; i < SAMPLES; i += 2) {
     const n = normalOf(tangents[i]);
     for (const side of [1, -1]) {
       _e.set(0, yawOf(tangents[i]), 0); _q.setFromEuler(_e);
-      _v1.set(samples[i].x + n.x * side * (ROAD_HALF + 0.7), 0.38,
-              samples[i].z + n.z * side * (ROAD_HALF + 0.7));
+      _v1.set(samples[i].x + n.x * side * (RUNOFF_MAX + 1.2), 0.52,
+              samples[i].z + n.z * side * (RUNOFF_MAX + 1.2));
       _m4.compose(_v1, _q, _one);
       bars.setMatrixAt(bi, _m4);
-      bars.setColorAt(bi, col.setHex((Math.floor(i / 3) + (side > 0 ? 0 : 1)) % 2 ? 0xd7263d : 0xf2f2f2));
+      bars.setColorAt(bi, col.setHex((Math.floor(i / 2) + (side > 0 ? 0 : 1)) % 2 ? 0xe01e37 : 0xffffff));
       bi++;
     }
   }

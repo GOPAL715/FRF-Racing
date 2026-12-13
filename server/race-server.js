@@ -49,7 +49,7 @@ const WEATHER_GRIP = { clear: 1, rain: 0.7, dusk: 0.92, night: 0.95 };
 // client messages are a few hundred bytes; anything far bigger is abuse.
 const MAX_PAYLOAD_BYTES = 16384;
 const MAX_FRAG_BYTES = 65536;
-const ROAD_HALF = 7, RUNOFF_MAX = 15.5;
+const ROAD_HALF = 10, RUNOFF_MAX = 19; // keep in sync with game.js
 const BOT_NAMES = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon', 'Mira', 'Juno'];
 const BOT_COLORS = [0x2e7bff, 0xff2e4d, 0x2ee66b, 0xb44dff, 0x22d3ee, 0xf5f5f5, 0xff6ec7];
 const BOT_LANES = [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8];

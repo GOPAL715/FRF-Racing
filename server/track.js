@@ -142,7 +142,7 @@ function createTrack(trackId, customPoints) {
   return {
     id: def.id, name: def.name,
     trackLen, samples, tangents, curveFactor, SAMPLES,
-    ROAD_HALF: 7, RUNOFF_MAX: 15.5,
+    ROAD_HALF: 10, RUNOFF_MAX: 19, // keep in sync with game.js
     normalOf, yawOf, posFromS, nearestIdx, idxFromS, wrapDelta,
   };
 }
