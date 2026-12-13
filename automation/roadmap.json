@@ -577,6 +577,102 @@
       "doneAt": "2026-12-13"
     },
     {
+      "id": "mobile-controls",
+      "title": "Phase 16: Mobile controls, responsive gameplay & PWA polish (analog touch wheel, small-landscape HUD)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "audio-engine",
+      "title": "Phase 17: Audio engine upgrade (layered engine sound, gear/wind, jingles, volume sliders, generated reverb)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "backend-cloud",
+      "title": "Phase 18: Backend APIs, database indexes, player search, compose healthchecks (PG/Redis verified)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "anti-cheat",
+      "title": "Phase 19: Anti-cheat & security (result sanity bounds, teleport detection, login throttling, public profiles)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "perf-latency",
+      "title": "Phase 20: Performance & latency (FPS counter, heap metrics, CDN preconnect, HUD write audit)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "testing-qa",
+      "title": "Phase 21: Automated testing & QA (test:all script, soak test, committed browser smoke, issue templates)",
+      "status": "todo",
+      "verify": [
+        "node server/test-soak.js"
+      ]
+    },
+    {
+      "id": "cicd-monitoring",
+      "title": "Phase 22: CI/CD, monitoring & production deployment (deploy workflow, public status endpoint, log levels)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "beta-feedback",
+      "title": "Phase 23: Beta testing & feedback (feedback endpoint + UI, balance pass from load drills)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "launch-v2",
+      "title": "Phase 24: Public launch — FRF Race V2.0 (version bump, changelog, README/DEPLOY launch sweep)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "post-launch-content",
+      "title": "Phase 25: Post-launch updates (City GP track, second car body, Pursuit mode)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "racing-clubs",
+      "title": "Phase 26: Racing clubs & community (create/join/leave, tags, club leaderboard, client panel)",
+      "status": "todo",
+      "verify": [
+        "node server/test.js"
+      ]
+    },
+    {
+      "id": "esports-spectator",
+      "title": "Phase 27: Esports & spectator experience (director cam, spectator telemetry HUD, local cup bracket)",
+      "status": "todo",
+      "verify": []
+    },
+    {
+      "id": "cross-platform",
+      "title": "Phase 28: Cross-platform expansion (Capacitor config, Electron skeleton, WebGPU probe, docs)",
+      "status": "todo",
+      "verify": []
+    },
+    {
       "id": "post-launch-scale",
       "title": "Post-launch: real regional hosts, scale-out drills, telemetry dashboards",
       "status": "todo",
