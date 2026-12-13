@@ -1315,6 +1315,36 @@ function applyFpsVisibility() {
 function saveSettings() {
   try { localStorage.setItem('frf_settings', JSON.stringify(settings)); } catch (e) {}
 }
+/* Last-race setup (mode/track/weather/laps) persists across sessions. */
+function loadLastRace() {
+  try { return JSON.parse(localStorage.getItem('frf_last_race') || 'null'); } catch (e) { return null; }
+}
+function saveLastRace() {
+  try {
+    const prev = loadLastRace() || {};
+    const trackId = (el.trackSelect && el.trackSelect.value) || state.trackId;
+    localStorage.setItem('frf_last_race', JSON.stringify({
+      mode: state.mode,
+      trackId: TRACK_DEFS.some(t => t.id === trackId) ? trackId : (prev.trackId || trackId),
+      weather: state.weather,
+      laps: el.lapsSelect ? el.lapsSelect.value : prev.laps,
+    }));
+  } catch (e) {}
+}
+function restoreLastRace() {
+  const s = loadLastRace();
+  if (!s) return;
+  if (s.mode && s.mode !== state.mode) {
+    state.mode = s.mode;
+    document.querySelectorAll('.mode-card').forEach(c => c.classList.toggle('selected', c.dataset.mode === s.mode));
+  }
+  if (el.lapsSelect && s.laps) { el.lapsSelect.value = String(s.laps); el.lapsSelect.disabled = state.mode === 'sprint'; }
+  if (s.weather && WEATHERS[s.weather]) { state.weather = s.weather; if (el.weatherSelect) el.weatherSelect.value = s.weather; }
+  if (s.trackId && s.trackId !== state.trackId && getTrackDef(s.trackId)) {
+    if (el.trackSelect) el.trackSelect.value = s.trackId;
+    switchTrack(s.trackId);
+  }
+}
 function applyQualitySetting() {
   const map = { high: 0, balanced: 1, low: 2 };
   if (settings.quality === 'auto') {
@@ -3581,9 +3611,10 @@ function wireMenu() {
       $('lapsSelect').disabled = state.mode === 'sprint';
       if (state.mode === 'sprint') $('lapsSelect').value = '1';
       if (state.mode === 'stunt' && $('lapsSelect').value === '1') $('lapsSelect').value = '2';
+      saveLastRace();
     });
   });
-  $('trackSelect').addEventListener('change', ev => switchTrack(ev.target.value));
+  $('trackSelect').addEventListener('change', ev => { saveLastRace(); switchTrack(ev.target.value); });
   el.weatherSelect.value = state.weather;
   el.weatherSelect.addEventListener('change', ev => {
     if (!WEATHERS[ev.target.value]) return;
@@ -3598,6 +3629,7 @@ function wireMenu() {
   });
   $('findRaceBtn').addEventListener('click', async () => {
     state.playerName = $('nameInput').value.trim() || 'You';
+    saveLastRace(); // remember this setup for the next session
     if (state.mode === 'timetrial') {
       // Local-only mode: no matchmaking, no race server, best time on device.
       currentDefs = defaultDefs(); renderLobby(currentDefs);
@@ -3914,6 +3946,7 @@ try {
   buildTrack();
   currentDefs = defaultDefs();
   buildRacers(currentDefs);
+  restoreLastRace(); // returning player lands on their last setup
   wireMenu();
   renderLobby(currentDefs);
   renderDaily();
@@ -3948,7 +3981,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, countdownT: +state.countdownT.toFixed(2), hudFrame, trackLen, camMode, camZoom, touchSteer, engineOn: !!engineOsc, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, director: !!state._director, cupHeat: state._cupHeat ?? null, cupPts: loadCup().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, pursuitTags: state._pursuitTags || 0, playerTagged: !!player.tagged, botsTagged: racers.filter(r => r.tagged).length, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
+      state: state.raceState, countdownT: +state.countdownT.toFixed(2), hudFrame, trackLen, camMode, camZoom, touchSteer, engineOn: !!engineOsc, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, lastRace: loadLastRace(), director: !!state._director, cupHeat: state._cupHeat ?? null, cupPts: loadCup().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, pursuitTags: state._pursuitTags || 0, playerTagged: !!player.tagged, botsTagged: racers.filter(r => r.tagged).length, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
