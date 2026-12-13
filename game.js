@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -2029,6 +2029,7 @@ function showResults() {
     tb.appendChild(tr);
   });
   el.results.classList.remove('hidden');
+  careerAward(rows); // offline career races award season points here
   const showRematch = state.online && state.session && state.session.raceId && state.mode !== 'timetrial';
   el.rematchBtn.classList.toggle('hidden', !showRematch);
   el.rematchBtn.disabled = false;
@@ -2445,6 +2446,93 @@ async function joinPartyRace(ticketId) {
     const ok = await connectRaceWS();
     if (ok) startRace(); else showBanner('Could not connect to race server', 2000);
   } catch (e) { showBanner('Party race expired — queue again', 2000); }
+}
+/* Career mode: 8-round season vs 5 persistent rivals (offline, on-device). */
+const CAREER_ROUNDS = [
+  { track: 'coast', mode: 'circuit', laps: 3 },
+  { track: 'canyon', mode: 'sprint', laps: 1 },
+  { track: 'forest', mode: 'circuit', laps: 3 },
+  { track: 'harbor', mode: 'survival', laps: 3 },
+  { track: 'ice', mode: 'circuit', laps: 3 },
+  { track: 'coast', mode: 'drift', laps: 3 },
+  { track: 'canyon', mode: 'elimination', laps: 3 },
+  { track: 'harbor', mode: 'circuit', laps: 3 },
+];
+const CAREER_RIVALS = ['Vex', 'Nova', 'Blaze', 'Riko', 'Talon'];
+const CAREER_POINTS = [25, 18, 15, 12, 10, 8];
+function loadCareer() {
+  try {
+    const c = JSON.parse(localStorage.getItem('frf_career_v1') || 'null');
+    if (c && c.points && Number.isFinite(c.round)) return c;
+  } catch (e) {}
+  return { season: 1, round: 0, points: { You: 0, Vex: 0, Nova: 0, Blaze: 0, Riko: 0, Talon: 0 }, results: [] };
+}
+function saveCareer(c) { try { localStorage.setItem('frf_career_v1', JSON.stringify(c)); } catch (e) {} }
+function careerDefs(round) {
+  const defs = [{ name: state.playerName || 'You', color: state.playerColor, isPlayer: true, skill: 0, lane: 2.6 }];
+  CAREER_RIVALS.forEach((n, i) => defs.push({
+    name: n, color: CAR_COLORS[(i + 1) % CAR_COLORS.length], isPlayer: false,
+    skill: 22 + i * 1.1 + round * 0.35, lane: [-3.4, 3.2, -1.2, 4.2, 0.4][i], phase: i * 1.7,
+  }));
+  return defs;
+}
+function renderCareer() {
+  const box = el.careerBox;
+  if (!box) return;
+  const c = loadCareer();
+  const done = c.round >= CAREER_ROUNDS.length;
+  const rows = Object.entries(c.points).sort((a, b) => b[1] - a[1])
+    .map(([name, pts], i) => '<tr class="' + (name === 'You' ? 'career-me' : '') + '"><td>' + (i + 1) + '.</td><td>' + escapeHtml(name) + '</td><td>' + pts + ' pts</td></tr>').join('');
+  const next = done ? '' : CAREER_ROUNDS[c.round];
+  const nextName = next ? ((TRACK_DEFS.find(t => t.id === next.track) || {}).name || next.track) : '';
+  box.innerHTML = '<b>🏆 Career</b> · Season ' + c.season + (done
+    ? '<br>Season complete! Champion: <b>' + escapeHtml(Object.entries(c.points).sort((a, b) => b[1] - a[1])[0][0]) + '</b><br>'
+    : '<br>Round ' + (c.round + 1) + '/' + CAREER_ROUNDS.length + ' — ' + escapeHtml(nextName) + ' · ' + next.mode + (next.mode === 'drift' ? ' (90s heat)' : ' · ' + next.laps + ' laps') + '<br>')
+    + '<table>' + rows + '</table>'
+    + (done
+      ? '<button class="primary-btn" data-career="new" style="margin-top:8px">🆕 NEW SEASON</button>'
+      : '<button class="primary-btn" data-career="next" style="margin-top:8px">🏁 NEXT RACE</button>')
+    + ' <button class="link-btn" data-career="reset">Reset career</button>';
+}
+function showCareer() {
+  const box = el.careerBox;
+  box.classList.toggle('hidden');
+  if (box.classList.contains('hidden')) return;
+  renderCareer();
+}
+function startCareerRace() {
+  const c = loadCareer();
+  if (c.round >= CAREER_ROUNDS.length) return;
+  const cfg = CAREER_ROUNDS[c.round];
+  state.mode = cfg.mode;
+  document.querySelectorAll('.mode-card').forEach(m => m.classList.toggle('selected', m.dataset.mode === cfg.mode));
+  $('trackSelect').value = cfg.track;
+  $('lapsSelect').value = String(cfg.laps);
+  state._careerRound = c.round;
+  intentionalClose = true; reconnecting = false; clearTimeout(reconnectTimer);
+  try { ws && ws.close(); } catch (e) {}
+  ws = null; state.online = false; pendingOnlineRace = false;
+  clearRemoteCars(); lastSnapshot = null; serverId = null;
+  setLocalAIVisible(true);
+  switchTrack(cfg.track);
+  currentDefs = careerDefs(c.round); renderLobby(currentDefs);
+  startRace();
+}
+function careerAward(rows) {
+  if (state.online || state._careerRound == null) return;
+  const c = loadCareer();
+  rows.forEach((row, i) => {
+    const name = row.r.isPlayer ? 'You' : row.r.def.name;
+    if (c.points[name] === undefined) c.points[name] = 0;
+    c.points[name] += CAREER_POINTS[i] || 0;
+  });
+  const myPos = rows.findIndex(x => x.r.isPlayer) + 1;
+  c.results.push({ round: c.round, position: myPos });
+  c.round++;
+  saveCareer(c);
+  const gained = CAREER_POINTS[myPos - 1] || 0;
+  showBanner('🏆 Career: +' + gained + ' pts (P' + myPos + ')' + (c.round >= CAREER_ROUNDS.length ? ' — season complete!' : ''), 2600);
+  state._careerRound = null;
 }
 async function showWatchList() {
   const box = el.watchBox;
@@ -2971,6 +3059,20 @@ function wireMenu() {
   });
   el.chatBtn.addEventListener('click', () => el.chatBar.classList.toggle('hidden'));
   $('partyBtn').addEventListener('click', showParty);
+  $('careerBtn').addEventListener('click', showCareer);
+  el.careerBox.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-career]');
+    if (!b) return;
+    if (b.dataset.career === 'next') startCareerRace();
+    else if (b.dataset.career === 'new') {
+      const c = loadCareer();
+      saveCareer({ season: c.season + 1, round: 0, points: { You: 0, Vex: 0, Nova: 0, Blaze: 0, Riko: 0, Talon: 0 }, results: [] });
+      renderCareer();
+    } else if (b.dataset.career === 'reset') {
+      try { localStorage.removeItem('frf_career_v1'); } catch (e) {}
+      renderCareer();
+    }
+  });
   el.partyBox.addEventListener('click', ev => {
     const b = ev.target.closest('[data-party]');
     if (b) partyAction(b.dataset.party, b);
@@ -3227,7 +3329,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen, camMode, camZoom, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
+      state: state.raceState, trackLen, camMode, camZoom, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,

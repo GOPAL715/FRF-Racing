@@ -549,8 +549,9 @@
     {
       "id": "career-mode",
       "title": "Career mode: 8-round season ladder vs rival bots, points table persisted on-device",
-      "status": "todo",
-      "verify": []
+      "status": "done",
+      "verify": [],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "pwa-offline",
