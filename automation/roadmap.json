@@ -593,10 +593,11 @@
     {
       "id": "backend-cloud",
       "title": "Phase 18: Backend APIs, database indexes, player search, compose healthchecks (PG/Redis verified)",
-      "status": "todo",
+      "status": "done",
       "verify": [
         "node server/test.js"
-      ]
+      ],
+      "doneAt": "2026-12-13"
     },
     {
       "id": "anti-cheat",

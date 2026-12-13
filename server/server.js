@@ -614,6 +614,15 @@ function createServer(opts = {}) {
         }
 
         // GET /api/v1/players/{id}/profile
+        // GET /api/v1/players/search?q=&limit=  (name-prefix player search)
+        if (p === '/api/v1/players/search' && req.method === 'GET') {
+          const me = await requirePlayer(req, res);
+          if (!me) return;
+          const q = url.searchParams.get('q') || '';
+          const players = await store.searchPlayers(q, clampInt(url.searchParams.get('limit'), 10, 1, 50));
+          return sendJson(res, 200, { players });
+        }
+
         const profileMatch = p.match(/^\/api\/v1\/players\/([\w-]+)\/profile$/);
         if (profileMatch && req.method === 'GET') {
           const me = await requirePlayer(req, res, profileMatch[1]);

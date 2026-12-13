@@ -226,6 +226,14 @@ async function main() {
     const patchNoTok = await call('PATCH', '/api/v1/players/' + pid + '/profile', { displayName: 'Hax' });
     assert(patchNoTok.status === 401, 'profile PATCH without token rejected (401)');
 
+    // --- Player search: name-prefix match, auth required (finds the PATCHed TesterTwo) ---
+    const srch = await call('GET', '/api/v1/players/search?q=tester', undefined, tok);
+    assert(srch.status === 200 && srch.json.players.some(p => p.playerId === pid && p.displayName === 'TesterTwo'), 'player search finds by name prefix');
+    const srchEmpty = await call('GET', '/api/v1/players/search?q=', undefined, tok);
+    assert(srchEmpty.status === 200 && srchEmpty.json.players.length === 0, 'empty search returns no players');
+    const srchNoTok = await call('GET', '/api/v1/players/search?q=search');
+    assert(srchNoTok.status === 401, 'player search requires token (401)');
+
     // --- JWT mode: AUTH_SECRET signs expiring tokens; wrong-secret/expired rejected ---
     {
       const { signToken } = require('./auth');

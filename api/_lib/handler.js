@@ -379,6 +379,16 @@ const handlePostResults = wrap(async (req, res) => {
   return sendJson(res, 201, { ok: true, raceId, verified: false, playerPosition: record.playerPosition, savedAt: record.finishedAt });
 });
 
+const handleSearchPlayers = wrap(async (req, res) => {
+  const me = await requirePlayer(req, res);
+  if (!me) return;
+  const s = await store();
+  const q = (req.query && req.query.q) || '';
+  const n = parseInt(req.query && req.query.limit, 10);
+  const limit = Number.isFinite(n) ? Math.max(1, Math.min(50, n)) : 10;
+  return sendJson(res, 200, { players: await s.searchPlayers(q, limit) });
+});
+
 const handleGetProfile = wrap(async (req, res) => {
   const me = await requirePlayer(req, res, req.query.playerId);
   if (!me) return;
@@ -526,6 +536,6 @@ const handlePartyQueue = wrap(async (req, res) => {
 
 module.exports = {
   handleHealth, handleVersion, handleMetrics, handleGuest, handleRegister, handleLogin, handleRefresh, handleCreateTicket, handleTicketById,
-  handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory, handleLeaderboard,
+  handleGetLobby, handlePostResults, handleGetProfile, handlePatchProfile, handleGetHistory, handleLeaderboard, handleSearchPlayers,
   handleCreateParty, handleJoinParty, handleGetParty, handlePartyQueue, handlePartyLeave,
 };

@@ -10,6 +10,7 @@
  *   createPlayer({playerId, displayName, color, token, createdAt})
  *   getPlayer(playerId)          -> player|null  (includes token/races/wins)
  *   getPlayerByToken(token)      -> player|null  (Bearer auth for the API/WS)
+ *   searchPlayers(q, limit)      -> [{playerId, displayName, color, level}] name-prefix matches
  *   getPlayerByEmail(email)      -> account player|null (login/register)
  *   rotateToken(playerId, token) -> replaces the stored opaque token
  *   updateProfile(playerId, {displayName?, color?}) -> updated player|null
@@ -100,6 +101,15 @@ class JsonStore {
     return this.data.players[p.playerId];
   }
   async getPlayer(playerId) { return this.data.players[playerId] || null; }
+  async searchPlayers(q, limit = 10) {
+    const needle = String(q || '').toLowerCase();
+    if (!needle) return [];
+    const lim = Math.max(1, Math.min(50, parseInt(limit, 10) || 10));
+    return Object.values(this.data.players)
+      .filter(p => (p.displayName || '').toLowerCase().startsWith(needle))
+      .slice(0, lim)
+      .map(p => ({ playerId: p.playerId, displayName: p.displayName, color: p.color, level: p.level || 1 }));
+  }
   async getPlayerByEmail(email) {
     if (!email) return null;
     const needle = String(email).toLowerCase();
@@ -213,6 +223,8 @@ CREATE TABLE IF NOT EXISTS races (
 );
 ALTER TABLE races ADD COLUMN IF NOT EXISTS track_id TEXT;
 CREATE INDEX IF NOT EXISTS races_player_finished_idx ON races(player_id, finished_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS races_track_duration_idx ON races(track_id, duration_ms);
+CREATE INDEX IF NOT EXISTS players_name_lower_idx ON players (lower(display_name));
 -- Dedupe any pre-existing double-submits, then enforce (race_id, player_id)
 -- uniqueness so auto-record + client submit can never double-count.
 DELETE FROM races a USING races b
@@ -285,6 +297,16 @@ class PgStore {
     if (!email) return null;
     const { rows } = await this.pool.query('SELECT * FROM players WHERE lower(email) = lower($1)', [email]);
     return rows.length ? rowToPlayer(rows[0]) : null;
+  }
+  async searchPlayers(q, limit = 10) {
+    await this.ready;
+    const needle = String(q || '').toLowerCase().replace(/[%_\\]/g, '\\$&');
+    if (!needle) return [];
+    const lim = Math.max(1, Math.min(50, parseInt(limit, 10) || 10));
+    const { rows } = await this.pool.query(
+      `SELECT player_id, display_name, color, level FROM players WHERE lower(display_name) LIKE $1 || '%' ESCAPE '\\' ORDER BY display_name LIMIT $2`,
+      [needle, lim]);
+    return rows.map(r => ({ playerId: r.player_id, displayName: r.display_name, color: r.color, level: r.level || 1 }));
   }
   async rotateToken(playerId, token) {
     await this.ready;
