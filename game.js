@@ -24,7 +24,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'touchWheel', 'touchWheelKnob'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'touchWheel', 'touchWheelKnob', 'volEngineRange', 'volMusicRange', 'volSfxRange'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1088,6 +1088,7 @@ document.querySelectorAll('.tbtn').forEach(btn => {
 
 /* ============================== Audio (tiny synth) ============================== */
 let audioCtx = null, engineOsc = null, engineGain = null, skidGain = null, noiseBuf = null;
+let masterBus = null, engineSub = null, intakeGain = null, windGain = null, lastGear = 0;
 function ensureAudio() {
   if (audioCtx) { audioCtx.resume && audioCtx.resume(); return; }
   try {
@@ -1095,8 +1096,28 @@ function ensureAudio() {
     engineOsc = audioCtx.createOscillator(); engineOsc.type = 'sawtooth';
     engineGain = audioCtx.createGain(); engineGain.gain.value = 0;
     const lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520;
-    engineOsc.connect(lp).connect(engineGain).connect(audioCtx.destination);
+    // Master bus + generated-impulse reverb send (engine/music space).
+    masterBus = audioCtx.createGain(); masterBus.gain.value = 1;
+    masterBus.connect(audioCtx.destination);
+    try {
+      const conv = audioCtx.createConvolver();
+      const len = Math.floor(audioCtx.sampleRate * 0.9);
+      const imp = audioCtx.createBuffer(2, len, audioCtx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = imp.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+      }
+      conv.buffer = imp;
+      const wet = audioCtx.createGain(); wet.gain.value = 0.22;
+      masterBus.connect(conv).connect(wet).connect(audioCtx.destination);
+    } catch (e) { /* reverb optional */ }
+    engineOsc.connect(lp).connect(engineGain).connect(masterBus);
     engineOsc.start();
+    // Sub oscillator one octave below the saw (body/thump under the exhaust).
+    engineSub = audioCtx.createOscillator(); engineSub.type = 'square';
+    const subGain = audioCtx.createGain(); subGain.gain.value = 0.5;
+    engineSub.connect(subGain).connect(lp);
+    engineSub.start();
     // Shared white-noise buffer for the skid loop + impact bursts (no assets).
     noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
     const nd = noiseBuf.getChannelData(0);
@@ -1108,6 +1129,17 @@ function ensureAudio() {
     skidGain = audioCtx.createGain(); skidGain.gain.value = 0;
     skidSrc.connect(skidFilter).connect(skidGain).connect(lp); // rides engineGain (mute-aware)
     skidSrc.start();
+    // Intake growl (throttle-linked) + wind rush (speed-linked) noise loops.
+    const noiseLoop = (filterType, freq, q) => {
+      const src = audioCtx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+      const f = audioCtx.createBiquadFilter(); f.type = filterType; f.frequency.value = freq; if (q) f.Q.value = q;
+      const g = audioCtx.createGain(); g.gain.value = 0;
+      src.connect(f).connect(g).connect(masterBus);
+      src.start();
+      return g;
+    };
+    intakeGain = noiseLoop('bandpass', 700, 0.7);
+    windGain = noiseLoop('bandpass', 1800, 0.4);
     ensureMusic();
   } catch (e) { /* audio optional */ }
 }
@@ -1120,7 +1152,7 @@ const MUS_CHORDS = [110, 87.31, 130.81, 98.0]; // A2 F2 C3 G2
 function ensureMusic() {
   if (!audioCtx || musicGain) return;
   musicGain = audioCtx.createGain(); musicGain.gain.value = 0;
-  musicGain.connect(audioCtx.destination);
+  musicGain.connect(masterBus || audioCtx.destination);
   musNextT = audioCtx.currentTime + 0.1; musBeat = 0;
   musicTimer = setInterval(scheduleMusic, 90);
 }
@@ -1138,7 +1170,7 @@ function scheduleMusic() {
   if (!audioCtx || !musicGain) return;
   const racing = state.raceState === 'racing' || state.raceState === 'countdown';
   const intensity = state.muted ? 0 : (racing ? 0.75 + Math.min(0.25, Math.abs(player ? player.speedF : 0) / 200) : 0.45);
-  musicGain.gain.setTargetAtTime(0.14 * intensity, audioCtx.currentTime, 0.2);
+  musicGain.gain.setTargetAtTime(0.14 * intensity * (settings.volMusic ?? 1), audioCtx.currentTime, 0.2);
   if (musNextT < audioCtx.currentTime) musNextT = audioCtx.currentTime + 0.05; // tab-away resync
   while (musNextT < audioCtx.currentTime + 0.28) {
     playMusStep(musBeat, musNextT, intensity);
@@ -1171,6 +1203,7 @@ addEventListener('pointerdown', () => ensureAudio()); // first gesture unlocks m
 /** Short filtered-noise burst (thuds, landings) straight to destination. */
 function noiseBurst(freq = 400, dur = 0.15, vol = 0.4, type = 'lowpass') {
   if (!audioCtx || !noiseBuf || state.muted) return;
+  vol *= (settings.volSfx ?? 1);
   try {
     const src = audioCtx.createBufferSource(); src.buffer = noiseBuf;
     src.playbackRate.value = 0.7 + Math.random() * 0.6;
@@ -1185,6 +1218,7 @@ function noiseBurst(freq = 400, dur = 0.15, vol = 0.4, type = 'lowpass') {
 }
 function beep(freq = 440, dur = 0.12, vol = 0.16, type = 'square') {
   if (!audioCtx || state.muted) return;
+  vol *= (settings.volSfx ?? 1);
   try {
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
     o.type = type; o.frequency.value = freq;
@@ -1194,7 +1228,7 @@ function beep(freq = 440, dur = 0.12, vol = 0.16, type = 'square') {
   } catch (e) {}
 }
 /* Persisted settings (localStorage): quality cap, default camera, mute. */
-const settings = { quality: 'auto', cam: 0, zoom: 1, muted: false };
+const settings = { quality: 'auto', cam: 0, zoom: 1, volEngine: 1, volMusic: 1, volSfx: 1, muted: false };
 function loadSettings() {
   try { Object.assign(settings, JSON.parse(localStorage.getItem('frf_settings') || '{}')); } catch (e) {}
   if (['auto', 'high', 'balanced', 'low'].includes(settings.quality)) applyQualitySetting();
@@ -1202,6 +1236,10 @@ function loadSettings() {
   camMode = clamp(parseInt(settings.cam, 10) || 0, 0, CAM_NAMES.length - 1);
   camZoom = clamp(parseFloat(settings.zoom) || 1, 0.55, 1.9);
   settings.zoom = camZoom;
+  for (const k of ['volEngine', 'volMusic', 'volSfx']) {
+    if (settings[k] === undefined || !Number.isFinite(settings[k])) settings[k] = 1;
+    settings[k] = clamp(settings[k], 0, 1.5);
+  }
 }
 function saveSettings() {
   try { localStorage.setItem('frf_settings', JSON.stringify(settings)); } catch (e) {}
@@ -1599,18 +1637,32 @@ function updatePlayer(dt) {
     if (w.front) w.pivot.rotation.y = ((keys.left ? 1 : 0) - (keys.right ? 1 : 0)) * 0.38;
   }
 
-  // Engine + skid sound
+  // Engine + skid sound (layered: saw + sub square, intake growl, wind rush)
   if (audioCtx && engineOsc && !state.muted && (state.raceState === 'racing' || state.raceState === 'countdown')) {
-    engineOsc.frequency.value = 55 + Math.abs(r.speedF) * 4.2 + (keys.gas ? 26 : 0) + (boosting ? 22 : 0);
-    engineGain.gain.value = state.raceState === 'racing' ? 0.045 + Math.abs(r.speedF) * 0.0009 : 0.04;
-    if (skidGain) skidGain.gain.value = (drift && Math.abs(r.speedF) > 10 && state.raceState === 'racing') ? Math.min(0.9, Math.abs(r.speedF) / 40) : 0;
-  } else { if (engineGain) engineGain.gain.value = 0; if (skidGain) skidGain.gain.value = 0; }
+    const volE = settings.volEngine ?? 1;
+    const rpm = 55 + Math.abs(r.speedF) * 4.2 + (keys.gas ? 26 : 0) + (boosting ? 22 : 0);
+    engineOsc.frequency.value = rpm;
+    if (engineSub) engineSub.frequency.value = rpm / 2;
+    engineGain.gain.value = (state.raceState === 'racing' ? 0.045 + Math.abs(r.speedF) * 0.0009 : 0.04) * volE;
+    if (intakeGain) intakeGain.gain.value = (keys.gas ? 0.05 + Math.abs(r.speedF) * 0.0012 : Math.abs(r.speedF) * 0.0004) * volE;
+    if (windGain) windGain.gain.value = clamp((Math.abs(r.speedF) - 14) / 40, 0, 1) * 0.1 * volE;
+    if (skidGain) skidGain.gain.value = (drift && Math.abs(r.speedF) > 10 && state.raceState === 'racing') ? Math.min(0.9, Math.abs(r.speedF) / 40) * (settings.volSfx ?? 1) : 0;
+    const kmh = Math.abs(r.speedF) * 3.6;
+    const gear = kmh < 40 ? 0 : kmh < 85 ? 1 : kmh < 130 ? 2 : 3;
+    if (gear > lastGear && keys.gas && state.raceState === 'racing') beep(190, 0.05, 0.05, 'sawtooth');
+    lastGear = gear;
+  } else {
+    if (engineGain) engineGain.gain.value = 0;
+    if (skidGain) skidGain.gain.value = 0;
+    if (intakeGain) intakeGain.gain.value = 0;
+    if (windGain) windGain.gain.value = 0;
+  }
 }
 
 function collectPickup(p) {
   p.active = false; p.group.visible = false; p.respawnAt = state.raceTime + 8;
   spawnPickupRing(p.pos.x, p.pos.z, p.color);
-  if (p.type === 'boost') player.fx.boostEnd = state.raceTime + 3;
+  if (p.type === 'boost') { player.fx.boostEnd = state.raceTime + 3; noiseBurst(1400, 0.35, 0.3, 'bandpass'); }
   if (p.type === 'shield') player.fx.shieldEnd = state.raceTime + 6;
   if (p.type === 'handling') player.fx.handlingEnd = state.raceTime + 6;
   showBanner(p.label, 1300);
@@ -2159,6 +2211,8 @@ function showResults() {
     tb.appendChild(tr);
   });
   el.results.classList.remove('hidden');
+  if (myIdx === 0) [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, 0.22, 0.13, 'triangle'), i * 110));
+  else [440, 554].forEach((f, i) => setTimeout(() => beep(f, 0.16, 0.1, 'triangle'), i * 110));
   careerAward(rows); // offline career races award season points here
   const showRematch = state.online && state.session && state.session.raceId && state.mode !== 'timetrial';
   el.rematchBtn.classList.toggle('hidden', !showRematch);
@@ -3325,6 +3379,9 @@ function wireMenu() {
     showBanner(CAM_NAMES[camMode], 900);
   });
   el.zoomRange.addEventListener('input', ev => setCamZoom(parseInt(ev.target.value, 10) / 100, true));
+  for (const [elId, key] of [[el.volEngineRange, 'volEngine'], [el.volMusicRange, 'volMusic'], [el.volSfxRange, 'volSfx']]) {
+    elId.addEventListener('input', ev => { settings[key] = parseInt(ev.target.value, 10) / 100; saveSettings(); });
+  }
   $('rotateFsBtn').addEventListener('click', () => {
     const root = document.documentElement;
     if (root.requestFullscreen) root.requestFullscreen().then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
@@ -3494,7 +3551,7 @@ try {
       checkpoint: player.lastCpCount, lastCheckpointS: player.lastCheckpointS, raceTime: state.raceTime,
       penalty: penaltySeconds,
       fx: { boost: Math.max(0, player.fx.boostEnd - state.raceTime), shield: Math.max(0, player.fx.shieldEnd - state.raceTime), grip: Math.max(0, player.fx.handlingEnd - state.raceTime) },
-      state: state.raceState, trackLen, camMode, camZoom, touchSteer, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
+      state: state.raceState, trackLen, camMode, camZoom, touchSteer, engineOn: !!engineOsc, musicOn: !!musicTimer, photo: !!state._photo, careerRound: state._careerRound ?? null, careerPts: loadCareer().points.You || 0, weather: state.weather, editorPoints: editorPoints.length, driftScore: player.driftScore || 0, padConnected: pad.connected, padLeft: pad.left, padGas: pad.gas, sparksActive: sparks ? sparks.life.reduce((n, l) => n + (l > 0 ? 1 : 0), 0) : 0, oppArrows: oppArrowCount, chatCount,
       online: state.online, reconnecting, lag: LAG_MS, track: state.trackId, mode: state.mode, spectator: !!state._spectator, specTarget: state._specTargetId || null, elimCount: racers.filter(r => r.eliminated).length, raceId: state.session ? state.session.raceId : null, ghostActive: !!(ghost && ghost.grp.visible), ghostSamples: ghost ? ghost.samples.length : 0, remoteHist: [...remoteCars.values()].reduce((n, e) => n + (e.hist ? e.hist.length : 0), 0), ttBest: parseFloat(localStorage.getItem('frf_best_' + state.trackId + '_' + getLaps()) || '0') || null, ttBestLap: parseFloat(localStorage.getItem('frf_bestlap_' + state.trackId + '_' + getLaps()) || '0') || null, lastSplit, remotes: remoteCars.size, serverDelta: +lastServerDelta.toFixed(2),
       snapPlace: lastSnapshot ? (lastSnapshot.racers.find(r => r.id === serverId) || {}).place : undefined,
       idx: player.lastIdx,
