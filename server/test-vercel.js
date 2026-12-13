@@ -42,6 +42,8 @@ async function main() {
   assert(clubGot.code === 200 && clubGot.body.club.members.length === 1, 'club fetched by id');
   const clubBoard = await call(h.handleClubLeaderboard, { method: 'GET', headers: auth(tok), query: { clubId: club.body.club.id, trackId: 'coast' } });
   assert(clubBoard.code === 200 && Array.isArray(clubBoard.body.entries), 'club leaderboard responds');
+  const fastCity = await call(h.handlePostResults, { method: 'POST', headers: auth(tok), query: { raceId: 'race_city_fast' }, body: { playerId: pid, placements: [{ playerId: pid, position: 1, timeMs: 1000 }], playerPosition: 1, durationMs: 1000, mode: 'circuit', laps: 3, trackId: 'city' } });
+  assert(fastCity.code === 400, 'implausibly fast city result rejected (400, TRACK_LEN includes city)');
 
   const prof = await call(h.handleGetProfile, { method: 'GET', headers: auth(tok), query: { playerId: pid } });
   assert(prof.code === 200, 'profile with token 200');
