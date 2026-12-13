@@ -6,7 +6,7 @@
  * injecting dynamic params into req.query exactly as the dynamic-segment
  * route files did.
  */
-const h = require('./_lib/handler');
+const h = require('../_lib/handler');
 
 function route(req) {
   const pathname = String(req.url || '').split('?')[0].replace(/\/+$/, '') || '/';
