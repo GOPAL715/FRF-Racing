@@ -1,11 +1,13 @@
 name: Browser smoke
 
-# Full Edge headless client smoke (test/browser-smoke.mjs). Manual-only:
-# it takes several minutes under SwiftShader and is sensitive to cold
+# Full Edge headless client smoke (test/browser-smoke.mjs): manual + weekly.
+# It takes several minutes under SwiftShader and is sensitive to cold
 # profiles, so it is not part of the per-push CI gate. The Edge profile
 # is cached between runs (warm profiles are far more stable).
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC
 
 permissions:
   contents: read
