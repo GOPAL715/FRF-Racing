@@ -147,7 +147,7 @@ body.photo-mode #touchControls, body.photo-mode #arrowLayer, body.photo-mode #co
 @media (orientation: portrait) and (max-width: 1024px) {
   /* Bottom-anchored so it never covers the logo (menu) or HUD cards (race);
      hidden with the HUD (menu/results) and in photo mode. */
-  #rotateOverlay { display:flex; top:auto; bottom:calc(118px + env(safe-area-inset-bottom, 0px)); background:linear-gradient(0deg, rgba(5,8,20,.85), rgba(5,8,20,0)); padding:14px 12px calc(6px + env(safe-area-inset-bottom, 0px)); }
+  #rotateOverlay { display:flex; top:auto; bottom:calc(176px + env(safe-area-inset-bottom, 0px)); background:linear-gradient(0deg, rgba(5,8,20,.85), rgba(5,8,20,0)); padding:14px 12px calc(6px + env(safe-area-inset-bottom, 0px)); }
   #rotateOverlay.hidden { display:none !important; }
   body.photo-mode #rotateOverlay { display:none !important; }
   /* Portrait phones: compact HUD so nothing covers the road or the minimap. */

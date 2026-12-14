@@ -2633,19 +2633,36 @@ async function findRaceOnline() {
     // validates (profile/history accumulate across sessions); sync any
     // menu name/color edits to the server record. Otherwise sign in fresh.
     let reused = false;
-    if (playerId && localStorage.getItem('frf_token')) {
-      try {
-        const prof = await apiFetch('/api/v1/players/' + playerId + '/profile');
-        if (prof && prof.playerId === playerId) {
-          reused = true;
-          const myColor = '#' + state.playerColor.toString(16).padStart(6, '0');
-          if (prof.displayName !== state.playerName || String(prof.color || '').toLowerCase() !== myColor) {
-            try { await apiFetch('/api/v1/players/' + playerId + '/profile', { method: 'PATCH', body: JSON.stringify({ displayName: state.playerName, color: myColor }) }); } catch (e2) { /* cosmetic only */ }
+    const hadStoredIdentity = !!(playerId && localStorage.getItem('frf_token'));
+    let identityDead = false; // server positively rejected the stored identity (401/404/mismatch)
+    if (hadStoredIdentity) {
+      // Transient failures (timeout/5xx/network blip) must NOT downgrade a
+      // signed-in account to a fresh guest: retry first, and only replace
+      // the stored identity when the server definitively rejects it.
+      for (let attempt = 0; attempt < 3 && !reused && !identityDead; attempt++) {
+        try {
+          const prof = await apiFetch('/api/v1/players/' + playerId + '/profile');
+          if (prof && prof.playerId === playerId) {
+            reused = true;
+            const myColor = '#' + state.playerColor.toString(16).padStart(6, '0');
+            if (prof.displayName !== state.playerName || String(prof.color || '').toLowerCase() !== myColor) {
+              try { await apiFetch('/api/v1/players/' + playerId + '/profile', { method: 'PATCH', body: JSON.stringify({ displayName: state.playerName, color: myColor }) }); } catch (e2) { /* cosmetic only */ }
+            }
+          } else {
+            identityDead = true;
           }
+        } catch (e) {
+          const msg = String((e && e.message) || '');
+          if (msg === 'HTTP 401' || msg === 'HTTP 404') identityDead = true;
+          else if (attempt < 2) await new Promise(r => setTimeout(r, 700 * (attempt + 1)));
         }
-      } catch (e) { reused = false; }
+      }
     }
-    if (!reused) {
+    // Replace the stored identity only when there is none or the server
+    // definitively rejected it. On transient failure keep playerId/token/
+    // account flag untouched and proceed — ticket creation below surfaces
+    // any real auth problem through the offline-lobby catch.
+    if (!reused && (!hadStoredIdentity || identityDead)) {
       try {
         const auth = await apiFetch('/api/v1/auth/guest', {
           method: 'POST',
