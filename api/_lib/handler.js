@@ -29,6 +29,14 @@ const BOT_LANES = [-3.4, 3.2, -1.2, 4.2, 0.4, -4.4, 1.8];
 const RACE_SIZE = 8;
 const SOLO_BOTS = 5; // solo = player + 5 bots; multiplayer = connected humans only, never bots
 const TRACK_IDS = ['coast', 'canyon', 'forest', 'harbor', 'ice', 'city'];
+// Leaderboard period filter (mirrors server.js parseSince).
+function parseSince(v) {
+  if (!v) return null;
+  const shortcuts = { '24h': 86400000, '7d': 7 * 86400000, '30d': 30 * 86400000 };
+  if (shortcuts[v]) return Date.now() - shortcuts[v];
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+}
 // Rank tier from XP level (mirrors server.js rankForLevel; display-only).
 function rankForLevel(level) {
   const lv = parseInt(level, 10) || 1;
@@ -523,7 +531,7 @@ const handleLeaderboard = wrap(async (req, res) => {
   const modeParam = (req.query && req.query.mode) || null;
   if (modeParam && !MODES.includes(modeParam)) return sendJson(res, 400, { error: 'unknown mode — expected one of ' + MODES.join(', ') });
   const s = await store();
-  const entries = await s.getLeaderboard(trackId, limit, offset, modeParam);
+  const entries = await s.getLeaderboard(trackId, limit, offset, modeParam, parseSince(req.query && req.query.since));
   for (const e of entries) {
     const pl = await s.getPlayer(e.playerId).catch(() => null);
     e.rank = rankForLevel(pl ? pl.level : 1);
@@ -642,7 +650,7 @@ const handleClubLeaderboard = wrap(async (req, res) => {
   if (!club) return sendJson(res, 404, { error: 'club not found' });
   const trackId = (req.query && req.query.trackId) || 'coast';
   if (!TRACK_IDS.includes(trackId)) return sendJson(res, 400, { error: 'unknown trackId — expected one of ' + TRACK_IDS.join(', ') });
-  const all = await s.getLeaderboard(trackId, 1000, 0);
+  const all = await s.getLeaderboard(trackId, 1000, 0, null, parseSince(req.query && req.query.since));
   const memberSet = new Set(club.members);
   const entries = all.filter(e => memberSet.has(e.playerId)).slice(0, 50);
   for (const e of entries) {
