@@ -15,7 +15,7 @@
 const crypto = require('crypto');
 const { store, levelForXp, xpForRace, evaluateAchievements } = require('./store'); // keep helpers in sync with server/store.js
 const { signToken, verifyToken, hashPassword, verifyPassword } = require('./auth'); // keep in sync with server/auth.js
-const issueToken = pid => AUTH_SECRET ? signToken(pid, AUTH_SECRET, TOKEN_TTL_SEC, AUTH_KID) : hex(18);
+const issueToken = (pid, isAccount) => AUTH_SECRET ? signToken(pid, AUTH_SECRET, TOKEN_TTL_SEC, AUTH_KID, isAccount ? { acc: 1 } : undefined) : hex(18);
 const AUTH_SECRET = process.env.AUTH_SECRET || '';
 const AUTH_KID = process.env.AUTH_KID || 'v1';
 const AUTH_SECRET_PREVIOUS = process.env.AUTH_SECRET_PREVIOUS || '';
@@ -96,6 +96,14 @@ async function requirePlayer(req, res, expectedPlayerId) {
     sendJson(res, 403, { error: 'forbidden — token does not belong to this player' });
     return null;
   }
+  return me;
+}
+
+/** Multiplayer gate: registered accounts only (mirrors server.js). */
+async function requireAccount(req, res, expectedPlayerId) {
+  const me = await requirePlayer(req, res, expectedPlayerId);
+  if (!me) return null;
+  if (!me.email) { sendJson(res, 403, { error: 'account required for multiplayer — register with an email first' }); return null; }
   return me;
 }
 
@@ -289,7 +297,7 @@ const handleRegister = wrap(async (req, res) => {
   const s = await store();
   if (await s.getPlayerByEmail(email)) return sendJson(res, 409, { error: 'account already exists — sign in instead' });
   const playerId = 'p_' + hex(6);
-  const token = issueToken(playerId);
+  const token = issueToken(playerId, true);
   const profile = {
     playerId, email,
     displayName: (body.displayName || email.split('@')[0] || 'Racer').toString().slice(0, 20),
@@ -310,7 +318,7 @@ const handleLogin = wrap(async (req, res) => {
   const player = email ? await s.getPlayerByEmail(email) : null;
   if (!player || !player.passHash || !verifyPassword(String(body.password || ''), player.passHash))
     return sendJson(res, 401, { error: 'invalid email or password' });
-  const token = issueToken(player.playerId);
+  const token = issueToken(player.playerId, true);
   await s.rotateToken(player.playerId, token);
   const profile = { playerId: player.playerId, email: player.email, displayName: player.displayName, color: player.color, races: player.races || 0, wins: player.wins || 0, xp: player.xp || 0, level: player.level || 1, achievements: player.achievements || [], createdAt: player.createdAt };
   return sendJson(res, 200, { playerId: player.playerId, token, expiresInSec: TOKEN_TTL_SEC, profile });
@@ -327,7 +335,7 @@ const handleRefresh = wrap(async (req, res) => {
     const payload = verifyToken(raw, AUTH_SECRETS, 600);
     const player = payload ? await s.getPlayer(payload.sub) : null;
     if (!player) return sendJson(res, 401, { error: 'unauthorized — token invalid or expired beyond grace; sign in again' });
-    return sendJson(res, 200, { playerId: player.playerId, token: signToken(player.playerId, AUTH_SECRET, TOKEN_TTL_SEC, AUTH_KID), expiresInSec: TOKEN_TTL_SEC });
+    return sendJson(res, 200, { playerId: player.playerId, token: signToken(player.playerId, AUTH_SECRET, TOKEN_TTL_SEC, AUTH_KID, player.email ? { acc: 1 } : undefined), expiresInSec: TOKEN_TTL_SEC });
   }
   const player = await s.getPlayerByToken(raw);
   if (!player) return sendJson(res, 401, { error: 'unauthorized — sign in again' });
@@ -339,7 +347,7 @@ const handleRefresh = wrap(async (req, res) => {
 const handleCreateTicket = wrap(async (req, res) => {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' });
   const body = await readBody(req);
-  const me = await requirePlayer(req, res, body.playerId || null);
+  const me = await requireAccount(req, res, body.playerId || null);
   if (!me) return;
   const s = await store();
   const player = body.playerId ? await s.getPlayer(body.playerId) : null;
@@ -417,7 +425,7 @@ const handlePostResults = wrap(async (req, res) => {
     placements.every(x => Number.isFinite(x.timeMs) && x.timeMs > 0);
   if (!valid) return sendJson(res, 400, { error: 'placements must be a 1..n permutation (n<=64) with positive timeMs' });
   // Anti-cheat sanity (mirrors server/server.js): unverified claims can't beat physics.
-  const TRACK_LEN = { coast: 783, canyon: 870, forest: 919, harbor: 987, ice: 835, city: 953 };
+  const TRACK_LEN = { coast: 783, canyon: 825, forest: 746, harbor: 840, ice: 835, city: 953 };
   const minMs = Math.max(1, parseInt(body.laps, 10) || 3) * (TRACK_LEN[body.trackId] || 150) / 55 * 1000 * 0.6;
   if (placements.some(x => x.timeMs < minMs)) return sendJson(res, 400, { error: 'placement timeMs implausibly fast for this track/laps' });
   if (Number.isFinite(body.durationMs) && body.durationMs > 0 && body.durationMs < minMs) return sendJson(res, 400, { error: 'durationMs implausibly fast for this track/laps' });
@@ -719,6 +727,10 @@ const handlePartyQueue = wrap(async (req, res) => {
   const party = parties.get(req.query.partyId);
   if (!party) return sendJson(res, 404, { error: 'party not found' });
   if (party.leaderId !== me.playerId) return sendJson(res, 403, { error: 'forbidden — only the party leader can queue the party' });
+  for (const pid of party.members) {
+    const mp = await s.getPlayer(pid).catch(() => null);
+    if (!mp || !mp.email) return sendJson(res, 403, { error: 'all party members need an account (email) to race online' });
+  }
   const tickets = {};
   for (const pid of party.members) {
     const ticket = {

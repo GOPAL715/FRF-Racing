@@ -2598,6 +2598,7 @@ async function findRaceOnline() {
         playerId = auth.playerId;
         localStorage.setItem('frf_playerId', playerId);
         if (auth.token) localStorage.setItem('frf_token', auth.token);
+        localStorage.removeItem('frf_account'); // fresh guest identity is not an account
       } catch (e) { throw new Error('noserver'); }
     }
     refreshProfile().catch(() => {});
@@ -2664,6 +2665,7 @@ async function authWithPassword(mode) {
     const auth = await apiFetch('/api/v1/auth/' + mode, { method: 'POST', body: JSON.stringify(body) });
     localStorage.setItem('frf_playerId', auth.playerId);
     if (auth.token) localStorage.setItem('frf_token', auth.token);
+    localStorage.setItem('frf_account', '1');
     el.loginPass.value = '';
     if (auth.profile && auth.profile.displayName) {
       state.playerName = auth.profile.displayName;
@@ -2680,6 +2682,7 @@ async function authWithPassword(mode) {
         const auth = await apiFetch('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
         localStorage.setItem('frf_playerId', auth.playerId);
         if (auth.token) localStorage.setItem('frf_token', auth.token);
+        localStorage.setItem('frf_account', '1');
         el.loginPass.value = '';
         if (auth.profile && auth.profile.displayName) {
           state.playerName = auth.profile.displayName;
@@ -2703,6 +2706,7 @@ async function refreshProfile() {
   try {
     const prof = await apiFetch('/api/v1/players/' + playerId + '/profile');
     myProfile = prof;
+    if (prof.email) localStorage.setItem('frf_account', '1'); else localStorage.removeItem('frf_account');
     if (prof.decal) garage.decal = prof.decal;
     if (prof.accent) garage.accent = prof.accent;
     if (prof.car && CAR_BODIES.some(b => b.id === prof.car)) garage.car = prof.car;
@@ -3210,6 +3214,11 @@ async function joinSpectate(raceId) {
     showBanner('Sign in by starting any race first', 1800);
     return;
   }
+  if (!localStorage.getItem('frf_account')) {
+    showBanner('🔒 Spectating online races needs an account — register free below', 2800);
+    if (el.loginEmail) el.loginEmail.focus();
+    return;
+  }
   intentionalClose = false;
   state.session = { raceId, playerId, lobbyId: null, laps: null, trackId: null, wsUrl: null, tickRate: 30, slot: 0 };
   state._spectator = true; // sendJoin includes spectate:true; welcome confirms/denies
@@ -3707,6 +3716,19 @@ function wireMenu() {
       startRace();
       return;
     }
+    // Multiplayer gate: online racing needs a registered account (email).
+    // Guests get one prompt; a second click starts offline practice vs bots.
+    if (!localStorage.getItem('frf_account')) {
+      if (!state._guestPrompted) {
+        state._guestPrompted = true;
+        showBanner('🔒 Online racing needs a free account — register below, then FIND RACE', 3400);
+        if (el.loginEmail) el.loginEmail.focus();
+        return;
+      }
+      currentDefs = defaultDefs(); renderLobby(currentDefs);
+      startRace();
+      return;
+    }
     await findRaceOnline();
     await connectRaceWS(); // true once the race server starts the countdown; false = offline fallback
     startRace();
@@ -3904,7 +3926,7 @@ function wireMenu() {
       if (!playerId) { showBanner('Sign in first (race once)', 1600); return; }
       try {
         await apiFetch('/api/v1/players/' + playerId, { method: 'DELETE' });
-        for (const k of ['frf_playerId', 'frf_token', 'frf_garage', 'frf_career_v1', 'frf_cup_v1', 'frf_club_id', 'frf_party', 'frf_ws_url']) localStorage.removeItem(k);
+        for (const k of ['frf_playerId', 'frf_token', 'frf_account', 'frf_garage', 'frf_career_v1', 'frf_cup_v1', 'frf_club_id', 'frf_party', 'frf_ws_url']) localStorage.removeItem(k);
         showBanner('🗑 Account deleted', 1800);
         setTimeout(() => location.reload(), 900);
       } catch (e) { showBanner('⚠ Could not delete account', 1800); }

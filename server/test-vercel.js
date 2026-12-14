@@ -25,7 +25,11 @@ async function main() {
 
   const g = await call(h.handleGuest, { method: 'POST', headers: {}, body: { displayName: 'Vercel', color: '#ffffff' } });
   assert(g.code === 201 && g.body.token, 'guest issued');
-  const pid = g.body.playerId, tok = g.body.token;
+  const guestTicket = await call(h.handleCreateTicket, { method: 'POST', headers: auth(g.body.token), body: { playerId: g.body.playerId, mode: 'circuit' } });
+  assert(guestTicket.code === 403, 'guest token cannot create multiplayer tickets (403 account required)');
+  const acct = await call(h.handleRegister, { method: 'POST', headers: {}, body: { email: 'vercelacct' + Date.now() + '@example.com', password: 'password-123', displayName: 'Vercel', color: '#ffffff' } });
+  assert(acct.code === 201 && acct.body.token, 'account registered (multiplayer identity)');
+  const pid = acct.body.playerId, tok = acct.body.token;
   if (jwtMode) assert(tok.split('.').length === 3, 'JWT token issued (3-part signed token)');
 
   const fb = await call(h.handlePostFeedback, { method: 'POST', headers: auth(tok), body: { category: 'feature', message: 'More tracks please', rating: 5 } });

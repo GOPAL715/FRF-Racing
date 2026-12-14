@@ -134,7 +134,7 @@ function createServer(opts = {}) {
   const logRank = LOG_RANKS[String(opts.logLevel || process.env.LOG_LEVEL || 'info').toLowerCase()] ?? 2;
   const logEnabled = level => (LOG_RANKS[level] ?? 2) <= logRank;
   const authSecretsMap = authSecret ? { [authKid]: authSecret, ...(authSecretPrevious ? { [authKidPrevious]: authSecretPrevious } : {}) } : null;
-  const issueToken = pid => authSecret ? signToken(pid, authSecret, tokenTtlSec, authKid) : crypto.randomBytes(18).toString('hex');
+  const issueToken = (pid, isAccount) => authSecret ? signToken(pid, authSecret, tokenTtlSec, authKid, isAccount ? { acc: 1 } : undefined) : crypto.randomBytes(18).toString('hex');
   const rateHits = new Map();  // ip -> [ts]
   const guestHits = new Map(); // ip -> [ts] (stricter cap: guest creation is the spam vector)
   const loginHits = new Map(); // email -> [ts] (per-email credential-stuffing throttle)
@@ -147,12 +147,13 @@ function createServer(opts = {}) {
     hits.push(now); loginHits.set(key, hits);
     return hits.length > 8;
   }
+  const guestRateLimitPerMin = opts.guestRateLimitPerMin || 10;
   function guestRateLimited(req) {
     const ip = req.socket.remoteAddress || 'unknown';
     const now = Date.now();
     const hits = (guestHits.get(ip) || []).filter(t => now - t < 60000);
     hits.push(now); guestHits.set(ip, hits);
-    return hits.length > 10;
+    return hits.length > guestRateLimitPerMin;
   }
   const SOLO_FILL_MS = 6000;   // start with bots if no second human joins in time
 
@@ -278,6 +279,14 @@ function createServer(opts = {}) {
       sendJson(res, 403, { error: 'forbidden — token does not belong to this player' });
       return null;
     }
+    return me;
+  }
+  // Multiplayer gate: online racing (tickets, party queues, WS joins)
+  // requires a registered account (email), not a guest token.
+  async function requireAccount(req, res, expectedPlayerId) {
+    const me = await requirePlayer(req, res, expectedPlayerId);
+    if (!me) return null;
+    if (!me.email) { sendJson(res, 403, { error: 'account required for multiplayer — register with an email first' }); return null; }
     return me;
   }
 
@@ -445,7 +454,7 @@ function createServer(opts = {}) {
             return sendJson(res, 400, { error: 'valid email and password of at least 8 characters required' });
           if (await store.getPlayerByEmail(email)) return sendJson(res, 409, { error: 'account already exists — sign in instead' });
           const playerId = 'p_' + crypto.randomBytes(6).toString('hex');
-          const token = issueToken(playerId);
+          const token = issueToken(playerId, true);
           const profile = {
             playerId, email,
             displayName: (body.displayName || email.split('@')[0] || 'Racer').toString().slice(0, 20),
@@ -466,7 +475,7 @@ function createServer(opts = {}) {
           const player = email ? await store.getPlayerByEmail(email) : null;
           if (!player || !player.passHash || !verifyPassword(String(body.password || ''), player.passHash))
             return sendJson(res, 401, { error: 'invalid email or password' });
-          const token = issueToken(player.playerId);
+          const token = issueToken(player.playerId, true);
           await store.rotateToken(player.playerId, token);
           const profile = { playerId: player.playerId, email: player.email, displayName: player.displayName, color: player.color, races: player.races || 0, wins: player.wins || 0, xp: player.xp || 0, level: player.level || 1, achievements: player.achievements || [], createdAt: player.createdAt };
           return sendJson(res, 200, { playerId: player.playerId, token, expiresInSec: tokenTtlSec, profile });
@@ -484,7 +493,7 @@ function createServer(opts = {}) {
             const payload = verifyToken(raw, authSecretsMap, 600);
             const player = payload ? await store.getPlayer(payload.sub) : null;
             if (!player) return sendJson(res, 401, { error: 'unauthorized — token invalid or expired beyond grace; sign in again' });
-            return sendJson(res, 200, { playerId: player.playerId, token: signToken(player.playerId, authSecret, tokenTtlSec, authKid), expiresInSec: tokenTtlSec });
+            return sendJson(res, 200, { playerId: player.playerId, token: signToken(player.playerId, authSecret, tokenTtlSec, authKid, player.email ? { acc: 1 } : undefined), expiresInSec: tokenTtlSec });
           }
           const player = await store.getPlayerByToken(raw);
           if (!player) return sendJson(res, 401, { error: 'unauthorized — sign in again' });
@@ -558,6 +567,10 @@ function createServer(opts = {}) {
           const party = await backend.getParty(partyMatch[1]).catch(() => null);
           if (!party) return sendJson(res, 404, { error: 'party not found' });
           if (party.leaderId !== me.playerId) return sendJson(res, 403, { error: 'forbidden — only the party leader can queue the party' });
+          for (const pid of party.members) {
+            const mp = await store.getPlayer(pid).catch(() => null);
+            if (!mp || !mp.email) return sendJson(res, 403, { error: 'all party members need an account (email) to race online' });
+          }
           const fwdProto = String((req.headers && req.headers['x-forwarded-proto']) || '').split(',')[0].trim();
           const wsProto = (fwdProto || (req.socket.encrypted ? 'https' : 'http')) === 'https' ? 'wss' : 'ws';
           const reqRegion = body.region || 'auto';
@@ -581,7 +594,7 @@ function createServer(opts = {}) {
         // POST /api/v1/matchmaking/tickets {playerId, region, mode, ...} -> {ticketId}
         if (p === '/api/v1/matchmaking/tickets' && req.method === 'POST') {
           const body = await readBody(req);
-          const me = await requirePlayer(req, res, body.playerId || null);
+          const me = await requireAccount(req, res, body.playerId || null);
           if (!me) return;
           if (!body.playerId)
             return sendJson(res, 401, { error: 'unknown playerId — sign in via POST /api/v1/auth/guest first' });
@@ -1017,10 +1030,10 @@ function createServer(opts = {}) {
         // may have been issued on another instance/deployment sharing the
         // secret — e.g. Vercel-issued JWTs joining a tunnel-hosted race).
         const payload = verifyToken(token, authSecretsMap);
-        return !!payload && payload.sub === playerId;
+        return !!payload && payload.sub === playerId && payload.acc === 1;
       }
       const p = await store.getPlayer(playerId);
-      return !!p && p.token === token;
+      return !!p && p.token === token && !!p.email;
     },
   }); // ws://<host>/race — authoritative 30 Hz race sim
   return server;
