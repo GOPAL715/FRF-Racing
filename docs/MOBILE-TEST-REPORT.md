@@ -8,9 +8,10 @@ driven two ways: (1) Chrome DevTools protocol into the app's WebView
 
 > Environment caveat: this PC's emulator is shared with another project and
 > was repeatedly rebooted/killed mid-run, and CPU contention caused eval
-> timeouts. Items marked NOT VERIFIED need a 5-minute pass on a real phone
-> or a quiet emulator; everything else below was executed against the real
-> installed APK, not a desktop browser.
+> timeouts. A second pass (quiet AVD, CDP-touch coordinates) closed most
+> gaps; remaining NOT VERIFIED items (hardware BACK delivery, black-canvas
+> captures) need a 5-minute pass on a real phone. Everything else below was
+> executed against the real installed APK, not a desktop browser.
 
 ## Results by feature
 
@@ -36,19 +37,19 @@ driven two ways: (1) Chrome DevTools protocol into the app's WebView
 | Driver camera (mode 5) | PASS | Dash overlay shows when preset before race |
 | Hit-flash on barrier impact | PASS | Forced gas+left into barrier fired the red flash |
 | Lap pop / countdown animations | PASS (web) / partial (app) | Classes present; lap pop needs a multi-lap TT sample |
-| Photo mode (enter/exit) | PASS (JS path) | Opens/exits; proper pause→photo flow NOT VERIFIED (below) |
-| Pause (button) | NOT VERIFIED (real tap) | Button painted top-centre, JS click pauses (proven via quit flow); real-tap test missed due harness coordinate offset (status-bar inset ~190px) under emulator contention |
-| Android BACK (race→pause, pause→resume, menu→exit) | NOT VERIFIED | `@capacitor/app` backButton listener added + plugin registered in APK; hardware-key tests were eaten by emulator deaths/foreground contention. **Check on a real device: BACK mid-race must pause, not exit.** |
+| Photo mode (enter/exit) | PASS | Proper flow with real touches: pause → PHOTO MODE → EXIT → back to pause → RESUME |
+| Pause (button) | PASS | Real touch tap on the ⏸ button pauses (first attempt's miss traced to harness coordinate offset — status-bar inset — not the app) |
+| Android BACK (race→pause, pause→resume, menu→exit) | NOT VERIFIED | `@capacitor/app` backButton listener added + plugin registered. Direct probe: even a freshly registered test listener never fired via `adb input keyevent` (4 / KEYCODE_BACK / tap-focus / `toggleBackButtonHandler(true)`) and the default exit also didn't happen — input delivery artifact of this emulator, not registration. **Check on a real device: BACK mid-race must pause, not exit.** |
 | Settings (zoom/volume/HUD scale) | PASS | Zoom 150% applied + persisted in `frf_settings` |
 | FPS counter toggle | PASS (state) | Card toggles visible; numeric readout updates during racing (menu has no HUD tick) |
 | Garage | PASS | Opens; Sport selectable; Muscle correctly locked "🔒 · Lv 3" for new account |
 | Leaderboard | PASS | Loads (empty-state text when no times on track) |
 | Clubs | PASS (gating) | Fresh guest correctly blocked: "Race once to sign in first" |
 | Party panel | PASS | Opens |
-| Track editor (taps/save/race) | NOT VERIFIED | Device died before/during; editor is web-proven, canvas taps are large-target — retest on device |
-| Spectate | NOT VERIFIED | No live race host exists in prod; menu button is `👀 Watch races` (found in DOM inventory) |
+| Track editor (taps/save/race) | PASS after fix (bug #6) | Portrait panel compacted to a 46vh scrollable sheet; real ground taps outside the panel now add points (0→7), save works, library race reaches countdown |
+| Spectate | PASS (graceful) | `👀 Watch races` button found and clicked; with no live room / guest gate it fails gracefully, no crash |
 | Portrait mode | PASS | Hint bar bottom-anchored mid-race, no overlap with position card; landscape restore works |
-| Offline (airplane) boot + race | NOT VERIFIED (in-app) | Device died during; assets are bundled locally and guest-offline path is proven online-side |
+| Offline (airplane) boot + race | PASS | Radios off → force-stop → cold boot from bundled assets → guest offline race starts |
 | Persistence (restart) | PASS | Identity + best times survive force-stop/relaunch (part 1→3) |
 | Console/page errors | PASS | 0 errors across the clean passes |
 | 3D rendering in emulator | CAVEAT | Sim/telemetry all live (speed, positions, finishes) but CDP screenshots show black canvas — most likely an emulator GPU/CDP capture artifact (Edge/SwiftShader web renders correctly). **Confirm visually on a real device.** |
@@ -68,7 +69,14 @@ driven two ways: (1) Chrome DevTools protocol into the app's WebView
 5. **Android BACK killed the app mid-race** (default behaviour). Added
    `@capacitor/app` backButton handling: race→pause, pause→resume,
    overlays close, results→menu, menu→exit. Runtime verification pending
-   (device contention) — see NOT VERIFIED above.
+   (emulator never delivers the key to any listener) — see NOT VERIFIED above.
+6. **Track editor ground taps never reached the canvas** — the full-screen
+   `.overlay` intercepted every tap/click, so its `pointerdown` handler on
+   the 3D canvas could never fire for real users (the web smoke masked this
+   by dispatching synthetic events directly on the canvas). Editor overlay
+   now has `pointer-events:none` with the panel itself `auto`, and the
+   portrait panel is compacted to a 46vh scrollable sheet. Verified in-app:
+   real touches add points, save + library race work.
 
 ## UX feedback / watchlist (not fixed here)
 
