@@ -1,9 +1,12 @@
 node_modules/
 backups/
 www/
-android/
-ios/
 server/data.json
+# Mobile signing secrets - never commit (see docs/STORE-SUBMISSION.md)
+*.keystore
+*.jks
+keystore.properties
+android/keystore.properties
 .env
 .vercel/
 
