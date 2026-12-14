@@ -2706,12 +2706,14 @@ async function refreshProfile() {
     if (prof.decal) garage.decal = prof.decal;
     if (prof.accent) garage.accent = prof.accent;
     if (prof.car && CAR_BODIES.some(b => b.id === prof.car)) garage.car = prof.car;
-    box.textContent = '🏎 ' + prof.displayName + ' · Lv ' + (prof.level || 1) + ' · Races ' + (prof.races || 0) + ' · Wins ' + (prof.wins || 0);
+    box.textContent = '🏎 ' + prof.displayName + ' · ' + rankForLevel(prof.level || 1) + ' · Lv ' + (prof.level || 1) + ' · Races ' + (prof.races || 0) + ' · Wins ' + (prof.wins || 0);
     box.classList.remove('hidden');
   } catch (e) { box.classList.add('hidden'); }
 }
 
 let boardPage = 0, boardCount = 0;
+let boardSince = ''; // '', '7d', '30d' — persisted below
+try { boardSince = localStorage.getItem('frf_board_period') || ''; } catch (e) { boardSince = ''; }
 const BOARD_PAGE_SIZE = 5;
 async function showLeaderboard() {
   const box = el.boardBox;
@@ -2724,11 +2726,11 @@ async function loadBoardPage() {
   const box = el.boardBox;
   const trackName = (TRACK_DEFS.find(t => t.id === state.trackId) || {}).name || state.trackId;
   try {
-    const lb = await apiFetch('/api/v1/leaderboard?trackId=' + encodeURIComponent(state.trackId) + '&limit=' + BOARD_PAGE_SIZE + '&offset=' + (boardPage * BOARD_PAGE_SIZE));
+    const lb = await apiFetch('/api/v1/leaderboard?trackId=' + encodeURIComponent(state.trackId) + '&limit=' + BOARD_PAGE_SIZE + '&offset=' + (boardPage * BOARD_PAGE_SIZE) + (boardSince ? '&since=' + boardSince : ''));
     const myId = localStorage.getItem('frf_playerId');
     const entries = lb.entries || [];
     boardCount = entries.length;
-    box.innerHTML = '<b>🏆 ' + escapeHtml(trackName) + ' — best times</b><br>' + (entries.length
+    box.innerHTML = '<b>🏆 ' + escapeHtml(trackName) + ' — best times</b> <select id="boardPeriod" style="float:right"><option value=""' + (!boardSince ? ' selected' : '') + '>All time</option><option value="7d"' + (boardSince === '7d' ? ' selected' : '') + '>Last 7d</option><option value="30d"' + (boardSince === '30d' ? ' selected' : '') + '>Last 30d</option></select><br>' + (entries.length
       ? '<table>' + entries.map((e, i) => '<tr class="' + (e.playerId === myId ? 'lb-me' : '') + '"><td>' + (boardPage * BOARD_PAGE_SIZE + i + 1) + '.</td><td>' + escapeHtml(e.displayName) + (e.rank ? ' · ' + escapeHtml(e.rank) : '') + '</td><td>' + fmtTime(e.timeMs / 1000) + '</td></tr>').join('') + '</table>'
       : 'No timed races on this track yet — be the first!')
       + '<div style="margin-top:6px"><button id="boardPrev" class="link-btn">◀ Prev</button> Page ' + (boardPage + 1) + ' <button id="boardNext" class="link-btn">Next ▶</button></div>';
@@ -3833,6 +3835,14 @@ function wireMenu() {
   el.boardBox.addEventListener('click', ev => {
     if (ev.target.id === 'boardPrev' && boardPage > 0) { boardPage--; loadBoardPage().catch(() => {}); }
     if (ev.target.id === 'boardNext' && boardCount >= BOARD_PAGE_SIZE) { boardPage++; loadBoardPage().catch(() => {}); }
+  });
+  el.boardBox.addEventListener('change', ev => {
+    if (ev.target.id === 'boardPeriod') {
+      boardSince = ev.target.value;
+      try { localStorage.setItem('frf_board_period', boardSince); } catch (e) {}
+      boardPage = 0;
+      loadBoardPage().catch(() => {});
+    }
   });
   $('watchBtn').addEventListener('click', showWatchList);
   $('loginBtn').addEventListener('click', () => authWithPassword('login'));

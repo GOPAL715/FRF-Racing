@@ -92,6 +92,10 @@ async function main() {
     const lb = await call('GET', '/api/v1/leaderboard?trackId=coast');
     assert(lb.status === 200 && lb.json.entries.length >= 1 && lb.json.entries[0].playerId === pid && lb.json.entries[0].timeMs === 90000, 'leaderboard returns best coast time for the player');
     assert(typeof lb.json.entries[0].rank === 'string' && lb.json.entries[0].rank.includes('Bronze'), 'leaderboard entries carry XP rank tier');
+    const lbFuture = await call('GET', '/api/v1/leaderboard?trackId=coast&since=2999-01-01T00:00:00Z', undefined, tok);
+    assert(lbFuture.status === 200 && !lbFuture.json.entries.some(e => e.playerId === pid), 'leaderboard since=future excludes old results');
+    const lbWeek = await call('GET', '/api/v1/leaderboard?trackId=coast&since=7d', undefined, tok);
+    assert(lbWeek.status === 200 && lbWeek.json.entries.some(e => e.playerId === pid), 'leaderboard since=7d includes fresh results');
     const lbBad = await call('GET', '/api/v1/leaderboard?trackId=nope');
     assert(lbBad.status === 400, 'leaderboard rejects unknown trackId (400)');
     const g2nd = await call('POST', '/api/v1/auth/guest', { displayName: 'Second', color: '#2e7bff' });

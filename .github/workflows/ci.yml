@@ -38,6 +38,8 @@ jobs:
           cp game.js /tmp/game.mjs && node --check /tmp/game.mjs
       - name: Lint (no-undef gate)
         run: npm run lint
+      - name: Client/server track parity
+        run: node server/test-parity.js
       - name: API + race-server suite
         run: node server/test.js
       - name: Load smoke (tick rate under concurrent races)

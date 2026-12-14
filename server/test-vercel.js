@@ -48,6 +48,8 @@ async function main() {
   assert(lbPost.code === 201, 'valid result recorded for rank leaderboard');
   const lbRes = await call(h.handleLeaderboard, { method: 'GET', headers: auth(tok), query: { trackId: 'coast' } });
   assert(lbRes.code === 200 && lbRes.body.entries.length >= 1 && typeof lbRes.body.entries[0].rank === 'string', 'leaderboard entries carry rank tier');
+  const lbFuture = await call(h.handleLeaderboard, { method: 'GET', headers: auth(tok), query: { trackId: 'coast', since: '2999-01-01T00:00:00Z' } });
+  assert(lbFuture.code === 200 && lbFuture.body.entries.length === 0, 'leaderboard since=future is empty');
   const stuntAbsurd = await call(h.handlePostResults, { method: 'POST', headers: auth(tok), query: { raceId: 'race_stunt_absurd' }, body: { playerId: pid, placements: [{ playerId: pid, position: 1, timeMs: 90000 }], playerPosition: 1, durationMs: 90000, mode: 'stunt', laps: 3, trackId: 'coast', stuntScore: 10000000 } });
   assert(stuntAbsurd.code === 400, 'implausible stuntScore rejected (400)');
 

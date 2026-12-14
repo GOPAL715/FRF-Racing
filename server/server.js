@@ -57,6 +57,14 @@ const MODES = ['circuit', 'sprint', 'stunt', 'survival', 'elimination', 'timetri
 const PKG_VERSION = require('../package.json').version;
 const TICK_RATE = 30; // dedicated race server tick (tune 30-60 in Unity build)
 const clampInt = (v, dflt, lo, hi) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt; };
+// Leaderboard period filter: ?since=24h|7d|30d|ISO8601 → epoch ms cutoff (or null).
+function parseSince(v) {
+  if (!v) return null;
+  const shortcuts = { '24h': 86400000, '7d': 7 * 86400000, '30d': 30 * 86400000 };
+  if (shortcuts[v]) return Date.now() - shortcuts[v];
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+}
 // Rank tier from XP level (mirrors client rankForLevel; display-only).
 function rankForLevel(level) {
   const lv = parseInt(level, 10) || 1;
@@ -786,7 +794,7 @@ function createServer(opts = {}) {
           if (!club) return sendJson(res, 404, { error: 'club not found' });
           const trackId = url.searchParams.get('trackId') || 'coast';
           if (!TRACK_IDS.includes(trackId)) return sendJson(res, 400, { error: 'unknown trackId — expected one of ' + TRACK_IDS.join(', ') });
-          const all = await store.getLeaderboard(trackId, 1000, 0);
+          const all = await store.getLeaderboard(trackId, 1000, 0, null, parseSince(url.searchParams.get('since')));
           const memberSet = new Set(club.members);
           const entries = all.filter(e => memberSet.has(e.playerId)).slice(0, 50);
           for (const e of entries) {
@@ -851,7 +859,7 @@ function createServer(opts = {}) {
           const offset = clampInt(url.searchParams.get('offset'), 0, 0, 100000);
           const modeParam = url.searchParams.get('mode');
           if (modeParam && !MODES.includes(modeParam)) return sendJson(res, 400, { error: 'unknown mode — expected one of ' + MODES.join(', ') });
-          const entries = await store.getLeaderboard(trackId, limit, offset, modeParam || null);
+          const entries = await store.getLeaderboard(trackId, limit, offset, modeParam || null, parseSince(url.searchParams.get('since')));
           for (const e of entries) {
             const pl = await store.getPlayer(e.playerId).catch(() => null);
             e.rank = rankForLevel(pl ? pl.level : 1);
