@@ -25,7 +25,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox', 'deleteAccountBtn', 'driverDash', 'driverWheel', 'trackPreview', 'trackPreviewName', 'hudScaleSelect'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox', 'deleteAccountBtn', 'driverDash', 'driverWheel', 'trackPreview', 'trackPreviewName', 'hudScaleSelect', 'hitFlash'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -1434,7 +1434,7 @@ function startRace() {
   if (og) og.visible = state.mode === 'survival';
   for (const o of obstacles) { o.mesh.rotation.set(0, 0, 0); }
   updateStandings();
-  if (midRaceJoin) el.countdown.classList.add('hidden'); else el.countdown.classList.remove('hidden');
+  if (midRaceJoin) el.countdown.classList.add('hidden'); else { el.countdown.classList.remove('hidden'); el.countdown.classList.remove('go'); }
 }
 
 function pauseGame() {
@@ -1614,6 +1614,7 @@ function updatePlayer(dt) {
       if (state.raceTime > r.shieldBreakCd && state.raceState === 'racing') {
         r.shieldBreakCd = state.raceTime + 1.2;
         state.shake = Math.max(state.shake, shielded ? 0.35 : 1);
+        if (r.isPlayer) hitFlash(); // local impact feedback only
         if (shielded) { showBanner('🛡 SHIELD ABSORBED HIT!', 1100); beep(520, 0.12, 0.14); noiseBurst(500, 0.1, 0.3); burstSparks(r.mesh.position.x, r.mesh.position.y + 0.7, r.mesh.position.z, 0x59d9ff, 12, 5, 4); }
         else { showBanner('💥 BARRIER!', 800); beep(120, 0.15, 0.18, 'sawtooth'); noiseBurst(180, 0.22, 0.6); burstSparks(r.mesh.position.x, r.mesh.position.y + 0.7, r.mesh.position.z, 0xffa63f, 16, 6, 5); }
       }
@@ -1697,6 +1698,7 @@ function updatePlayer(dt) {
         const d2 = dx * dx + dz * dz, rr = o.radius + 1.15;
         if (d2 < rr * rr && state.raceTime > o.hitCooldown && r.y < 1.2) {
           o.hitCooldown = state.raceTime + 1.2;
+          if (r.isPlayer) hitFlash();
           const d = Math.sqrt(d2) || 0.01;
           o.mesh.rotation.z = 1.25;
           state.shake = Math.max(state.shake, shielded ? 0.4 : 1);
@@ -2144,6 +2146,16 @@ function updateOpponentArrows() {
 }
 
 let bannerTimer = null;
+/* Red edge flash on barrier/obstacle impacts (snap in, slow fade out). */
+let hitFlashTimer = null;
+function hitFlash() {
+  const f = el.hitFlash;
+  if (!f) return;
+  f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+  clearTimeout(hitFlashTimer);
+  hitFlashTimer = setTimeout(() => f.classList.remove('on'), 70);
+}
+
 function showBanner(txt, ms = 1200) {
   const b = el.banner;
   b.textContent = txt; b.classList.remove('hidden');
@@ -2166,7 +2178,11 @@ function updateHUD() {
   }
   const lap = clamp(Math.floor(player.totalProgress / trackLen) + 1, 1, getLaps());
   const lapTxt = lap + '/' + getLaps();
-  if (lapTxt !== hudCache.lap) { hudCache.lap = lapTxt; el.lapTxt.textContent = lapTxt; }
+  if (lapTxt !== hudCache.lap) {
+    const prevLap = parseInt(hudCache.lap, 10) || 1;
+    hudCache.lap = lapTxt; el.lapTxt.textContent = lapTxt;
+    if (lap > prevLap) { el.lapTxt.classList.remove('pop'); void el.lapTxt.offsetWidth; el.lapTxt.classList.add('pop'); }
+  }
   const timeTxt = (state.mode === 'drift' || state.mode === 'pursuit') ? fmtTime(Math.max(0, (state.mode === 'pursuit' ? PURSUIT_HEAT_S : DRIFT_HEAT_S) - state.raceTime)) : fmtTime(state.raceTime + penaltySeconds);
   if (timeTxt !== hudCache.time) { hudCache.time = timeTxt; el.timeTxt.textContent = timeTxt; }
   const cpTxt = (Math.max(0, player.lastCpCount) % 8) + '/8';
@@ -3993,13 +4009,13 @@ function animate() {
     const cd = el.countdown;
     if (n !== state.lastCountShown && n >= 1) {
       state.lastCountShown = n;
-      cd.textContent = n; cd.style.color = '#fff';
+      cd.textContent = n; cd.style.color = '#fff'; cd.classList.remove('go');
       cd.classList.remove('pop'); void cd.offsetWidth; cd.classList.add('pop'); // restart CSS pop
       beep(440, 0.14, 0.16);
     }
     if (state.countdownT <= 0.6 && state.lastCountShown !== 0) {
       state.lastCountShown = 0;
-      cd.textContent = 'GO!'; cd.style.color = '#7dff9a';
+      cd.textContent = 'GO!'; cd.style.color = '#7dff9a'; cd.classList.add('go');
       cd.classList.remove('pop'); void cd.offsetWidth; cd.classList.add('pop');
       beep(880, 0.3, 0.18);
       state.raceState = 'racing';
