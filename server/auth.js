@@ -17,10 +17,12 @@ const crypto = require('crypto');
 const b64url = buf => Buffer.from(buf).toString('base64url');
 const fromB64url = s => Buffer.from(s, 'base64url');
 
-function signToken(playerId, secret, ttlSec = 3600, kid) {
+function signToken(playerId, secret, ttlSec = 3600, kid, extra) {
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(JSON.stringify(kid ? { alg: 'HS256', typ: 'JWT', kid } : { alg: 'HS256', typ: 'JWT' }));
-  const payload = b64url(JSON.stringify({ sub: String(playerId), iat: now, exp: now + ttlSec }));
+  // `extra` may carry {acc: 1} for registered accounts (multiplayer gate —
+  // stateless WS validation can only see claims, not the store record).
+  const payload = b64url(JSON.stringify({ sub: String(playerId), iat: now, exp: now + ttlSec, ...(extra || {}) }));
   const sig = crypto.createHmac('sha256', secret).update(header + '.' + payload).digest();
   return header + '.' + payload + '.' + b64url(sig);
 }
