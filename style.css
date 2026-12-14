@@ -150,6 +150,9 @@ body.photo-mode #touchControls, body.photo-mode #arrowLayer, body.photo-mode #co
   #rotateOverlay { display:flex; top:auto; bottom:calc(176px + env(safe-area-inset-bottom, 0px)); background:linear-gradient(0deg, rgba(5,8,20,.85), rgba(5,8,20,0)); padding:14px 12px calc(6px + env(safe-area-inset-bottom, 0px)); }
   #rotateOverlay.hidden { display:none !important; }
   body.photo-mode #rotateOverlay { display:none !important; }
+  /* Track builder: compact scrollable sheet in portrait so the ground
+     stays visible/tappable above and below the panel. */
+  #editorPanel .overlay-panel.wide { max-height:46vh; overflow-y:auto; }
   /* Portrait phones: compact HUD so nothing covers the road or the minimap. */
   #posBig { font-size:24px; }
   #posCard { gap:8px; padding:7px 10px; }
@@ -187,6 +190,11 @@ body.photo-mode #touchControls, body.photo-mode #arrowLayer, body.photo-mode #co
 #careerBox .career-me { color:#ffd23f; font-weight:700; }
 #partyBox input { padding:6px 8px; font-size:14px; border-radius:8px; border:1px solid #41548c; background:rgba(10,16,38,.85); color:#fff; outline:none; text-transform:uppercase; }
 #editorPanel input[type=text] { padding:9px 11px; font-size:14px; border-radius:9px; border:1px solid #41548c; background:rgba(10,16,38,.85); color:#fff; outline:none; }
+/* Editor ground is tapped on the 3D canvas BEHIND this overlay: let taps
+   outside the panel fall through to the canvas (panel itself stays
+   interactive). Without this the full-screen overlay ate every tap. */
+#editorPanel { pointer-events:none; }
+#editorPanel .overlay-panel { pointer-events:auto; }
 .lib-row { display:flex; align-items:center; gap:8px; padding:5px 6px; border:1px solid #2b3a66; border-radius:8px; margin:5px 0; background:rgba(10,16,38,.6); font-size:13px; }
 .lib-row .lib-name { flex:1; color:#c4d2f7; }
 #watchBox { margin-top:10px; font-size:13px; color:#c4d2f7; line-height:1.6; background:rgba(10,16,38,.8); border:1px solid #2b3a66; border-radius:10px; padding:10px 13px; }
