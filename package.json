@@ -13,6 +13,9 @@
     "test:soak": "node server/test-soak.js",
     "test:browser": "node test/browser-smoke.mjs",
     "test:all": "node server/test.js && node server/test-vercel.js && node server/test-store.js && node server/test-scale.js && node server/test-load.js && node server/test-soak.js && node server/test-parity.js",
+    "mobile:android:debug": "powershell -ExecutionPolicy Bypass -File scripts/mobile-build.ps1 -Platform android -Variant debug",
+    "mobile:android:release": "powershell -ExecutionPolicy Bypass -File scripts/mobile-build.ps1 -Platform android -Variant release",
+    "mobile:sync": "npx cap sync",
     "electron": "npx --yes electron electron/main.cjs",
     "automation": "node automation/automation.mjs"
   },
@@ -20,10 +23,17 @@
   "keywords": [],
   "type": "commonjs",
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/splash-screen": "^9.0.2",
     "ioredis": "^6.1.1",
     "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0",
     "eslint": "^9.39.5",
     "globals": "^17.15.0"
   }
