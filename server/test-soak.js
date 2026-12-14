@@ -83,11 +83,11 @@ async function main() {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
   try {
-    const g = await (await fetch(base + '/api/v1/auth/guest', {
+    const g = await (await fetch(base + '/api/v1/auth/register', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ displayName: 'Soak', color: '#7dff9a' }),
+      body: JSON.stringify({ email: 'soak' + Date.now() + '@example.com', password: 'password-123', displayName: 'Soak', color: '#7dff9a' }),
     })).json();
-    assert(g.token && g.playerId, 'soak guest issued');
+    assert(g.token && g.playerId, 'soak account issued');
     const auth = { Authorization: 'Bearer ' + g.token };
     const paths = [
       '/api/v1/health', '/api/v1/metrics',

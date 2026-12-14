@@ -52,9 +52,9 @@ async function main() {
   const baseB = 'http://127.0.0.1:' + srvB.address().port;
 
   const guest = async (base, name) => {
-    const res = await fetch(base + '/api/v1/auth/guest', {
+    const res = await fetch(base + '/api/v1/auth/register', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ displayName: name, color: '#ff8c1a' }),
+      body: JSON.stringify({ email: 'scale_' + name + '_' + Date.now() + '_' + Math.floor(Math.random() * 1e6) + '@example.com', password: 'password-123', displayName: name, color: '#ff8c1a' }),
     });
     return res.json();
   };

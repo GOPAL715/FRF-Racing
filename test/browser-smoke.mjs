@@ -390,13 +390,15 @@ try {
 
   // Time Trial: local-only mode — quit, pick it, race offline solo
   // Spectator flow: quit to menu, open Watch list, spectate the live room.
-  // (Fresh guest identity first: rejoining with the racer's own identity
-  // would correctly reclaim the car instead of spectating.)
+  // (Fresh account identity first: rejoining with the racer's own identity
+  // would correctly reclaim the car instead of spectating — and spectating
+  // online requires an account, like racing.)
   await evalJs(`(async () => {
-    const r = await fetch(location.origin + '/api/v1/auth/guest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ displayName: 'Watcher', color: '#22d3ee' }) });
+    const r = await fetch(location.origin + '/api/v1/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'watcher' + Date.now() + '@example.com', password: 'password-123', displayName: 'Watcher', color: '#22d3ee' }) });
     const j = await r.json();
     localStorage.setItem('frf_playerId', j.playerId);
     localStorage.setItem('frf_token', j.token);
+    localStorage.setItem('frf_account', '1');
     return j.playerId;
   })()`);
   await evalJs("window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' })); 'esc-spec'");

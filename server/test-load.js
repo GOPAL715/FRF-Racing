@@ -29,9 +29,9 @@ async function main() {
     console.log(`FRF load smoke: ${ROOMS} concurrent solo races against ${base}`);
     const clients = [];
     for (let i = 0; i < ROOMS; i++) {
-      const res = await fetch(base + '/api/v1/auth/guest', {
+      const res = await fetch(base + '/api/v1/auth/register', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: 'Load' + i, color: '#ff8c1a' }),
+        body: JSON.stringify({ email: 'load' + i + '_' + Date.now() + '@example.com', password: 'password-123', displayName: 'Load' + i, color: '#ff8c1a' }),
       });
       const g = await res.json();
       const ws = new WebSocket(wsBase + '/race');

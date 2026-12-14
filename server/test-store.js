@@ -63,8 +63,8 @@ async function main() {
   try {
     console.log(`PostgreSQL/Redis test: A=${baseA} B=${baseB} (shared PG + Redis)`);
 
-    const guest = await call(baseA, 'POST', '/api/v1/auth/guest', { displayName: 'PgTester', color: '#2e7bff' });
-    assert(guest.status === 201 && guest.json.playerId, 'guest created via instance A (PostgreSQL insert)');
+    const guest = await call(baseA, 'POST', '/api/v1/auth/register', { email: 'pg' + Date.now() + '@example.com', password: 'password-123', displayName: 'PgTester', color: '#2e7bff' });
+    assert(guest.status === 201 && guest.json.playerId, 'account registered via instance A (PostgreSQL insert)');
     pid = guest.json.playerId;
     tok = guest.json.token;
 
@@ -195,8 +195,8 @@ async function main() {
       const srvD = createServer({ store: storeB, backend: backendB, region: 'us', authSecret: 'test-secret-store' });
       await new Promise(r => srvD.listen(0, '127.0.0.1', r));
       const baseD = 'http://127.0.0.1:' + srvD.address().port;
-      const gd = await call(baseD, 'POST', '/api/v1/auth/guest', { displayName: 'JwtStore', color: '#b44dff' });
-      assert(gd.status === 201 && gd.json.token.split('.').length === 3, 'JWT guest via D (PostgreSQL-backed instance)');
+      const gd = await call(baseD, 'POST', '/api/v1/auth/register', { email: 'jwt' + Date.now() + '@example.com', password: 'password-123', displayName: 'JwtStore', color: '#b44dff' });
+      assert(gd.status === 201 && gd.json.token.split('.').length === 3, 'JWT account via D (PostgreSQL-backed instance)');
       pidD = gd.json.playerId;
       const td = await call(baseD, 'POST', '/api/v1/matchmaking/tickets', { playerId: pidD, mode: 'sprint' }, gd.json.token);
       assert(td.status === 201, 'ticket accepted with JWT via D');
@@ -210,8 +210,8 @@ async function main() {
     // its client over Redis pub/sub — B's inputs drive its car on A, and A/B
     // both receive snapshots with both racers.
     {
-      const g2 = await call(baseA, 'POST', '/api/v1/auth/guest', { displayName: 'RelayRacer', color: '#22d3ee' });
-      assert(g2.status === 201 && g2.json.playerId, 'second guest for cross-instance race');
+      const g2 = await call(baseA, 'POST', '/api/v1/auth/register', { email: 'relay' + Date.now() + '@example.com', password: 'password-123', displayName: 'RelayRacer', color: '#22d3ee' });
+      assert(g2.status === 201 && g2.json.playerId, 'second account for cross-instance race');
       pid2 = g2.json.playerId;
       const tok2 = g2.json.token;
       const joinWS = (baseHttp, playerId, token, name, slot) => new Promise((resolve, reject) => {
@@ -251,7 +251,7 @@ async function main() {
     // Owner death: kill instance A mid-race; B's proxied client must detect
     // relay silence (watchdog ~6 s) and disconnect instead of hanging.
     {
-      const g3 = await call(baseA, 'POST', '/api/v1/auth/guest', { displayName: 'Doomed', color: '#ff5252' });
+      const g3 = await call(baseA, 'POST', '/api/v1/auth/register', { email: 'doom' + Date.now() + '@example.com', password: 'password-123', displayName: 'Doomed', color: '#ff5252' });
       pid3 = g3.json.playerId;
       const tok3 = g3.json.token;
       const join2 = (baseHttp, playerId, token, name) => new Promise((resolve, reject) => {

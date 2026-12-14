@@ -8,7 +8,7 @@ const { MemoryBackend } = require('./queue');
 const { RaceRoom, createTrack, WSConn } = require('./race-server');
 
 async function main() {
-  const server = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), apiRateLimitPerMin: 100000 }); // suite makes >120 req/min by design
+  const server = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), apiRateLimitPerMin: 100000, guestRateLimitPerMin: 100000 }); // suite makes >120 req/min and >10 identities/min by design
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
   const call = async (method, path, body, token) => {
@@ -19,6 +19,12 @@ async function main() {
     return { status: res.status, json: await res.json().catch(() => ({})) };
   };
   const assert = (cond, msg) => { if (!cond) throw new Error('ASSERT FAILED: ' + msg); console.log('  ok:', msg); };
+  // Multiplayer paths require a registered account — helper mirrors the guest
+  // call shape ({status, json:{playerId, token}}) for drop-in conversion.
+  let acctSeq = 0;
+  const mkAccount = (name, caller = call) => caller('POST', '/api/v1/auth/register', {
+    email: 'acct' + Date.now() + '_' + (++acctSeq) + '@example.com', password: 'password-123', displayName: name || 'Racer', color: '#22d3ee',
+  });
 
   try {
     console.log('FRF Race API test against', base);
@@ -31,8 +37,12 @@ async function main() {
 
     const guest = await call('POST', '/api/v1/auth/guest', { displayName: 'Tester', color: '#ff2e4d' });
     assert(guest.status === 201 && guest.json.playerId && guest.json.token, 'guest auth issues token');
-    const pid = guest.json.playerId;
-    const tok = guest.json.token;
+    const guestTicket = await call('POST', '/api/v1/matchmaking/tickets', { playerId: guest.json.playerId, region: 'auto', mode: 'circuit' }, guest.json.token);
+    assert(guestTicket.status === 403, 'guest token cannot create multiplayer tickets (403 account required)');
+    const acct = await mkAccount('Tester');
+    assert(acct.status === 201 && acct.json.playerId && acct.json.token, 'account register issues token (multiplayer identity)');
+    const pid = acct.json.playerId;
+    const tok = acct.json.token;
 
     const bad = await call('POST', '/api/v1/matchmaking/tickets', { playerId: 'nope' });
     assert(bad.status === 401, 'ticket rejected for unknown player');
@@ -98,7 +108,7 @@ async function main() {
     assert(lbWeek.status === 200 && lbWeek.json.entries.some(e => e.playerId === pid), 'leaderboard since=7d includes fresh results');
     const lbBad = await call('GET', '/api/v1/leaderboard?trackId=nope');
     assert(lbBad.status === 400, 'leaderboard rejects unknown trackId (400)');
-    const g2nd = await call('POST', '/api/v1/auth/guest', { displayName: 'Second', color: '#2e7bff' });
+    const g2nd = await mkAccount('Second');
     const lbPost2 = await call('POST', '/api/v1/races/' + matched.raceId + '_lb2/results', {
       playerId: g2nd.json.playerId, placements, playerPosition: 2, durationMs: 95000, mode: 'circuit', laps: 3, trackId: 'coast',
     }, g2nd.json.token);
@@ -109,7 +119,7 @@ async function main() {
     assert(lbPage1.json.entries.length === 1 && lbPage1.json.entries[0].playerId === g2nd.json.playerId && lbPage1.json.entries[0].timeMs === 95000, 'leaderboard page 2 (offset=1) returns second entry');
 
     // --- Mode filter: sprint results are separate from circuit results ---
-    const g3rd = await call('POST', '/api/v1/auth/guest', { displayName: 'Sprinter', color: '#b44dff' });
+    const g3rd = await mkAccount('Sprinter');
     const lbSprintPost = await call('POST', '/api/v1/races/' + matched.raceId + '_lbs/results', {
       playerId: g3rd.json.playerId, placements, playerPosition: 1, durationMs: 80000, mode: 'sprint', laps: 1, trackId: 'coast',
     }, g3rd.json.token);
@@ -158,7 +168,7 @@ async function main() {
     assert(new Set(achAll).size === achAll.length, 'achievements list has no duplicates');
 
     // --- Weather: validated on tickets, carried into the lobby ---
-    const gw = await call('POST', '/api/v1/auth/guest', { displayName: 'Weatherman', color: '#ffffff' });
+    const gw = await mkAccount('Weatherman');
     const wt = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gw.json.playerId, mode: 'circuit', trackId: 'forest', weather: 'rain' }, gw.json.token);
     assert(wt.status === 201, 'weather ticket created');
     const wtState = await call('GET', '/api/v1/matchmaking/tickets/' + wt.json.ticketId, undefined, gw.json.token);
@@ -179,7 +189,7 @@ async function main() {
 
     // --- Custom tracks online: validated points via ticket -> lobby ---
     {
-      const gc = await call('POST', '/api/v1/auth/guest', { displayName: 'Customizer', color: '#ffffff' });
+      const gc = await mkAccount('Customizer');
       const square = [[0, 80], [60, 30], [40, -50], [-30, -70], [-70, -10], [-40, 50]];
       const ct = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gc.json.playerId, mode: 'circuit', trackId: 'custom', trackPoints: square, trackName: 'Square GP' }, gc.json.token);
       assert(ct.status === 201, 'custom ticket created');
@@ -205,9 +215,9 @@ async function main() {
     assert(del.status === 200, 'ticket can be cancelled');
 
     // --- Grouping: three queued humans share one lobby/race, with ONLY themselves ---
-    const gB = await call('POST', '/api/v1/auth/guest', { displayName: 'Bee', color: '#2e7bff' });
-    const gC = await call('POST', '/api/v1/auth/guest', { displayName: 'Cee', color: '#2ee66b' });
-    const gD = await call('POST', '/api/v1/auth/guest', { displayName: 'Dee', color: '#b44dff' });
+    const gB = await mkAccount('Bee');
+    const gC = await mkAccount('Cee');
+    const gD = await mkAccount('Dee');
     const tB = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gB.json.playerId, mode: 'circuit', trackId: 'canyon' }, gB.json.token);
     const tC = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gC.json.playerId, mode: 'circuit', trackId: 'canyon' }, gC.json.token);
     const tD = await call('POST', '/api/v1/matchmaking/tickets', { playerId: gD.json.playerId, mode: 'circuit', trackId: 'canyon' }, gD.json.token);
@@ -326,7 +336,7 @@ async function main() {
         });
         return { status: res.status, json: await res.json().catch(() => ({})) };
       };
-      const jg = await jcall('POST', '/api/v1/auth/guest', { displayName: 'Jwt', color: '#ffd23f' });
+      const jg = await mkAccount('Jwt', jcall);
       assert(jg.status === 201 && typeof jg.json.token === 'string' && jg.json.token.split('.').length === 3, 'JWT guest token issued (signed 3-part token)');
       const jt = await jcall('POST', '/api/v1/matchmaking/tickets', { playerId: jg.json.playerId }, jg.json.token);
       assert(jt.status === 201, 'ticket accepted with valid JWT');
@@ -382,10 +392,10 @@ async function main() {
         });
         return { status: res.status, json: await res.json().catch(() => ({})) };
       };
-      const rg = await rcall('POST', '/api/v1/auth/guest', { displayName: 'Rot', color: '#ffffff' });
+      const rg = await rcall('POST', '/api/v1/auth/register', { email: 'rot' + Date.now() + '@example.com', password: 'password-123', displayName: 'Rot', color: '#ffffff' });
       const kidOf = t => JSON.parse(Buffer.from(t.split('.')[0], 'base64url').toString()).kid;
       assert(kidOf(rg.json.token) === 'v2', 'new tokens signed with current kid v2');
-      const oldTok = signToken(rg.json.playerId, 'test-secret-1', 3600, 'v1');
+      const oldTok = signToken(rg.json.playerId, 'test-secret-1', 3600, 'v1', { acc: 1 });
       const rtOld = await rcall('POST', '/api/v1/matchmaking/tickets', { playerId: rg.json.playerId }, oldTok);
       assert(rtOld.status === 201, 'previous-secret (v1) token still verifies during rotation');
       const rtNew = await rcall('POST', '/api/v1/matchmaking/tickets', { playerId: rg.json.playerId }, rg.json.token);
@@ -736,9 +746,9 @@ async function main() {
       const capSrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), maxRoomsPerInstance: 1, instanceId: 'cap1' });
       await new Promise(r => capSrv.listen(0, '127.0.0.1', r));
       const capBase = 'http://127.0.0.1:' + capSrv.address().port;
-      const cg = await (await fetch(capBase + '/api/v1/auth/guest', {
+      const cg = await (await fetch(capBase + '/api/v1/auth/register', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: 'Cap', color: '#ffffff' }),
+        body: JSON.stringify({ email: 'cap' + Date.now() + '@example.com', password: 'password-123', displayName: 'Cap', color: '#ffffff' }),
       })).json();
       const tryJoin = raceId => new Promise(resolve => {
         const ws = new WebSocket(capBase.replace('http', 'ws') + '/race');
@@ -764,9 +774,9 @@ async function main() {
       const rlSrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), joinLimitPerMinute: 3, instanceId: 'rl1' });
       await new Promise(r => rlSrv.listen(0, '127.0.0.1', r));
       const rlBase = 'http://127.0.0.1:' + rlSrv.address().port;
-      const rg = await (await fetch(rlBase + '/api/v1/auth/guest', {
+      const rg = await (await fetch(rlBase + '/api/v1/auth/register', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: 'RateLimit', color: '#ffffff' }),
+        body: JSON.stringify({ email: 'rl' + Date.now() + '@example.com', password: 'password-123', displayName: 'RateLimit', color: '#ffffff' }),
       })).json();
       const burst = await new Promise(resolve => {
         const ws = new WebSocket(rlBase.replace('http', 'ws') + '/race');
@@ -792,9 +802,9 @@ async function main() {
       const floodSrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), maxMessagesPerSecond: 50, instanceId: 'flood1' });
       await new Promise(r => floodSrv.listen(0, '127.0.0.1', r));
       const floodBase = 'http://127.0.0.1:' + floodSrv.address().port;
-      const fg = await (await fetch(floodBase + '/api/v1/auth/guest', {
+      const fg = await (await fetch(floodBase + '/api/v1/auth/register', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: 'Flood', color: '#ffffff' }),
+        body: JSON.stringify({ email: 'flood' + Date.now() + '@example.com', password: 'password-123', displayName: 'Flood', color: '#ffffff' }),
       })).json();
       const closed = await new Promise(resolve => {
         const ws = new WebSocket(floodBase.replace('http', 'ws') + '/race');
@@ -852,9 +862,9 @@ async function main() {
       const specSrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), instanceId: 'spec1' });
       await new Promise(r => specSrv.listen(0, '127.0.0.1', r));
       const specBase = 'http://127.0.0.1:' + specSrv.address().port;
-      const specGuest = async name => (await fetch(specBase + '/api/v1/auth/guest', {
+      const specGuest = async name => (await fetch(specBase + '/api/v1/auth/register', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: name, color: '#ffffff' }),
+        body: JSON.stringify({ email: 'spec' + Date.now() + '_' + Math.floor(Math.random() * 1e6) + '@example.com', password: 'password-123', displayName: name, color: '#ffffff' }),
       })).json();
       const joinRaw = (g, extra = {}) => new Promise(resolve => {
         const ws = new WebSocket(specBase.replace('http', 'ws') + '/race');
@@ -885,13 +895,19 @@ async function main() {
     }
 
     // --- Guest creation cap: burst of sign-ins from one IP gets 429 ---
+    // (isolated instance: the main suite server runs with a raised cap)
     {
+      const capTestSrv = createServer({ store: new JsonStore(null), backend: new MemoryBackend(), instanceId: 'captest1' });
+      await new Promise(r => capTestSrv.listen(0, '127.0.0.1', r));
+      const capTestBase = 'http://127.0.0.1:' + capTestSrv.address().port;
       let saw429 = false;
       for (let i = 0; i < 15 && !saw429; i++) {
-        const r = await call('POST', '/api/v1/auth/guest', { displayName: 'Spam' + i, color: '#ffffff' });
+        const r = await fetch(capTestBase + '/api/v1/auth/guest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ displayName: 'Spam' + i, color: '#ffffff' }) });
         if (r.status === 429) saw429 = true;
       }
       assert(saw429, 'guest creation capped per IP (429 after burst)');
+      capTestSrv.close();
+      await capTestSrv.closeStores();
     }
 
     // --- Elimination mode: lowest out every 20s, last-standing wins ---
@@ -937,9 +953,9 @@ async function main() {
         });
         return { status: res.status, json: await res.json().catch(() => ({})) };
       };
-      const pv1 = await pcall('POST', '/api/v1/auth/guest', { displayName: 'Priv1', color: '#111111' });
-      const pv2 = await pcall('POST', '/api/v1/auth/guest', { displayName: 'Priv2', color: '#222222' });
-      const pv3 = await pcall('POST', '/api/v1/auth/guest', { displayName: 'Priv3', color: '#333333' });
+      const pv1 = await mkAccount('Priv1', pcall);
+      const pv2 = await mkAccount('Priv2', pcall);
+      const pv3 = await mkAccount('Priv3', pcall);
       const pt1 = await pcall('POST', '/api/v1/matchmaking/tickets', { playerId: pv1.json.playerId, mode: 'circuit', code: 'test42' }, pv1.json.token);
       const pt2 = await pcall('POST', '/api/v1/matchmaking/tickets', { playerId: pv2.json.playerId, mode: 'circuit', code: 'TEST42' }, pv2.json.token);
       const pt3 = await pcall('POST', '/api/v1/matchmaking/tickets', { playerId: pv3.json.playerId, mode: 'circuit', code: 'OTHER1' }, pv3.json.token);
@@ -972,9 +988,9 @@ async function main() {
         });
         return { status: res.status, json: await res.json().catch(() => ({})) };
       };
-      const pg1 = await pcall2('POST', '/api/v1/auth/guest', { displayName: 'Party1', color: '#111111' });
-      const pg2 = await pcall2('POST', '/api/v1/auth/guest', { displayName: 'Party2', color: '#222222' });
-      const pg3 = await pcall2('POST', '/api/v1/auth/guest', { displayName: 'Party3', color: '#333333' });
+      const pg1 = await mkAccount('Party1', pcall2);
+      const pg2 = await mkAccount('Party2', pcall2);
+      const pg3 = await mkAccount('Party3', pcall2);
       const created = await pcall2('POST', '/api/v1/parties', { playerId: pg1.json.playerId }, pg1.json.token);
       assert(created.status === 201 && created.json.code && created.json.leaderId === pg1.json.playerId, 'party created with code + leader');
       const joined = await pcall2('POST', '/api/v1/parties/join', { playerId: pg2.json.playerId, code: created.json.code.toLowerCase() }, pg2.json.token);
