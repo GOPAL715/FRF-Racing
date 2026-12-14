@@ -25,7 +25,7 @@ const DOM_IDS = ['game-container', 'loadError', 'hud', 'menu', 'results', 'pause
   'wrongWay', 'minimap', 'modeTxt', 'boostFx', 'resultsTitle', 'resultsSummary', 'resultSaved', 'onlineStatus',
   'findRaceBtn', 'trackSelect', 'weatherSelect', 'lapsSelect', 'regionSelect', 'nameInput', 'swatches', 'lobbyList',
   'helpBtn', 'helpPanel', 'historyBtn', 'historyBox', 'resumeBtn', 'restartBtn', 'quitBtn', 'againBtn', 'rematchBtn', 'rematchStatus',
-  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox', 'deleteAccountBtn', 'driverDash', 'driverWheel', 'trackPreview', 'trackPreviewName', 'hudScaleSelect', 'hitFlash'];
+  'driveOnBtn', 'menuBtn', 'profileBox', 'boardBtn', 'boardBox', 'statsBtn', 'statsBox', 'garageBtn', 'garageBox', 'partyBtn', 'partyBox', 'careerBtn', 'careerBox', 'installBtn', 'watchBtn', 'watchBox', 'dailyLine', 'settingsBtn', 'settingsMenu', 'qualitySelect', 'camSelect', 'muteToggle', 'settingsClose', 'loginEmail', 'loginPass', 'loginBtn', 'registerBtn', 'roomCode', 'createRoomBtn', 'joinRoomBtn', 'keyBindList', 'keyBindReset', 'arrowLayer', 'editorBtn', 'editorPanel', 'editorCount', 'editorUndoBtn', 'editorClearBtn', 'editorNameInput', 'editorSaveBtn', 'editorShareBtn', 'shareCodeOutput', 'importCodeInput', 'editorImportBtn', 'editorLib', 'editorRaceBtn', 'editorExitBtn', 'customTrackOpt', 'zoomRange', 'zoomVal', 'rotateFsBtn', 'photoBar', 'photoSaveBtn', 'photoExitBtn', 'volEngineRange', 'volMusicRange', 'volSfxRange', 'fpsCard', 'fpsTxt', 'fpsToggle', 'feedbackBtn', 'feedbackBox', 'feedbackCategory', 'feedbackRating', 'feedbackMessage', 'feedbackSubmit', 'feedbackStatus', 'clubsBtn', 'clubsBox', 'clubNameInput', 'clubTagInput', 'clubCreateBtn', 'clubJoinTagInput', 'clubJoinBtn', 'clubBoardBtn', 'clubStatus', 'clubInfo', 'clubBoard', 'specTelemetry', 'specName', 'specStats', 'cupBtn', 'cupBox', 'deleteAccountBtn', 'driverDash', 'driverWheel', 'trackPreview', 'trackPreviewName', 'hudScaleSelect', 'hitFlash', 'hudPauseBtn'];
 function cacheDom() {
   for (const id of DOM_IDS) el[id] = $(id);
   el.resultsBody = document.querySelector('#resultsTable tbody');
@@ -63,6 +63,26 @@ function buzz(kind) {
 }
 function hideSplash() {
   try { const P = nativePlugins(); if (P && P.SplashScreen && P.SplashScreen.hide) P.SplashScreen.hide(); } catch (e) {}
+}
+/* Android hardware BACK: pause/resume/close instead of the default
+   activity exit (which would kill a live race). No-op on web. */
+function nativeBackButton() {
+  try {
+    const P = nativePlugins(); const App = P && P.App;
+    if (!App || !App.addListener) return;
+    App.addListener('backButton', () => {
+      const byId = id => document.getElementById(id);
+      if (state._photo) { exitPhoto(); return; }
+      const settings = byId('settingsMenu'), editor = byId('editorPanel');
+      if (settings && !settings.classList.contains('hidden')) { settings.classList.add('hidden'); return; }
+      if (editor && !editor.classList.contains('hidden')) { editor.classList.add('hidden'); return; }
+      if (!el.pauseMenu.classList.contains('hidden')) { resumeGame(); return; }
+      if (state.raceState === 'countdown') return; // ignore during countdown
+      if (state.raceState === 'racing') { pauseGame(); return; }
+      if (!el.results.classList.contains('hidden')) { (el.menuBtn || byId('menuBtn'))?.click(); return; }
+      if (App.exitApp) App.exitApp();
+    });
+  } catch (e) {}
 }
 const PIXEL_RATIOS = [Math.min(devicePixelRatio || 1, 1.5), 1.25, 1];
 function applyQuality() { if (renderer) renderer.setPixelRatio(PIXEL_RATIOS[quality.level]); }
@@ -2080,7 +2100,9 @@ function exitPhoto() {
   state._photo = false;
   document.body.classList.remove('photo-mode');
   el.photoBar.classList.add('hidden');
-  el.pauseMenu.classList.remove('hidden');
+  // Only return to the pause menu if photo mode was entered from pause;
+  // never resurrect it over a live race.
+  if (state.raceState === 'paused') el.pauseMenu.classList.remove('hidden');
 }
 function updatePhotoCamera(dt) {
   if (!player) return;
@@ -3980,6 +4002,10 @@ function wireMenu() {
     if (row) joinSpectate(row.dataset.race);
   });
   $('resumeBtn').addEventListener('click', resumeGame);
+  if (el.hudPauseBtn) el.hudPauseBtn.addEventListener('click', () => {
+    if (state.raceState === 'racing') pauseGame();
+    else if (state.raceState === 'paused') resumeGame();
+  });
   $('photoBtn').addEventListener('click', enterPhoto);
   el.photoSaveBtn.addEventListener('click', savePhotoPng);
   el.photoExitBtn.addEventListener('click', exitPhoto);
@@ -4016,6 +4042,16 @@ function animate() {
   const dt = Math.min(rawDt, 0.05);
   // Adaptive quality: degrade pixel ratio if sustained FPS is low (one-way)
   if (rawDt > 0) quality.fpsEma = quality.fpsEma * 0.95 + (1 / rawDt) * 0.05;
+  // HUD pause button: only during live racing (never over menu/results/photo).
+  const showPauseBtn = (state.raceState === 'racing' || state.raceState === 'countdown') && !state._photo;
+  if (showPauseBtn !== hudCache.pauseBtn) { hudCache.pauseBtn = showPauseBtn; if (el.hudPauseBtn) el.hudPauseBtn.classList.toggle('hidden', !showPauseBtn); }
+  // Portrait hint bar: only while racing (never over menu/results/photo).
+  const showHint = (state.raceState === 'racing' || state.raceState === 'countdown' || state.raceState === 'paused') && !state._photo;
+  if (showHint !== hudCache.hintShown) {
+    hudCache.hintShown = showHint;
+    const ro = el.rotateOverlay || document.getElementById('rotateOverlay');
+    if (ro) ro.classList.toggle('hidden', !showHint);
+  }
   if (!quality.manual && quality.fpsEma < 45 && quality.level < PIXEL_RATIOS.length - 1 && performance.now() - quality.lastAdjust > 2500) {
     quality.level++; quality.lastAdjust = performance.now(); applyQuality();
   }
@@ -4158,6 +4194,7 @@ try {
   });
   animate();
   hideSplash(); setTimeout(hideSplash, 700); // native splash: hide once booted (retry for plugin registration)
+  nativeBackButton(); // Android BACK = pause/resume/close (no-op on web)
 } catch (err) {
   console.error(err);
   const errEl = $('loadError');

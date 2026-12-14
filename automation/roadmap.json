@@ -703,6 +703,12 @@
       "title": "Mobile app (Capacitor Android + iOS, store-ready)",
       "status": "done",
       "notes": "Capacitor 9.2 app (app.frfrace.game) wrapping the web game: android/ + ios/ native projects committed (previously gitignored), @capacitor/haptics + splash-screen with guarded no-op hooks in game.js (nativePlugins/buzz/hideSplash), generated icons/splash for both stores, Play feature graphic + screenshots in store-assets/. Android verified on this PC: SDK platforms 34-37 installed, debug APK built (5.6 MB), aapt2 badging targetSdk 37/minSdk 26/INTERNET only, allowBackup=false; release signing via env/keystore.properties (gitignored secrets), bundleRelease AAB via scripts/mobile-build.ps1. iOS project generated (SPM symlink completes on macOS), PrivacyInfo.xcprivacy + ITSAppUsesNonExemptEncryption=false, arm64 capability. Store compliance pack: docs/STORE-SUBMISSION.md (Play Console + App Store Connect steps, reviewer notes), docs/PRIVACY-POLICY.md (placeholders pending legal-contacts), docs/STORE-LISTING.md (copy, data-safety + nutrition-label answers). Remaining from user: Play/App Store enrolment fees, Mac+Xcode for iOS archive, upload keystore creation, privacy policy URL/domain."
+    },
+    {
+      "id": "mobile-test",
+      "title": "Mobile app feature test (Android emulator, full pass)",
+      "status": "done",
+      "notes": "Executed against the real debug APK on Android 15 emulator via WebView CDP + adb input (see docs/MOBILE-TEST-REPORT.md). Proven: boot/splash/plugins, 6 tracks, 8 modes, selects, daily, guest gate banner+focus, UI registration vs prod, account+guest race starts, HUD/countdown/GO, real touch-gas drive (117 km/h), TT finish with best-key persistence, pursuit finish+save, driver cam, hit-flash, portrait hint placement, settings zoom persist, garage (Muscle Lv3 lock correct), leaderboard, clubs gating, party panel, persistence, zero console errors; iOS static validation all-pass. Bugs found+fixed: no HUD pause button (added, frame-synced), photo-exit pause-menu resurrection (guarded), portrait hint covering logo/results (frame-synced + bottom-anchored), unreadable checker title (gold/white), Android BACK exits mid-race (Capacitor App backButton listener added). Shared-emulator contention (another project's AVD cycling) blocked real-tap pause/photo/BACK, editor, offline-cold-boot and spectate in-app verification - listed in the report for a short real-device pass. Prod test account deleted (login 401 verified). Web browser smoke green after fixes."
     }
   ]
 }
