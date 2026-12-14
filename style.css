@@ -145,7 +145,11 @@ body.photo-mode #touchControls, body.photo-mode #arrowLayer, body.photo-mode #co
 }
 @media (max-width: 480px) { .rotate-inner p { display:none; } }
 @media (orientation: portrait) and (max-width: 1024px) {
-  #rotateOverlay { display:flex; }
+  /* Bottom-anchored so it never covers the logo (menu) or HUD cards (race);
+     hidden with the HUD (menu/results) and in photo mode. */
+  #rotateOverlay { display:flex; top:auto; bottom:calc(118px + env(safe-area-inset-bottom, 0px)); background:linear-gradient(0deg, rgba(5,8,20,.85), rgba(5,8,20,0)); padding:14px 12px calc(6px + env(safe-area-inset-bottom, 0px)); }
+  #rotateOverlay.hidden { display:none !important; }
+  body.photo-mode #rotateOverlay { display:none !important; }
   /* Portrait phones: compact HUD so nothing covers the road or the minimap. */
   #posBig { font-size:24px; }
   #posCard { gap:8px; padding:7px 10px; }
@@ -223,7 +227,7 @@ body.photo-mode #touchControls, body.photo-mode #arrowLayer, body.photo-mode #co
 @keyframes frf-fxPop { 0% { transform:scale(.6); opacity:0; } 60% { transform:scale(1.18); opacity:1; } 100% { transform:scale(1); opacity:1; } }
 @keyframes frf-goldPulse { 0%,100% { background-color:rgba(255,210,63,.08); } 50% { background-color:rgba(255,210,63,.28); } }
 @keyframes frf-checker { to { background-position:28px 0; } }
-#resultsTitle { background-image:repeating-conic-gradient(#fff 0% 25%, #16100a 0% 50%); background-size:28px 28px; -webkit-background-clip:text; background-clip:text; color:transparent; animation:frf-checker 1.1s linear infinite; }
+#resultsTitle { background-image:repeating-conic-gradient(#fff 0% 25%, #ffb020 0% 50%); background-size:28px 28px; -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 2px 0 rgba(0,0,0,.5)); animation:frf-checker 1.1s linear infinite; }
 @keyframes frf-rowIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
 @keyframes frf-shine { to { background-position:-120% center; } }
 .menu-panel { animation:frf-fadeUp .45s cubic-bezier(.2,.8,.25,1) both; }
@@ -270,6 +274,11 @@ body.photo-mode #touchControls, body.photo-mode #arrowLayer, body.photo-mode #co
 .fx { animation:frf-fxPop .3s cubic-bezier(.2,.8,.25,1) both; }
 #hitFlash { position:absolute; inset:0; pointer-events:none; z-index:5; opacity:0; box-shadow:inset 0 0 120px 42px rgba(255,40,40,.55); transition:opacity .35s ease-out; }
 #hitFlash.on { opacity:1; transition:opacity .05s ease-in; }
+/* On-screen pause (touch users have no P key): hidden with HUD and in photo mode. */
+#hudPauseBtn { position:absolute; top:calc(10px + env(safe-area-inset-top, 0px)); left:50%; transform:translateX(-50%); width:52px; height:52px; border-radius:50%; border:2px solid rgba(255,255,255,.55); background:rgba(20,30,60,.55); color:#fff; font-size:22px; line-height:1; z-index:6; cursor:pointer; transition:transform .12s ease, background-color .12s ease; }
+#hudPauseBtn:active { transform:translateX(-50%) scale(.9); background:rgba(255,140,26,.75); }
+#hudPauseBtn.hidden { display:none; }
+body.photo-mode #hudPauseBtn { display:none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
   .primary-btn::after { display:none; }
