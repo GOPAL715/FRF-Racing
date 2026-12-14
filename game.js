@@ -48,6 +48,22 @@ try {
     webgpuProbe = 'unsupported';
   }
 } catch (e) { webgpuProbe = 'error'; }
+/* Native shell hooks (Capacitor): present only inside the mobile app —
+   guarded no-ops on web/Electron so the zero-build web path is untouched. */
+function nativePlugins() { try { return (window.Capacitor && window.Capacitor.Plugins) || null; } catch (e) { return null; } }
+function buzz(kind) {
+  try {
+    const P = nativePlugins();
+    const H = P && P.Haptics;
+    if (!H) return;
+    if (kind === 'go') H.impact({ style: 'medium' });
+    else if (kind === 'finish') H.notification({ type: 'success' });
+    else H.impact({ style: 'light' });
+  } catch (e) {}
+}
+function hideSplash() {
+  try { const P = nativePlugins(); if (P && P.SplashScreen && P.SplashScreen.hide) P.SplashScreen.hide(); } catch (e) {}
+}
 const PIXEL_RATIOS = [Math.min(devicePixelRatio || 1, 1.5), 1.25, 1];
 function applyQuality() { if (renderer) renderer.setPixelRatio(PIXEL_RATIOS[quality.level]); }
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -2152,6 +2168,7 @@ function hitFlash() {
   const f = el.hitFlash;
   if (!f) return;
   f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+  buzz('hit');
   clearTimeout(hitFlashTimer);
   hitFlashTimer = setTimeout(() => f.classList.remove('on'), 70);
 }
@@ -2426,6 +2443,7 @@ function projectedResults() {
 function onPlayerFinish() {
   if (state.raceState === 'finished') return; // local prediction and server event can both fire
   state.raceState = 'finished';
+  buzz('finish');
   if (!state.online) {
     // Offline best tracking (Time Trial + offline races): on a new best,
     // save the time and the ghost recording for next time.
@@ -4011,13 +4029,13 @@ function animate() {
       state.lastCountShown = n;
       cd.textContent = n; cd.style.color = '#fff'; cd.classList.remove('go');
       cd.classList.remove('pop'); void cd.offsetWidth; cd.classList.add('pop'); // restart CSS pop
-      beep(440, 0.14, 0.16);
+      beep(440, 0.14, 0.16); buzz('tick');
     }
     if (state.countdownT <= 0.6 && state.lastCountShown !== 0) {
       state.lastCountShown = 0;
       cd.textContent = 'GO!'; cd.style.color = '#7dff9a'; cd.classList.add('go');
       cd.classList.remove('pop'); void cd.offsetWidth; cd.classList.add('pop');
-      beep(880, 0.3, 0.18);
+      beep(880, 0.3, 0.18); buzz('go');
       state.raceState = 'racing';
       state.raceTime = 0;
       setTimeout(() => cd.classList.add('hidden'), 650);
@@ -4139,6 +4157,7 @@ try {
     if (el.installBtn) el.installBtn.classList.remove('hidden');
   });
   animate();
+  hideSplash(); setTimeout(hideSplash, 700); // native splash: hide once booted (retry for plugin registration)
 } catch (err) {
   console.error(err);
   const errEl = $('loadError');

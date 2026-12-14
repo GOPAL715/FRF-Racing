@@ -7,6 +7,16 @@
     "androidScheme": "https",
     "iosScheme": "https"
   },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "launchAutoHide": true,
+      "backgroundColor": "#0b1020",
+      "showSpinner": false,
+      "androidSplashResourceName": "splash",
+      "iosSplashImage": "Splash"
+    }
+  },
   "android": {
     "allowMixedContent": false
   },
