@@ -1,9 +1,11 @@
-// Scene timing synced to the measured voiceover (30.19s, en-US-GuyNeural +30%).
-// Boundaries are proportional to per-scene word counts of the final script:
-// hook 7w, problem 8w, feature1 11w, feature2 9w, feature3 6w, cta 6w (47 total).
+// v2 extended cut: scene timing synced to the measured voiceover
+// (60.62s, en-IN-NeerjaNeural +18%). Boundaries are proportional to
+// per-scene word counts of the final script (99 words total):
+// hook 7, problem 8, tracks 9, modes 11, solo 10, onlineSocial 17,
+// career 10, world 12, fair 9, cta 6.
 export const FPS = 30;
-export const VOICEOVER_SEC = 30.19;
-export const TOTAL_FRAMES = 912; // 30.4s: VOICEOVER_SEC * FPS (906) + 6-frame tail pad
+export const VOICEOVER_SEC = 60.62;
+export const TOTAL_FRAMES = 1827; // 60.9s: VOICEOVER_SEC * FPS (1819) + 8-frame tail pad
 
 export interface SceneTiming {
   id: string;
@@ -13,14 +15,18 @@ export interface SceneTiming {
   subtitleB: string;
 }
 
-const totalSpeechFrames = Math.round(VOICEOVER_SEC * FPS); // 906
+const totalSpeechFrames = Math.round(VOICEOVER_SEC * FPS); // 1819
 
 const weights: Array<[string, number, string, string]> = [
   ['hook', 7, 'Same car. Same track.', 'Skill decides everything.'],
   ['problem', 8, 'Tired of racers that reward wallets,', 'not drivers?'],
-  ['feature1', 11, 'Six circuits. Eight modes.', 'Drift. Pursuit. Survival. Versus five ruthless bots.'],
-  ['feature2', 9, 'Register free. Race friends online.', 'Private rooms, parties, clubs.'],
-  ['feature3', 6, 'No ads. No pay-to-win.', 'Identical cars.'],
+  ['tracks', 9, 'Six circuits.', 'Coast · Canyon · Forest · Harbor · Ice · City.'],
+  ['modes', 11, 'Eight modes: Circuit, Sprint, Stunt,', 'Survival, Elimination, Drift, Pursuit, Time Trial.'],
+  ['solo', 10, 'Solo against five ruthless bots,', 'or chase your best time.'],
+  ['onlineSocial', 17, 'Register free — private room code, race friends.', 'Parties, clubs, leaderboards, daily challenges.'],
+  ['career', 10, 'XP ranks. Achievements. Second car.', 'Colours and decals in the garage.'],
+  ['world', 12, 'Build your own tracks.', 'Rain, dusk, night. Five cameras incl. driver view.'],
+  ['fair', 9, 'No ads. No pay-to-win.', 'Identical cars. Only skill wins.'],
   ['cta', 6, 'Play free at frf-race.vercel.app.', 'FRF Race.'],
 ];
 
