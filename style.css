@@ -52,7 +52,7 @@ kbd { background:#26314f; border:1px solid #46598a; border-bottom-width:2px; bor
 .tbtn.small { width:56px; height:56px; font-size:12px; }
 .tbtn.gas { background:rgba(30,110,40,.6); }
 .tbtn:active, .tbtn.held { background:rgba(255,140,26,.75); transform:scale(.9); }
-@media (pointer:coarse) { #touchControls { display:flex; } #controlsHint { display:none; } #speedCard { bottom:170px; } }
+@media (pointer:coarse) { #touchControls { display:flex; } #controlsHint { display:none; } #speedCard { bottom:170px; } #chatBtn { right:126px; bottom:170px; } }
 #game-container, #game-container canvas { touch-action:none; }
 body { overscroll-behavior:none; }
 /* Side steering buttons (left cluster) are larger than the pedal buttons. */
@@ -170,7 +170,7 @@ body.photo-mode #touchControls, body.photo-mode #arrowLayer, body.photo-mode #co
   #speedCard { bottom:150px; right:12px; min-width:104px; padding:8px 10px; }
   #speedTxt { font-size:38px; }
   #chatFeed { bottom:170px; max-width:210px; }
-  #chatBtn { bottom:150px; }
+  #chatBtn { right:126px; bottom:150px; }
   #touchControls { bottom:calc(10px + env(safe-area-inset-bottom)); }
   #controlsHint { display:none; }
 }
@@ -186,7 +186,7 @@ body.photo-mode #touchControls, body.photo-mode #arrowLayer, body.photo-mode #co
 .chat-line { background:rgba(10,16,38,.78); border:1px solid #2b3a66; border-radius:9px; padding:3px 9px; margin-top:4px; font-size:13px; color:#c4d2f7; transition:opacity 1.2s; }
 .chat-mine { color:#ffd23f; border-color:#8a6d1f; }
 .chat-old { opacity:0; }
-#chatBtn { position:fixed; right:12px; bottom:96px; z-index:7; width:44px; height:44px; border-radius:12px; border:1px solid #41548c; background:rgba(10,16,38,.85); font-size:20px; cursor:pointer; }
+#chatBtn { position:fixed; right:158px; bottom:70px; z-index:7; width:44px; height:44px; border-radius:12px; border:1px solid #41548c; background:rgba(10,16,38,.85); font-size:20px; cursor:pointer; }
 #chatBar { position:fixed; left:50%; transform:translateX(-50%); bottom:96px; z-index:7; display:flex; gap:6px; flex-wrap:wrap; justify-content:center; max-width:94vw; }
 .chat-chip { border:1px solid #41548c; background:rgba(10,16,38,.92); color:#c4d2f7; border-radius:999px; padding:6px 12px; font-size:13px; cursor:pointer; }
 .chat-chip:hover { color:#ffd23f; border-color:#ffd23f; }
