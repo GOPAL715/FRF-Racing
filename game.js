@@ -2703,11 +2703,19 @@ async function submitResult(rows, myTime) {
     mode: state.mode, laps: getLaps(), penaltySeconds, trackId: state.trackId,
     stuntScore: Math.round(state.mode === 'drift' ? (player ? player.driftScore || 0 : 0) : (player ? player.stuntScore : 0)),
   };
-  if (state.session && state.session.raceId) {
+  // Save to the profile whenever we have an identity — including offline
+  // races (the API accepts vetted unverified submissions under any raceId).
+  // Only a truly identity-less local race (fresh guest Time Trial) stays local-only.
+  const storedPid = localStorage.getItem('frf_playerId');
+  const hasIdentity = !!(storedPid && localStorage.getItem('frf_token'));
+  const sessionRaceId = state.session && state.session.raceId ? (state.session.resultRaceId || state.session.raceId) : null;
+  const raceIdForPost = sessionRaceId || (hasIdentity ? 'offline_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10) : null);
+  const submitPlayerId = (state.session && state.session.playerId) || storedPid;
+  if (raceIdForPost && submitPlayerId) {
     try {
-      await apiFetch('/api/v1/races/' + (state.session.resultRaceId || state.session.raceId) + '/results', {
+      await apiFetch('/api/v1/races/' + raceIdForPost + '/results', {
         method: 'POST',
-        body: JSON.stringify({ ...record, playerId: state.session.playerId }),
+        body: JSON.stringify({ ...record, playerId: submitPlayerId }),
       });
       note.textContent = '✔ Result saved to your profile.';
       saveLocalHistory(record);
@@ -2716,7 +2724,9 @@ async function submitResult(rows, myTime) {
     } catch (e) { /* fall through to local */ }
   }
   saveLocalHistory(record);
-  note.textContent = '✔ Result saved locally (API offline).';
+  note.textContent = hasIdentity
+    ? '✔ Result saved locally (server unreachable — not synced).'
+    : '✔ Result saved locally (sign in to save results to your profile).';
 }
 
 function saveLocalHistory(record) {
