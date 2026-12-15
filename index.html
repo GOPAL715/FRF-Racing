@@ -84,82 +84,84 @@
     <div class="menu-panel">
       <div class="logo">FRF <span>RACE</span></div>
       <p class="tagline">Same car. Your color. Solo vs 5 bots — or online with just your friends.</p>
-
-      <label class="fld">DRIVER NAME
-        <input id="nameInput" type="text" maxlength="14" value="You" autocomplete="off">
-      </label>
-
-      <div class="fld">CAR COLOR <span class="fld-note">(same model &amp; performance for everyone)</span>
-        <div id="swatches"></div>
-      </div>
-
-      <div class="fld">RACE MODE
-        <div id="modeCards">
-          <button class="mode-card selected" data-mode="circuit"><b>🏁 Circuit</b><small>Timed laps around the circuit</small></button>
-          <button class="mode-card" data-mode="sprint"><b>⚡ Sprint</b><small>One flat-out lap</small></button>
-          <button class="mode-card" data-mode="stunt"><b>🤸 Stunt Show</b><small>Jumps &amp; drifts earn score</small></button>
-          <button class="mode-card" data-mode="survival"><b>🚧 Survival</b><small>Dodge the obstacles</small></button>
-          <button class="mode-card" data-mode="elimination"><b>🎯 Elimination</b><small>Lowest racer out every 20s</small></button>
-          <button class="mode-card" data-mode="timetrial"><b>🏅 Time Trial</b><small>Solo vs your best time</small></button>
-          <button class="mode-card" data-mode="drift"><b>🔥 Drift King</b><small>90s heat — chains multiply your score</small></button>
-          <button class="mode-card" data-mode="pursuit"><b>🚓 Pursuit</b><small>Hunt or flee — tag every runner in 90s</small></button>
-        </div>
-        <div id="dailyLine" class="fld-note" style="margin-top:6px"></div>
-      </div>
-
-      <div class="fld">TRACK
-        <select id="trackSelect">
-          <option value="coast">🏖 Coast Circuit</option>
-          <option value="canyon">🏜 Canyon GP</option>
-          <option value="forest">🌲 Forest Ring</option>
-          <option value="harbor">⚓ Harbor GP</option>
-          <option value="ice">❄️ Glacier GP (slippery!)</option>
-          <option value="city">🌆 City GP</option>
-          <option value="custom" id="customTrackOpt" hidden>🛠 My track</option>
-        </select>
-        <canvas id="trackPreview" width="360" height="220" aria-label="Selected track layout preview"></canvas>
-        <div id="trackPreviewName" class="fld-note"></div>
-      </div>
-
-      <div class="fld">WEATHER
-        <select id="weatherSelect">
-          <option value="clear">☀️ Clear</option>
-          <option value="rain">🌧 Rain (wet grip!)</option>
-          <option value="dusk">🌇 Dusk</option>
-          <option value="night">🌙 Night (headlights)</option>
-        </select>
-      </div>
-
-      <div class="fld-row">
-        <label class="fld">LAPS
-          <select id="lapsSelect"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="5">5</option></select>
-        </label>
-        <label class="fld">REGION
-          <select id="regionSelect"><option value="auto">Auto (best)</option><option value="eu">Europe</option><option value="us">North America</option><option value="asia">Asia</option></select>
-        </label>
-      </div>
-
-      <div class="fld-row" style="margin-top:2px">
-        <label class="fld" style="flex:1">PRIVATE ROOM CODE (optional)
-          <input id="roomCode" type="text" maxlength="8" autocomplete="off" placeholder="e.g. AB12CD">
-        </label>
-      </div>
-      <div style="display:flex;gap:8px;margin-top:2px">
-        <button id="createRoomBtn" class="ghost-btn" style="flex:1;margin-top:0">CREATE CODE</button>
-        <button id="joinRoomBtn" class="ghost-btn" style="flex:1;margin-top:0">JOIN WITH CODE</button>
-      </div>
-
-      <button id="findRaceBtn" class="primary-btn">FIND RACE ▸</button>
-      <div id="onlineStatus">Ready — press FIND RACE to play online.</div>
       <div id="profileBox" class="hidden"></div>
-      <div class="fld-row" style="margin-top:8px">
-        <label class="fld" style="flex:1">EMAIL<input id="loginEmail" type="email" autocomplete="username"></label>
-        <label class="fld" style="flex:1">PASSWORD<input id="loginPass" type="password" autocomplete="current-password"></label>
-      </div>
-      <div style="display:flex;gap:8px;margin-top:2px">
-        <button id="loginBtn" class="ghost-btn" style="flex:1;margin-top:0">LOG IN</button>
-        <button id="registerBtn" class="ghost-btn" style="flex:1;margin-top:0">REGISTER</button>
-      </div>
+
+      <section class="menu-card">
+        <label class="fld">DRIVER NAME
+          <input id="nameInput" type="text" maxlength="14" value="You" autocomplete="off">
+        </label>
+        <div class="fld">CAR COLOR <span class="fld-note">(same model &amp; performance for everyone)</span>
+          <div id="swatches"></div>
+        </div>
+      </section>
+
+      <section class="menu-card">
+        <div class="fld">RACE MODE
+          <div id="modeCards">
+            <button class="mode-card selected" data-mode="circuit"><b>🏁 Circuit</b><small>Timed laps around the circuit</small></button>
+            <button class="mode-card" data-mode="sprint"><b>⚡ Sprint</b><small>One flat-out lap</small></button>
+            <button class="mode-card" data-mode="stunt"><b>🤸 Stunt Show</b><small>Jumps &amp; drifts earn score</small></button>
+            <button class="mode-card" data-mode="survival"><b>🚧 Survival</b><small>Dodge the obstacles</small></button>
+            <button class="mode-card" data-mode="elimination"><b>🎯 Elimination</b><small>Lowest racer out every 20s</small></button>
+            <button class="mode-card" data-mode="timetrial"><b>🏅 Time Trial</b><small>Solo vs your best time</small></button>
+            <button class="mode-card" data-mode="drift"><b>🔥 Drift King</b><small>90s heat — chains multiply your score</small></button>
+            <button class="mode-card" data-mode="pursuit"><b>🚓 Pursuit</b><small>Hunt or flee — tag every runner in 90s</small></button>
+          </div>
+          <div id="dailyLine" class="fld-note" style="margin-top:6px"></div>
+        </div>
+
+        <div class="fld">TRACK
+          <select id="trackSelect">
+            <option value="coast">🏖 Coast Circuit</option>
+            <option value="canyon">🏜 Canyon GP</option>
+            <option value="forest">🌲 Forest Ring</option>
+            <option value="harbor">⚓ Harbor GP</option>
+            <option value="ice">❄️ Glacier GP (slippery!)</option>
+            <option value="city">🌆 City GP</option>
+            <option value="custom" id="customTrackOpt" hidden>🛠 My track</option>
+          </select>
+          <canvas id="trackPreview" width="360" height="220" aria-label="Selected track layout preview"></canvas>
+          <div id="trackPreviewName" class="fld-note"></div>
+        </div>
+
+        <div class="fld-row">
+          <label class="fld">WEATHER
+            <select id="weatherSelect">
+              <option value="clear">☀️ Clear</option>
+              <option value="rain">🌧 Rain (wet grip!)</option>
+              <option value="dusk">🌇 Dusk</option>
+              <option value="night">🌙 Night (headlights)</option>
+            </select>
+          </label>
+          <label class="fld">LAPS
+            <select id="lapsSelect"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="5">5</option></select>
+          </label>
+          <label class="fld">REGION
+            <select id="regionSelect"><option value="auto">Auto (best)</option><option value="eu">Europe</option><option value="us">North America</option><option value="asia">Asia</option></select>
+          </label>
+        </div>
+
+        <div class="fld">PRIVATE ROOM CODE <span class="fld-note">(optional — race friends)</span>
+          <div class="room-row">
+            <input id="roomCode" type="text" maxlength="8" autocomplete="off" placeholder="e.g. AB12CD">
+            <button id="createRoomBtn" class="ghost-btn">CREATE CODE</button>
+            <button id="joinRoomBtn" class="ghost-btn">JOIN</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="menu-card">
+        <div class="fld-row">
+          <label class="fld" style="flex:1">EMAIL<input id="loginEmail" type="email" autocomplete="username"></label>
+          <label class="fld" style="flex:1">PASSWORD<input id="loginPass" type="password" autocomplete="current-password"></label>
+        </div>
+        <div class="auth-row">
+          <button id="loginBtn" class="ghost-btn">LOG IN</button>
+          <button id="registerBtn" class="ghost-btn">REGISTER</button>
+        </div>
+        <div class="fld-note auth-hint">Free account — required for online multiplayer. Offline play works without one.</div>
+      </section>
+
       <div id="boardBox" class="hidden"></div>
       <div id="statsBox" class="hidden"></div>
       <div id="garageBox" class="hidden"></div>
@@ -184,9 +186,11 @@
       <div id="cupBox" class="hidden"></div>
       <div id="watchBox" class="hidden"></div>
 
-      <div class="fld">LOBBY
-        <div id="lobbyList"></div>
-      </div>
+      <section class="menu-card">
+        <div class="fld">LOBBY
+          <div id="lobbyList"></div>
+        </div>
+      </section>
 
       <div class="menu-links">
         <button id="helpBtn" class="link-btn">How to play</button>
@@ -242,6 +246,11 @@
         </label>
         <button id="feedbackSubmit" class="primary-btn">SEND FEEDBACK</button>
         <div id="feedbackStatus" class="fld-note"></div>
+      </div>
+
+      <div class="menu-cta">
+        <button id="findRaceBtn" class="primary-btn">FIND RACE ▸</button>
+        <div id="onlineStatus">Ready — press FIND RACE to play online.</div>
       </div>
     </div>
   </div>
