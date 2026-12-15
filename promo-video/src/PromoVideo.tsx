@@ -15,6 +15,8 @@ import { SceneTiming, sceneById } from './timings';
 import gameplayImg from '../../store-assets/screenshots/gameplay-landscape.png';
 import menuLandscapeImg from '../../store-assets/screenshots/phone-menu-landscape.png';
 import menuPortraitImg from '../../store-assets/screenshots/phone-menu-portrait.png';
+import garageImg from '../../store-assets/screenshots/garage-portrait.png';
+import editorImg from '../../store-assets/screenshots/editor-portrait.png';
 import iconImg from '../../assets/icon.png';
 
 const ORANGE = '#ff8c1a';
@@ -23,17 +25,16 @@ const INK = '#0b1020';
 const FONT = "'Arial Black', Arial, sans-serif";
 const BODY_FONT = "Arial, Helvetica, sans-serif";
 
-/** Full-bleed screenshot with a slow Ken Burns push/pan inside the 1080x1920 frame. */
-const KenBurns: React.FC<{ src: string; from: number; duration: number; dim?: number; pan?: number }> = ({
+/** Full-bleed screenshot with a slow Ken Burns push/pan inside the 1080x1920 frame.
+ *  useCurrentFrame() is sequence-relative inside a <Sequence>. */
+const KenBurns: React.FC<{ src: string; duration: number; dim?: number; pan?: number }> = ({
   src,
-  from,
   duration,
   dim = 1,
   pan = 1,
 }) => {
   const frame = useCurrentFrame();
-  const local = frame; // sequence-relative (Remotion subtracts the Sequence offset)
-  const progress = interpolate(local, [0, duration], [0, 1], {
+  const progress = interpolate(frame, [0, duration], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: Easing.out(Easing.ease),
@@ -148,7 +149,7 @@ const FeatureCard: React.FC<{
       style={{
         transform: `translateY(${(1 - s) * 90}px)`,
         opacity: interpolate(s, [0, 1], [0, 1]),
-        backgroundColor: 'rgba(8,12,28,0.82)',
+        backgroundColor: 'rgba(8,12,28,0.85)',
         border: '1px solid rgba(255,255,255,0.18)',
         borderRadius: 28,
         padding: '42px 44px',
@@ -194,7 +195,7 @@ const HookScene: React.FC = () => {
   const barW = interpolate(frame, [14, 34], [0, 760], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.ease) });
   return (
     <SceneShell scene={scene}>
-      <KenBurns src={gameplayImg} from={scene.from} duration={scene.duration} dim={0.92} />
+      <KenBurns src={gameplayImg} duration={scene.duration} dim={0.92} />
       <AbsoluteFill style={{ justifyContent: 'flex-start', alignItems: 'center', paddingTop: 300 }}>
         <div
           style={{
@@ -243,7 +244,7 @@ const ProblemScene: React.FC = () => {
   const strikeW = interpolate(local, [30, 52], [0, 100], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.ease) });
   return (
     <SceneShell scene={scene}>
-      <KenBurns src={menuLandscapeImg} from={scene.from} duration={scene.duration} dim={0.42} pan={-1} />
+      <KenBurns src={menuLandscapeImg} duration={scene.duration} dim={0.42} pan={-1} />
       <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', padding: '0 70px' }}>
         <div style={{ transform: `scale(${0.7 + s1 * 0.3})`, opacity: interpolate(s1, [0, 1], [0, 1]), textAlign: 'center' }}>
           <div style={{ position: 'relative', display: 'inline-block' }}>
@@ -284,51 +285,65 @@ const ProblemScene: React.FC = () => {
   );
 };
 
-const Feature1Scene: React.FC = () => {
-  const scene = sceneById('feature1');
+const CardScene: React.FC<{
+  sceneId: string;
+  src: string;
+  dim?: number;
+  pan?: number;
+  emoji: string;
+  title: string;
+  chips: string[];
+  accentChip?: string;
+}> = ({ sceneId, src, dim = 0.85, pan = 1, emoji, title, chips, accentChip }) => {
+  const scene = sceneById(sceneId);
   return (
     <SceneShell scene={scene}>
-      <KenBurns src={gameplayImg} from={scene.from} duration={scene.duration} dim={0.85} pan={-1} />
+      <KenBurns src={src} duration={scene.duration} dim={dim} pan={pan} />
       <AbsoluteFill style={{ justifyContent: 'center' }}>
-        <FeatureCard
-          delay={10}
-          emoji="🏁"
-          title="SIX CIRCUITS. EIGHT MODES."
-          chips={['Drift', 'Pursuit', 'Survival', 'Time Trial', 'vs 5 ruthless bots']}
-          accentChip="vs 5 ruthless bots"
-        />
+        <FeatureCard delay={10} emoji={emoji} title={title} chips={chips} accentChip={accentChip} />
       </AbsoluteFill>
     </SceneShell>
   );
 };
 
-const Feature2Scene: React.FC = () => {
-  const scene = sceneById('feature2');
+const OnlineSocialScene: React.FC = () => {
+  const scene = sceneById('onlineSocial');
+  const frame = useCurrentFrame(); // sequence-relative
+  const swapAt = Math.floor(scene.duration * 0.52);
   return (
     <SceneShell scene={scene}>
-      <KenBurns src={menuPortraitImg} from={scene.from} duration={scene.duration} dim={0.8} />
+      <KenBurns src={menuPortraitImg} duration={scene.duration} dim={0.8} />
       <AbsoluteFill style={{ justifyContent: 'center' }}>
-        <FeatureCard
-          delay={10}
-          emoji="👥"
-          title="RACE FRIENDS ONLINE"
-          chips={['Private Rooms', 'Parties', 'Clubs', 'Live Leaderboards']}
-          accentChip="Private Rooms"
-        />
+        {frame < swapAt ? (
+          <FeatureCard
+            delay={10}
+            emoji="👥"
+            title="RACE FRIENDS ONLINE"
+            chips={['Free Account', 'Private Rooms', 'Party Codes']}
+            accentChip="Private Rooms"
+          />
+        ) : (
+          <FeatureCard
+            delay={swapAt}
+            emoji="🏆"
+            title="CLIMB TOGETHER"
+            chips={['Clubs', 'Live Leaderboards', 'Daily Challenge']}
+            accentChip="Live Leaderboards"
+          />
+        )}
       </AbsoluteFill>
     </SceneShell>
   );
 };
 
-const Feature3Scene: React.FC = () => {
-  const scene = sceneById('feature3');
+const FairScene: React.FC = () => {
+  const scene = sceneById('fair');
   const frame = useCurrentFrame(); // sequence-relative
   const { fps } = useVideoConfig();
-  const local = frame;
-  const s = spring({ frame: local - 6, fps, config: { damping: 15, stiffness: 100 } });
+  const s = spring({ frame: frame - 6, fps, config: { damping: 15, stiffness: 100 } });
   return (
     <SceneShell scene={scene}>
-      <KenBurns src={menuPortraitImg} from={scene.from} duration={scene.duration} dim={0.35} pan={-1} />
+      <KenBurns src={menuPortraitImg} duration={scene.duration} dim={0.35} pan={-1} />
       <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', padding: '0 64px' }}>
         <Img
           src={iconImg}
@@ -421,24 +436,23 @@ const CtaScene: React.FC = () => {
 };
 
 export const PromoVideo: React.FC = () => {
+  const seq = (id: string, node: React.ReactNode) => (
+    <Sequence key={id} from={sceneById(id).from} durationInFrames={sceneById(id).duration}>
+      {node}
+    </Sequence>
+  );
   return (
     <AbsoluteFill style={{ backgroundColor: INK }}>
       <Audio src={staticFile('voiceover.mp3')} />
-      <Sequence from={sceneById('hook').from} durationInFrames={sceneById('hook').duration}>
-        <HookScene />
-      </Sequence>
-      <Sequence from={sceneById('problem').from} durationInFrames={sceneById('problem').duration}>
-        <ProblemScene />
-      </Sequence>
-      <Sequence from={sceneById('feature1').from} durationInFrames={sceneById('feature1').duration}>
-        <Feature1Scene />
-      </Sequence>
-      <Sequence from={sceneById('feature2').from} durationInFrames={sceneById('feature2').duration}>
-        <Feature2Scene />
-      </Sequence>
-      <Sequence from={sceneById('feature3').from} durationInFrames={sceneById('feature3').duration}>
-        <Feature3Scene />
-      </Sequence>
+      {seq('hook', <HookScene />)}
+      {seq('problem', <ProblemScene />)}
+      {seq('tracks', <CardScene sceneId="tracks" src={gameplayImg} emoji="🏎️" title="SIX CIRCUITS" chips={['Coast Circuit', 'Canyon GP', 'Forest Ring', 'Harbor GP', 'Glacier GP', 'City GP']} accentChip="City GP" />)}
+      {seq('modes', <CardScene sceneId="modes" src={gameplayImg} dim={0.85} pan={-1} emoji="🎮" title="EIGHT MODES" chips={['Circuit', 'Sprint', 'Stunt Show', 'Survival', 'Elimination', 'Drift King', 'Pursuit', 'Time Trial']} accentChip="Time Trial" />)}
+      {seq('solo', <CardScene sceneId="solo" src={menuPortraitImg} dim={0.8} emoji="🤖" title="SOLO VS BOTS" chips={['5 Ruthless Bots', 'Time Trial Ghost', 'Beat Your Best']} accentChip="5 Ruthless Bots" />)}
+      {seq('onlineSocial', <OnlineSocialScene />)}
+      {seq('career', <CardScene sceneId="career" src={garageImg} dim={0.55} emoji="🔧" title="LEVEL UP YOUR GARAGE" chips={['XP Ranks', 'Achievements', '2nd Car Body', 'Colours + Decals']} accentChip="2nd Car Body" />)}
+      {seq('world', <CardScene sceneId="world" src={editorImg} dim={0.5} pan={-1} emoji="🌦️" title="CREATE. DRIVE. ANYWHERE." chips={['Track Builder', 'Rain · Dusk · Night', '5 Cameras', 'Driver View', 'Touch / Keyboard / Gamepad']} accentChip="Track Builder" />)}
+      {seq('fair', <FairScene />)}
       <Sequence from={sceneById('cta').from} durationInFrames={sceneById('cta').duration + 24}>
         <CtaScene />
       </Sequence>
