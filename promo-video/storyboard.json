@@ -1,0 +1,51 @@
+{
+  "product": "FRF Race",
+  "tagline": "Same car. Your color. Your skill decides everything.",
+  "format": { "width": 1080, "height": 1920, "fps": 30, "targetDurationSec": 30 },
+  "voice": { "engine": "edge-tts", "voice": "en-US-GuyNeural", "rate": "+30%", "measuredDurationSec": 30.19 },
+  "scenes": [
+    {
+      "id": "hook", "startSec": 0, "endSec": 4,
+      "voiceover": "Same car. Same track. Skill decides everything.",
+      "visual": "Gameplay screenshot full-bleed with slow Ken Burns push-in; giant FRF RACE title springs in (orange/white italic), checkered accent bar.",
+      "asset": "store-assets/screenshots/gameplay-landscape.png",
+      "subtitle": "Same car. Same track. Your skill decides everything."
+    },
+    {
+      "id": "problem", "startSec": 4, "endSec": 9,
+      "voiceover": "Tired of racers that reward wallets, not drivers?",
+      "visual": "Darkened menu screenshot; headline builds word-by-word: PAY-TO-WIN? / NOT HERE. with a strike-through swipe on PAY-TO-WIN.",
+      "asset": "store-assets/screenshots/phone-menu-landscape.png",
+      "subtitle": "Tired of racers that reward your wallet? FRF Race plays fair."
+    },
+    {
+      "id": "feature1", "startSec": 9, "endSec": 14,
+      "voiceover": "Six circuits. Eight modes. Drift. Pursuit. Survival. Versus five ruthless bots.",
+      "visual": "Gameplay screenshot slow pan; feature card slides up: 6 CIRCUITS / 8 MODES chips (Drift, Pursuit, Survival, Time Trial).",
+      "asset": "store-assets/screenshots/gameplay-landscape.png",
+      "subtitle": "Six circuits, eight modes — vs five ruthless bots."
+    },
+    {
+      "id": "feature2", "startSec": 14, "endSec": 19,
+      "voiceover": "Register free. Race friends online. Private rooms, parties, clubs.",
+      "visual": "Portrait menu screenshot Ken Burns; card: PLAY WITH FRIENDS — Private rooms, Parties, Clubs, Leaderboards.",
+      "asset": "store-assets/screenshots/phone-menu-portrait.png",
+      "subtitle": "Race real friends online — private rooms & parties."
+    },
+    {
+      "id": "feature3", "startSec": 19, "endSec": 24,
+      "voiceover": "No ads. No pay-to-win. Identical cars.",
+      "visual": "App icon over portrait menu, dimmed; three badges pop in sequence: NO ADS / NO PAY-TO-WIN / SAME CAR FOR ALL.",
+      "asset": "assets/icon.png",
+      "subtitle": "No ads. No pay-to-win. Identical cars — skill wins."
+    },
+    {
+      "id": "cta", "startSec": 24, "endSec": 30,
+      "voiceover": "Play free at frf-race.vercel.app. FRF Race.",
+      "visual": "End card: FRF RACE logo + icon, big orange PLAY FREE button pill with url frf-race.vercel.app, subtle checker animation.",
+      "asset": "assets/icon.png",
+      "subtitle": "Play free: frf-race.vercel.app"
+    }
+  ],
+  "notes": "Scene durations are re-synced to the measured voiceover.mp3 length (proportional to per-scene word counts) in src/timings.ts; storyboard times above are the nominal 30s plan."
+}
