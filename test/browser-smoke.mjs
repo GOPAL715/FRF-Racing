@@ -82,7 +82,8 @@ try {
       const isSeekResult400 = (entry.url || '').includes('/results') && entry.text.includes('400'); // anti-cheat sanity rejects seek-shortened test finishes — intended
       const isIdentitySwap401 = (entry.url || '').includes('/profile') && entry.text.includes('401'); // spectate segment swaps identity mid-flight; refreshProfile handles it gracefully
       const isRegister409 = (entry.url || '').includes('/auth/register') && entry.text.includes('409'); // auth retry after slow first attempt; client falls back to sign-in
-      if (!isBadWs && !isSeekResult400 && !isIdentitySwap401 && !isRegister409) errors.push('LOG(' + (entry.url || '').split('/').pop() + '): ' + entry.text);
+      const isRefresh401 = (entry.url || '').includes('/auth/refresh') && entry.text.includes('401'); // mid-race drop test expires the token on purpose; refresh failure is handled (re-sign-in)
+      if (!isBadWs && !isSeekResult400 && !isIdentitySwap401 && !isRegister409 && !isRefresh401) errors.push('LOG(' + (entry.url || '').split('/').pop() + '): ' + entry.text);
     }
   };
   const send = (method, params = {}) => new Promise(res => {
